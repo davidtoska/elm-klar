@@ -94,6 +94,7 @@ test('JE3 invite a member, open the outbox row, follow its link to the accept pa
   await see(page, 'You have been invited to join');
   const href = await page.evaluate(`document.querySelector('#outbox-message a[href*="/invite/"]').getAttribute('href')`);
   assert.match(href, /\/invite\/[0-9a-f]{64}$/);
+  assert.equal(await page.evaluate(`document.getElementById('outbox-close').innerText`), 'Close', 'a message is closed, not cancelled (console-g1-6)');
   await page.send('Network.clearBrowserCookies');
   await open(new URL(href, app.url).pathname);
   await page.wait(`!!document.querySelector('#accept-card')`, 'the accept card');

@@ -230,7 +230,7 @@ func putSso(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: cur,
-			Message: c.Say("Someone else changed the connection. Your text is kept: compare it with the saved values before you save again.", "Noen andre har endret tilkoblingen. Teksten din er beholdt: sammenlign den med de lagrede verdiene før du lagrer igjen.")}
+			Message: c.Say("Someone else changed the connection. Compare and choose.", "Noen andre har endret tilkoblingen. Sammenlign og velg.")}
 	}
 	if old.Enforced {
 		return nil, c.Fail(409, "ssoEnforced", "Stop requiring single sign-on before you change the connection.", "Slutt å kreve enkel pålogging før du endrer tilkoblingen.")

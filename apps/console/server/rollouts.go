@@ -173,7 +173,7 @@ func (c *Ctx) rolloutWrite(in *rolloutIn) (*rolloutRow, error) {
 	}
 	if in.Version != 0 && in.Version != r.Version {
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: r.item(),
-			Message: c.Say("Someone else changed this rollout. Reload it and try again.", "Noen andre endret denne utrullingen. Last den på nytt og prøv igjen.")}
+			Message: c.Say("Someone else changed this rollout. It is now shown as it is saved. Look at it before you try again.", "Noen andre har endret denne utrullingen. Den vises nå slik den er lagret. Se på den før du prøver igjen.")}
 	}
 	return r, nil
 }
@@ -233,7 +233,7 @@ func (c *Ctx) saveRollout(r *rolloutRow, status string, stage int, startStage bo
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, c.badState(r, "conflict", "Someone else changed this rollout. Reload it and try again.", "Noen andre endret denne utrullingen. Last den på nytt og prøv igjen.")
+		return nil, c.badState(r, "conflict", "Someone else changed this rollout. It is now shown as it is saved. Look at it before you try again.", "Noen andre har endret denne utrullingen. Den vises nå slik den er lagret. Se på den før du prøver igjen.")
 	}
 	if err := c.audit(action, "rollout", r.ID, summary, map[string]any{"flag": r.FlagKey, "env": r.Env, "stage": stage, "status": status}); err != nil {
 		return nil, err

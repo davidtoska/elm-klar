@@ -1,11 +1,14 @@
 module ConflictTest exposing (suite)
 
+import Api.Sso exposing (Connection)
 import Conflict
 import Expect
 import Html
+import Klar.Form as Form
 import Klar.Locale as Locale
 import Klar.Settings as Settings
 import Page.Security.Policy as Policy
+import Page.Sso.Draft as SsoDraft
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -49,6 +52,24 @@ policy =
     { version = 1, minLength = 12, requireMfa = False, graceDays = 14, sessionHours = 12, idleMinutes = 60, ips = [] }
 
 
+connection : Connection
+connection =
+    { status = "tested"
+    , entityId = "https://idp.example"
+    , ssoUrl = "https://idp.example/sso"
+    , certificatePem = "PEM\n"
+    , certificate = Nothing
+    , enforced = False
+    , lastTestAt = Nothing
+    , lastTestResult = ""
+    , version = 1
+    , slug = "nordlys"
+    , verifiedDomains = []
+    , outside = { count = 0, members = [] }
+    , included = True
+    }
+
+
 suite : Test
 suite =
     describe "Conflict"
@@ -74,4 +95,18 @@ suite =
                 in
                 Policy.keepOthers Locale.en "password" policy { policy | version = 2, minLength = 14, idleMinutes = 30 } { before | minLength = "14", sessionHours = "8" }
                     |> Expect.equal { before | minLength = "14", sessionHours = "8", idleMinutes = "30" }
+        , test "console-g1-1: spaces around the certificate are no change of the connection, another sign-in address is" <|
+            \_ ->
+                List.map (Conflict.nothingNew (SsoDraft.subject Locale.en) connection)
+                    [ { connection | version = 2, certificatePem = "PEM" }, { connection | version = 2, ssoUrl = "https://theirs.example" } ]
+                    |> Expect.equal [ True, False ]
+        , test "console-g1-1: the form of the connection is dirty only where it is not what the connection has" <|
+            \_ ->
+                let
+                    saved =
+                        SsoDraft.ofConnection connection
+                in
+                List.map (SsoDraft.load Locale.en connection >> (\form -> ( Form.isDirty form, (SsoDraft.written Locale.en form).entityId )))
+                    [ saved, { saved | entityId = "mine" } ]
+                    |> Expect.equal [ ( False, "https://idp.example" ), ( True, "mine" ) ]
         ]

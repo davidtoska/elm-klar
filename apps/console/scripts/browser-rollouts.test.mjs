@@ -100,6 +100,27 @@ test('The drawer shows the health, and a rollout is paused and resumed', { timeo
 
 const go = driver(() => ({ page, app }));
 
+test('console-g1-3 on a rollout: someone else moved it first, the drawer and the board show it as it is and the next step goes through', { timeout: 240000 }, async () => {
+  const running = (await api(app.url, cookie, 'GET', '/api/rollouts')).body.items.find((r) => r.status === 'running');
+  await open('/rollouts');
+  await settled('Rollouts');
+  await go.id(`rollouts-board-title-${running.id}`);
+  await see(page, 'Health, last 24 hours');
+  assert.equal((await api(app.url, cookie, 'POST', `/api/rollouts/${running.id}/pause`, {})).status, 200);
+  await go.id('rollout-pause');
+  await see(page, 'Someone else changed this rollout. It is now shown as it is saved.');
+  await go.id('rollout-resume');
+  await page.wait(`!!document.getElementById('rollout-pause')`, 'the pause button again');
+  assert.equal((await card(running.id)).status, 'running');
+  // the same on the board: the card stands where the server has it, and the reason is above
+  await go.id('rollout-close');
+  await go.noDialog();
+  assert.equal((await api(app.url, cookie, 'POST', `/api/rollouts/${running.id}/pause`, {})).status, 200);
+  await move(running.id, 1);
+  await page.wait(`document.getElementById('rollouts-notice')?.innerText.includes('Someone else changed this rollout.')`, 'the reason above the board');
+  assert.equal((await api(app.url, cookie, 'POST', `/api/rollouts/${running.id}/resume`, {})).status, 200);
+});
+
 test('console-1-8, 1-10: a role that may not move rollouts gets no active move button, and the drawer shows the stage', { timeout: 240000 }, async () => {
   const running = (await api(app.url, cookie, 'GET', '/api/rollouts')).body.items.find((r) => r.status === 'running' && r.percent >= 10);
   await go.as('ingrid');

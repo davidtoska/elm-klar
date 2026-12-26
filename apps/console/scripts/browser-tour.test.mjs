@@ -108,7 +108,7 @@ test('TOUR the five-minute demo, start to end', { timeout: 300000 }, async (t) =
     await pressId('roles-save');
     await see(page, 'affected');
     await pressText('Save the changes', '[role=alertdialog] button,[role=dialog] button');
-    await page.wait(`!document.querySelector('[role=alertdialog],[role=dialog]') && ${byId('roles-save')}.disabled`, 'the matrix saved');
+    await page.wait(`!document.querySelector('[role=alertdialog],[role=dialog]') && (e => e.disabled || e.getAttribute('aria-disabled') === 'true')(${byId('roles-save')})`, 'the matrix saved');
   });
 
   await t.test('4 view as Ola: banner, no New key; both names in the audit log', async () => {

@@ -563,7 +563,8 @@ overview context model endpoint =
                 , Button.secondary
                 , Button.id "endpoint-roll"
                 , Button.icon Icon.refresh
-                , Button.disabled (not (Context.canInTenant context "webhook.secret") || model.busy)
+                , Button.disabled (not (Context.canInTenant context "webhook.secret"))
+                , Button.ariaDisabled model.busy
                 , Button.onClick AskRoll
                 , Button.settings context.settings
                 ]

@@ -306,7 +306,7 @@ func (c *Ctx) invoiceNumberHits(q string, add func(searchHit)) error {
 	} else if !c.User.perms["invoice.read"] {
 		return nil
 	}
-	rows, err := c.DB.Query(`SELECT i.id,i.tenant_id,i.number,t.name,i.status FROM invoices i JOIN tenants t ON t.id=i.tenant_id WHERE i.number LIKE ? ESCAPE '\'`+cond+` ORDER BY i.number LIMIT 8`, args...)
+	rows, err := c.DB.Query(`SELECT i.id,i.tenant_id,i.number,t.name,i.status FROM invoices i JOIN tenants t ON t.id=i.tenant_id WHERE i.number LIKE ? ESCAPE '\'`+cond+` ORDER BY i.number LIMIT ?`, append(args, searchPerKind+1)...)
 	if err != nil {
 		return err
 	}

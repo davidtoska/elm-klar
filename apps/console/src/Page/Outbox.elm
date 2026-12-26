@@ -236,7 +236,7 @@ overlays context model =
     in
     [ Drawer.view DrawerMsg
         [ Drawer.onRequestClose CloseDrawer
-        , Drawer.footer [ Button.view [ Button.secondary, Button.id "outbox-close", Button.onClick CloseDrawer, Button.settings context.settings ] (Texts.cancel locale) ]
+        , Drawer.footer [ Button.view [ Button.secondary, Button.id "outbox-close", Button.onClick CloseDrawer, Button.settings context.settings ] (Texts.close locale) ]
         , Drawer.settings context.settings
         ]
         model.drawer

@@ -237,6 +237,17 @@ fetchDetail context id =
         }
 
 
+{-| Someone else moved the rollout first: the board and the drawer show it as it is now, and the next step carries its version.
+-}
+changedFirst : Rollout -> Model -> Model
+changedFirst latest model =
+    let
+        items =
+            replace latest model.items
+    in
+    { model | items = items, columns = columnsOf items, open = Maybe.map (\_ -> latest) model.open, pending = Nothing, moveSave = Remote.NotAsked }
+
+
 {-| Send the step a move asks for: the next stage, or "complete" out of the last one.
 -}
 sendMove : Context -> Model -> Kanban.Move Int Int -> Rollout -> ( Model, Cmd Msg )
@@ -334,10 +345,12 @@ update context msg model =
                         )
 
                     Err failure ->
-                        ( { settled
-                            | columns = model.before
-                            , moveSave = Remote.settle model.moveSave (Err (Api.toProblem failure))
-                          }
+                        ( case Api.changedMeanwhile Rollouts.rolloutDecoder failure of
+                            Just latest ->
+                                changedFirst latest { settled | notice = Just failure.message }
+
+                            Nothing ->
+                                { settled | columns = model.before, moveSave = Remote.settle model.moveSave (Err (Api.toProblem failure)) }
                         , case model.pending of
                             Just change ->
                                 Cmd.map BoardMsg (Kanban.focusCard cardIds (Kanban.cardId change) model.board)
@@ -438,14 +451,23 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | confirm = ConfirmDialog.clearFailure settled.confirm }
-                    , if failure.status == 409 then
-                        fetch context
+                    let
+                        asked =
+                            { settled | confirm = ConfirmDialog.clearFailure settled.confirm }
+                    in
+                    case Api.changedMeanwhile Rollouts.rolloutDecoder failure of
+                        Just latest ->
+                            ( changedFirst latest asked, fetchDetail context latest.id, failed failure )
 
-                      else
-                        Cmd.none
-                    , failed failure
-                    )
+                        Nothing ->
+                            ( asked
+                            , if failure.status == 409 then
+                                fetch context
+
+                              else
+                                Cmd.none
+                            , failed failure
+                            )
 
         AskRollback ->
             ConfirmDialog.open "" model.confirm

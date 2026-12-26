@@ -6,7 +6,7 @@ the text, so Back and a shared link work.
 -}
 
 import Api
-import Api.Search as Search exposing (Hit)
+import Api.Search as Search
 import Context exposing (Context, Out(..))
 import Copy.Shell as Texts
 import Html exposing (Html)
@@ -28,14 +28,14 @@ import Url
 type alias Model =
     { text : String
     , asked : String
-    , hits : Remote (List Hit)
+    , hits : Remote Search.Answer
     }
 
 
 type Msg
     = Typed String
     | Submit
-    | Got String (Result Api.Failure (List Hit))
+    | Got String (Result Api.Failure Search.Answer)
     | Retry
 
 
@@ -106,8 +106,8 @@ update context msg model =
 
             else
                 case result of
-                    Ok hits ->
-                        ( { model | hits = Remote.Loaded hits }, Cmd.none, [] )
+                    Ok answer ->
+                        ( { model | hits = Remote.Loaded answer }, Cmd.none, [] )
 
                     Err failure ->
                         if failure.status == 401 then
@@ -123,14 +123,14 @@ view context model =
         locale =
             Settings.locale context.settings
 
-        group kind hits =
-            case List.filter (\hit -> hit.kind == kind) hits of
+        group answer kind =
+            case List.filter (\hit -> hit.kind == kind) answer.hits of
                 [] ->
                     []
 
                 shown ->
                     [ Layout.stack [ Layout.gap 2 ]
-                        [ ListItem.heading (Texts.hitKind locale kind ++ " (" ++ String.fromInt (List.length shown) ++ ")")
+                        [ ListItem.heading (Texts.hitsOfKind locale kind (List.member kind answer.more) (List.length shown))
                         , ListItem.list [ ListItem.ariaLabel (Texts.hitKind locale kind) ] (List.map row shown)
                         ]
                     ]
@@ -149,12 +149,12 @@ view context model =
                 ]
                 hit.label
 
-        results hits =
-            if List.isEmpty hits then
+        results answer =
+            if List.isEmpty answer.hits then
                 []
 
             else
-                List.concatMap (\kind -> group kind hits) [ "tenant", "member", "apiKey", "apiRequest", "delivery", "tenantDelivery", "webhookEndpoint", "invoice", "tenantInvoice" ]
+                List.concatMap (group answer) [ "tenant", "member", "apiKey", "apiRequest", "delivery", "tenantDelivery", "webhookEndpoint", "invoice", "tenantInvoice" ]
     in
     { header = Ui.pageHeader { title = Texts.searchTitle locale, subtitle = Texts.searchIntro locale, actions = [] }
     , body =

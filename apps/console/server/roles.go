@@ -271,7 +271,7 @@ func putMatrix(c *Ctx) (any, error) {
 				return nil, err
 			}
 			return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-				Message: c.Say("Someone else changed these roles. Reload the matrix and try again.", "Noen andre har endret disse rollene. Last matrisen på nytt og prøv igjen.")}
+				Message: c.Say("Someone else changed these roles. The matrix now shows them as they are saved, with your changes kept. Look at them and save again.", "Noen andre har endret disse rollene. Matrisen viser dem nå slik de er lagret, og endringene dine er beholdt. Se over og lagre igjen.")}
 		}
 	}
 	if err := c.selfLockout(s, s.with(in.Changes)); err != nil {

@@ -74,6 +74,7 @@ type alias Model =
     , keys : Api.Keys
     , busy : Bool
     , problem : Maybe String
+    , errors : Dict String String
     , tierProblem : Bool
     }
 
@@ -127,6 +128,7 @@ init =
     , keys = Api.initKeys
     , busy = False
     , problem = Nothing
+    , errors = Dict.empty
     , tierProblem = False
     }
 
@@ -172,7 +174,7 @@ loadDetails plan model =
 
 writeDetails : Details.Draft -> Model -> Model
 writeDetails draft model =
-    { model | name = draft.name, description = draft.description, limits = draft.limits }
+    { model | name = draft.name, description = draft.description, limits = draft.limits, errors = Dict.empty }
 
 
 {-| The numbers that are written as text follow the language of the screen, and what is typed goes with them.
@@ -416,13 +418,13 @@ update context msg shown =
             ( { model | plan = Remote.refresh model.plan }, fetch context model.id, [] )
 
         NameInput text ->
-            plain { model | name = text }
+            plain { model | name = text, errors = Dict.remove "name" model.errors }
 
         DescriptionInput text ->
-            plain { model | description = text }
+            plain { model | description = text, errors = Dict.remove "description" model.errors }
 
         LimitInput metric text ->
-            plain { model | limits = Dict.insert metric text model.limits }
+            plain { model | limits = Dict.insert metric text model.limits, errors = Dict.remove ("limit-" ++ metric) model.errors }
 
         VersionMsg inner ->
             Form.update (Version.versionForm locale) inner model.version
@@ -470,13 +472,16 @@ update context msg shown =
         SaveDetails ->
             case Remote.toMaybe model.plan of
                 Just plan ->
-                    case PlanWrite.readLimits locale plan model.limits of
-                        Just limits ->
+                    case ( PlanWrite.badLimits locale (List.map .metric plan.limits) model.limits, PlanWrite.readLimits locale plan model.limits ) of
+                        ( [], Just limits ) ->
                             send context model "PUT" (planPath model "") (detailsBody plan model limits) Plans.decoder (Written Details)
                                 |> (\( next, cmd ) -> ( next, cmd, [] ))
 
-                        Nothing ->
-                            ( { model | problem = Just (Texts.badNumbers locale) }, Cmd.none, [ FocusOn "planedit-problem" ] )
+                        ( bad, _ ) ->
+                            ( { model | problem = Nothing, errors = Dict.fromList (List.map (\metric -> ( "limit-" ++ metric, Texts.badLimit locale )) bad) }
+                            , Cmd.none
+                            , List.take 1 bad |> List.map (\metric -> FocusOn ("planedit-limit-" ++ metric))
+                            )
 
                 Nothing ->
                     plain model
@@ -562,7 +567,12 @@ update context msg shown =
                                 update context SaveDetails next
 
                         Nothing ->
-                            ( { settled | problem = Just (failureText failure) }, Cmd.none, ended failure )
+                            case List.filter (\key -> Dict.member key failure.fields) [ "name", "description" ] of
+                                first :: _ ->
+                                    ( { settled | errors = failure.fields }, Cmd.none, [ FocusOn ("planedit-" ++ first) ] )
+
+                                [] ->
+                                    ( { settled | problem = Just (failureText failure) }, Cmd.none, ended failure )
 
         AskMove ->
             ConfirmDialog.open "" model.confirm
@@ -608,11 +618,14 @@ update context msg shown =
 -- VIEW
 
 
-textField : Context -> { id : String, label : String, value : String, onInput : String -> Msg } -> Html Msg
-textField context f =
+{-| One of the details: its key names the control and its error.
+-}
+textField : Context -> Model -> { key : String, label : String, value : String, onInput : String -> Msg } -> Html Msg
+textField context model f =
     TextInput.view
-        [ TextInput.id f.id
+        [ TextInput.id ("planedit-" ++ f.key)
         , TextInput.label f.label
+        , TextInput.errorMaybe (Dict.get f.key model.errors)
         , TextInput.value f.value
         , TextInput.onInput f.onInput
         , TextInput.settings context.settings
@@ -627,7 +640,8 @@ detailsCard context model plan =
 
         limit metric =
             textField context
-                { id = "planedit-limit-" ++ metric
+                model
+                { key = "limit-" ++ metric
                 , label = Texts.limitLabel locale metric
                 , value = Dict.get metric model.limits |> Maybe.withDefault ""
                 , onInput = LimitInput metric
@@ -636,8 +650,8 @@ detailsCard context model plan =
     Card.view [ Card.title (Texts.detailsTitle locale) ]
         [ Layout.stack [ Layout.gap 3 ]
             (Conflict.view context.settings ConflictMsg (subject locale plan) (detailsDraft model) model.conflict
-                ++ [ textField context { id = "planedit-name", label = Texts.name locale, value = model.name, onInput = NameInput }
-                   , textField context { id = "planedit-description", label = Texts.description locale, value = model.description, onInput = DescriptionInput }
+                ++ [ textField context model { key = "name", label = Texts.name locale, value = model.name, onInput = NameInput }
+                   , textField context model { key = "description", label = Texts.description locale, value = model.description, onInput = DescriptionInput }
                    ]
                 ++ List.map (.metric >> limit) plan.limits
                 ++ [ Layout.row [ Layout.gap 2 ]

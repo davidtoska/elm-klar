@@ -4,7 +4,7 @@ module Copy.PlanEdit exposing
     , annual
     , archive
     , archived
-    , badNumbers
+    , badLimit
     , badTiers
     , changedMeanwhile
     , compareA
@@ -249,9 +249,9 @@ versionAdded locale =
     pick locale "Prisversjonen er lagt til." "The price version is added."
 
 
-badNumbers : Locale -> String
-badNumbers locale =
-    pick locale "Sjekk grensene: hele tall fra 0." "Check the limits: whole numbers from 0."
+badLimit : Locale -> String
+badLimit locale =
+    pick locale "Skriv et helt tall fra 0 til 1 000 000 000 000." "Enter a whole number from 0 to 1,000,000,000,000."
 
 
 {-| One tier in a line of the comparison.

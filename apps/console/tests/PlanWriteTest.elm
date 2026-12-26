@@ -31,6 +31,21 @@ suite =
                     [ PlanWrite.readTiers Locale.en (Dict.singleton "api_calls/NOK" [ { upTo = "1000", unit = "0.0004" }, { upTo = "", unit = "0" } ]) /= Nothing
                     , PlanWrite.readTiers Locale.en (Dict.singleton "api_calls/NOK" [ { upTo = "many", unit = "0" } ]) /= Nothing
                     ]
+        , test "console-g1-4: the limits that are wrong are named, in their order" <|
+            \_ ->
+                let
+                    bad locale =
+                        PlanWrite.badLimits locale PlanWrite.metrics
+
+                    texts api events storage =
+                        Dict.fromList [ ( "api_calls", api ), ( "events_delivered", events ), ( "storage_gb", storage ) ]
+                in
+                Expect.equal [ [], [ "events_delivered" ], [ "api_calls", "storage_gb" ], [ "storage_gb" ] ]
+                    [ bad Locale.en (texts "1,000,000" "0" "50")
+                    , bad Locale.en (texts "1" "-5" "50")
+                    , bad Locale.nb (texts "" "2" "12,5")
+                    , bad Locale.en (texts "1" "2" "1000000000001")
+                    ]
         , test "console-f3-8: tiers are written as the reader writes numbers, and read back as they were" <|
             \_ ->
                 Expect.all

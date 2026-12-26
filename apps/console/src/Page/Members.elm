@@ -359,7 +359,7 @@ bulkActions context model =
                     [ Button.small
                     , Button.secondary
                     , Button.id "members-bulk-deactivate"
-                    , Button.disabled model.busy
+                    , Button.ariaDisabled model.busy
                     , Button.onClick (AskDeactivate (chosenCount model))
                     , Button.settings context.settings
                     ]

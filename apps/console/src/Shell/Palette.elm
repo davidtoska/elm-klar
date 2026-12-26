@@ -31,7 +31,7 @@ type alias Model =
 
 type Msg
     = Inner CommandPalette.Msg
-    | Got String (Result Api.Failure (List Hit))
+    | Got String (Result Api.Failure Search.Answer)
     | Retry
 
 
@@ -104,8 +104,8 @@ update context msg model =
 
             else
                 case result of
-                    Ok hits ->
-                        ( { model | hits = Remote.Loaded hits }, Cmd.none, [] )
+                    Ok answer ->
+                        ( { model | hits = Remote.Loaded answer.hits }, Cmd.none, [] )
 
                     Err failure ->
                         if failure.status == 401 then

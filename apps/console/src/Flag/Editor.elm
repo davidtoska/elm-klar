@@ -452,6 +452,10 @@ update context msg model =
 
         plain ( m, cmd ) =
             ( m, cmd, [] )
+
+        -- the save bar goes, and its buttons with the focus
+        toSwitch =
+            Tell (FocusOn ("flag-" ++ model.env ++ "-switch"))
     in
     case msg of
         BuilderMsg key inner ->
@@ -635,7 +639,7 @@ update context msg model =
             in
             case result of
                 Ok env ->
-                    ( load env settled, Cmd.none, [ Stored env, Tell (Notify Theme.Success (Texts.savedText locale env.last.n)) ] )
+                    ( load env settled, Cmd.none, [ Stored env, Tell (Notify Theme.Success (Texts.savedText locale env.last.n)), toSwitch ] )
 
                 Err failure ->
                     if failure.status == 409 then
@@ -660,7 +664,8 @@ update context msg model =
                 )
 
         Discard ->
-            plain (sync context { model | history = History.reset (History.saved model.history) model.history |> History.clear, comment = "", showProblems = False, failure = Nothing, conflict = Nothing })
+            sync context { model | history = History.reset (History.saved model.history) model.history |> History.clear, comment = "", showProblems = False, failure = Nothing, conflict = Nothing }
+                |> (\( next, cmd ) -> ( next, cmd, [ toSwitch ] ))
 
         GotDiff ticket result ->
             if ticket /= model.diffTicket then
@@ -748,7 +753,7 @@ update context msg model =
         TakeTheirs ->
             case model.conflict of
                 Just env ->
-                    ( load env model, Cmd.none, [ Stored env, Tell (FocusOn ("flag-" ++ model.env ++ "-switch")) ] )
+                    ( load env model, Cmd.none, [ Stored env, toSwitch ] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )

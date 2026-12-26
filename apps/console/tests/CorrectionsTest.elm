@@ -15,6 +15,7 @@ import Context
 import Copy.AuditSentence as AuditSentence
 import Copy.Change as Change
 import Copy.Invoices as Invoices
+import Copy.Shell as Shell
 import Dict
 import Expect
 import Json.Encode as Encode
@@ -154,6 +155,10 @@ suite =
                     Change.changeLine Locale.en { kind = "seats", fromPlan = "Growth", toPlan = "Growth", fromSeats = 4, toSeats = 6, fromInterval = "", toInterval = "" }
                         |> Expect.equal "Seats from 4 to 6"
             ]
+        , test "the heading of a search says how many hits there are, or that these are the first (console-g1-5)" <|
+            \_ ->
+                Expect.equal [ "Member (3)", "Member (the first 8)", "Medlem (de 8 første)" ]
+                    [ Shell.hitsOfKind Locale.en "member" False 3, Shell.hitsOfKind Locale.en "member" True 8, Shell.hitsOfKind Locale.nb "member" True 8 ]
         , test "a payment names its method in the language of the page" <|
             \_ ->
                 List.concatMap (\locale -> List.map (Invoices.paymentMethodName locale) [ "card", "bank" ]) [ Locale.nb, Locale.en ]

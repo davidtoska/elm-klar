@@ -138,6 +138,31 @@ test('console-f3-1 on a plan: details someone else changed are compared, and not
   assert.deepEqual([saved.description, saved.limits.find((l) => l.metric === 'storage_gb').included], ['Mine', 1250]);
 });
 
+test('console-g1-4: a limit or a name that is refused is marked at its field, and the focus goes there', { timeout: 240000 }, async () => {
+  const cookie = await sessionCookie(app.url, ASTRID);
+  const plan = (await api(app.url, cookie, 'GET', '/api/plans')).body.items.find((p) => p.key === 'growth');
+  await open(`/plans/${plan.id}/edit`);
+  await settled('Growth');
+  const invalid = () => page.evaluate(`Array.from(document.querySelectorAll('main [aria-invalid=true]')).map((e) => e.id)`);
+  await page.text('#planedit-limit-events_delivered', '-5');
+  await page.text('#planedit-limit-storage_gb', '12.5');
+  await page.click('#planedit-save-details');
+  await focusSeen(page, 'planedit-limit-events_delivered');
+  assert.deepEqual(await invalid(), ['planedit-limit-events_delivered', 'planedit-limit-storage_gb']);
+  await see(page, 'Enter a whole number from 0');
+  assert.deepEqual(await checkPage(page), []);
+  await page.text('#planedit-limit-events_delivered', '5000');
+  assert.deepEqual(await invalid(), ['planedit-limit-storage_gb'], 'the mark goes when the field is written in');
+  await page.text('#planedit-limit-storage_gb', '1000');
+  await page.text('#planedit-name', 'x');
+  await page.click('#planedit-save-details');
+  await focusSeen(page, 'planedit-name');
+  assert.deepEqual(await invalid(), ['planedit-name']);
+  await page.text('#planedit-name', 'Growth');
+  await page.click('#planedit-save-details');
+  await see(page, 'The plan is saved.');
+});
+
 test('console-f3-4, console-f3-8: a yearly price and a tier count in the comparison, and the numbers follow the language', { timeout: 240000 }, async () => {
   const cookie = await sessionCookie(app.url, ASTRID);
   const plan = (await api(app.url, cookie, 'GET', '/api/plans')).body.items.find((p) => p.key === 'growth');

@@ -696,7 +696,7 @@ body context model role =
                                 [ Button.primary
                                 , Button.id "role-save"
                                 , Button.loading model.busy
-                                , Button.disabled (not (isDirty model))
+                                , Button.ariaDisabled (not (isDirty model))
                                 , Button.onClick SaveRole
                                 , Button.settings context.settings
                                 ]

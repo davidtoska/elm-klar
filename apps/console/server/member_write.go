@@ -118,7 +118,7 @@ func putMember(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-			Message: c.Say("Someone else changed this member. Reload and try again.", "Noen andre har endret dette medlemmet. Last inn på nytt og prøv igjen.")}
+			Message: c.Say("Someone else changed this member. The page now shows the member as it is saved. Choose again if you still want the change.", "Noen andre har endret dette medlemmet. Siden viser nå medlemmet slik det er lagret. Velg igjen hvis du fortsatt vil endre.")}
 	}
 	if err := c.setRole(m, in.RoleID, roleName); err != nil {
 		return nil, err

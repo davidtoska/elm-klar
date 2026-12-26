@@ -7,7 +7,9 @@ module Copy.Sso exposing
     , certificate
     , certificateHint
     , certificateState
+    , changedMeanwhile
     , chooseMember
+    , compareAndChoose
     , configureIntro
     , configureTitle
     , continueWith
@@ -313,6 +315,18 @@ sessionsStay locale =
 enforced : Locale -> String
 enforced locale =
     pick locale "Enkel pålogging er nå påkrevd." "Single sign-on is now required."
+
+
+{-| Someone else changed what the person is writing, and that came with a new reading, not with a refused save.
+-}
+compareAndChoose : Locale -> String
+compareAndChoose locale =
+    pick locale "Noen andre har endret tilkoblingen. Sammenlign og velg." "Someone else changed the connection. Compare and choose."
+
+
+changedMeanwhile : Locale -> String
+changedMeanwhile locale =
+    pick locale "Noen andre har endret tilkoblingen. Den vises nå slik den er lagret." "Someone else changed the connection. It is now shown as it is saved."
 
 
 enforcedNow : Locale -> String

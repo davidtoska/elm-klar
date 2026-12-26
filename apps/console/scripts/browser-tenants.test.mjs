@@ -234,6 +234,7 @@ test('C5 New tenant wizard: empty form, a taken slug lands on step 1, success cr
   await press('Next');
   await see(page, 'Step 4 of 4');
   await see(page, 'Plan price');
+  await see(page, 'First invoice'); // comes with the server's answer and moves the button down
   await press('Create tenant');
   await see(page, 'is created');
   const found = (await api(app.url, cookie, 'GET', '/api/tenants?q=c5-fjellvik&pageSize=5')).body;

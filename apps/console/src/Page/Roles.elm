@@ -700,7 +700,9 @@ view context model =
                 [ Button.primary
                 , Button.small
                 , Button.id "roles-save"
-                , Button.disabled (not dirty)
+
+                -- not `disabled`: the button turns off when it has done its work, and would drop the focus
+                , Button.ariaDisabled (not dirty)
                 , Button.loading model.asking
                 , Button.onClick Save
                 , Button.settings context.settings
@@ -710,7 +712,7 @@ view context model =
                 [ Button.secondary
                 , Button.small
                 , Button.id "roles-discard"
-                , Button.disabled (not dirty)
+                , Button.ariaDisabled (not dirty)
                 , Button.onClick Discard
                 , Button.settings context.settings
                 ]

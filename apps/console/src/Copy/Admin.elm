@@ -1,6 +1,7 @@
 module Copy.Admin exposing
     ( addStaff
     , cancel
+    , close
     , colEmail
     , colKind
     , colLastSeen
@@ -408,6 +409,11 @@ groupLabel locale key =
 cancel : Locale -> String
 cancel locale =
     t locale "Cancel" "Avbryt"
+
+
+close : Locale -> String
+close locale =
+    t locale "Close" "Lukk"
 
 
 save : Locale -> String

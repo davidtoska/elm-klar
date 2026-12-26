@@ -1,4 +1,4 @@
-module Api.PlanWrite exposing (TierRow, countText, currencies, detailsBody, limitTexts, metrics, money, parseDecimal, readLimits, readTiers, rewrite, tierTexts, unitText, versionBody)
+module Api.PlanWrite exposing (TierRow, badLimits, countText, currencies, detailsBody, limitTexts, metrics, money, parseDecimal, readLimits, readTiers, rewrite, tierTexts, unitText, versionBody)
 
 {-| The numbers and bodies of the plan editor (E5): the numbers of a plan written as the reader writes them and
 read back, and the JSON of a plan update and of a new price version. A text that does not parse gives `Nothing`, so nothing is sent.
@@ -77,6 +77,19 @@ readLimits : Locale -> Plan -> Dict String String -> Maybe (List Limit)
 readLimits locale plan texts =
     List.map (\l -> Dict.get l.metric texts |> Maybe.andThen (parseDecimal locale 0) |> Maybe.map (\included -> { l | included = included })) plan.limits
         |> every
+
+
+{-| The metrics whose limit is no whole number from 0 up to what the server takes, in the order they stand.
+-}
+badLimits : Locale -> List String -> Dict String String -> List String
+badLimits locale metricList texts =
+    List.filter (\metric -> Dict.get metric texts |> Maybe.andThen (parseDecimal locale 0) |> Maybe.map (\n -> n > largestLimit) |> Maybe.withDefault True)
+        metricList
+
+
+largestLimit : Int
+largestLimit =
+    1000000000000
 
 
 {-| The tiers of every metric and currency; the key is the two with a slash between.

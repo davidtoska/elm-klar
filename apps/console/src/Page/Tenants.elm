@@ -480,7 +480,7 @@ bulkActions context model =
             [ Button.small
             , Button.secondary
             , Button.id "tenants-bulk-remove"
-            , Button.disabled model.bulkBusy
+            , Button.ariaDisabled model.bulkBusy
             , Button.onClick (BulkTag "removeTag")
             , Button.settings context.settings
             ]

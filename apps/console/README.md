@@ -155,7 +155,7 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict`, `lastOwner`, or `self` for the own role), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
 
 | `GET /api/notifications`, `POST /api/notifications/read` | signed in | S10: own rows `{items: [{id, kind, params, entity, entityId, tenantId, at, unread}], unread}`; read by `{ids}` or `{all: true}` (another person's id changes nothing) |
-| `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}]}`, exact hits first, then names in which a word starts with the text (those that start with it first), slugs and emails by prefix; under two characters an empty list; only what the caller may read |
+| `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}], more: [kind]}`, exact hits first, then names in which a word starts with the text (those that start with it first), slugs and emails by prefix; under two characters an empty list; only what the caller may read |
 
 A member gets 404 for another tenant and 403 for a missing permission.
 
@@ -173,7 +173,7 @@ Measured 24 Dec 2026. The machine was at 90 to 100 % load from other work the wh
 | Roles, permissions, demo users | 4+, 12+, 6+ | 10 and custom, 23 + 31, 8 |
 | Go test functions, coverage | 60+, 70 % | 193 (25 Dec), 83.3 % (measured 24 Dec) |
 | `go test ./server -short` | 20 s idle, 60 s loaded | 27 to 60 s loaded (154 s once, with the machine out of CPU); idle not measured |
-| elm-test cases | 15+ | 175 |
+| elm-test cases | 15+ | 189 (26 Dec) |
 | Browser | 22+ cases, each file under 4 min | 156 cases in 28 files, all green one file at a time (25 Dec); the longest file 51 s that day, 172 s on a loaded machine |
 | klar-lint | 0 and 0 | 0 and 0 (2 findings verified by hand) |
 | Largest Elm module, Go file | 800, 600 | 795, 564 |
@@ -223,6 +223,8 @@ A fresh tester (25 Dec 2026): migration 19 (`subscription_changes.from_interval`
 A second fresh tester (25 Dec 2026): no migration. `Api.fieldUnder` and `Api.toSubmission` put the error of one value at the field that holds it; `Copy.EventTypes` has the event types in Norwegian; the pages before sign-in follow the device; the focus moves on when the element that had it goes; `server/seed_order_test.go` holds the seed's times in order. FINDINGS, last sections.
 
 A third fresh tester (25 Dec 2026): no migration. `Conflict` sets what someone else saved beside what the person has written, in the endpoint drawer, Edit staff, a role, Security and a plan's details; `Api.changedMeanwhile` reads the newer record from the 409. The search finds a word inside a name (`wordStarts` in `search.go`). A plan's history carries the tiers of every version, and Compare versions shows every price and tier (`Page.PlanEdit.Comparison`). `Api.PlanWrite` writes and reads the numbers of the plan editor in the reader's language. Tests: `ConflictTest`, `PlanWriteTest`, `search_test.go`, and new cases in the browser files for webhooks, security, admin and planedit.
+
+The closing check (26 Dec 2026): no migration. Single sign-on compares what someone else saved (`Page.Sso.Draft`, `Conflict`); the page's still parts are in `Page.Sso.Parts`. `GET /api/search` answers `more`, the kinds with more hits than it holds. A rollout someone else moved is shown as it is now, on the board and in the drawer. The limits, name and description of a plan show their own errors. A control that turns itself off keeps the focus. Tests: `ConflictTest`, `PlanWriteTest`, `CorrectionsTest`, `search_test.go`, and cases in the browser files for sso, roles, planedit, rollouts, flag-editor, shell and admin.
 
 Library rounds (25 Dec 2026): migration 18 (drops the triggers `api_key_secret_once` and `webhook_secret_once`; health reports schema 18). An answer with a secret calls `Ctx.NoReplay`: the same request again is 409 `alreadyDone` and changes nothing, and the page says to revoke the new key or roll the secret. `Config.Wrap` and `App.Serve` replace the app's own listener, `Ctx.AuditIn` the corrected tenant, `App.Run` the ticker's own transaction. Client: find in the JSON of an event and a delivery, a refused cell in the permission matrix, Delivery scrolls with the page when narrow. What still stands is in `FINDINGS.md` ("After the three library rounds").
 

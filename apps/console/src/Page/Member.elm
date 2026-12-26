@@ -531,7 +531,10 @@ body context model detail =
         [ Select.view RoleMsg
             ([ Select.options (List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)) detail.roles)
              , Select.label (Texts.factRole locale)
-             , Select.disabled (isSelf || not (Context.canInTenant context "member.update") || not member.active || model.roleBusy)
+             , Select.disabled (isSelf || not (Context.canInTenant context "member.update") || not member.active)
+
+             -- not `disabled` while it saves: that would take the focus from the field
+             , Select.readOnly model.roleBusy
              , Select.settings context.settings
              ]
                 ++ (if isSelf then

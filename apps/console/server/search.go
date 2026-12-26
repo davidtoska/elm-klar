@@ -20,7 +20,19 @@ type searchHit struct {
 	Exact       bool   `json:"exact"`
 }
 
+// searchPerKind is how many hits of a kind the answer holds at most. Every query asks for one more, so
+// the answer can say that there are more ("more").
 const searchPerKind = 8
+
+func searchCap(kind string) int {
+	switch kind {
+	case "apiKey", "delivery", "tenantDelivery":
+		return 3
+	case "webhookEndpoint":
+		return 5
+	}
+	return searchPerKind
+}
 
 // likePrefix is the escaped LIKE pattern for "starts with text".
 func likePrefix(text string) string {
@@ -67,12 +79,13 @@ func (c *Ctx) searchScope() (tenants bool, members bool, only int64) {
 
 // search: GET /api/search?q=. Two characters at least (shorter answers an empty list). Exact
 // resolvers first, then at most eight per kind where a word of the name, or the slug or
-// email, starts with the text, names that start with it first; only what the caller may read.
+// email, starts with the text, names that start with it first; only what the caller may read. `more`
+// lists the kinds with more hits than the ones in the answer.
 func search(c *Ctx) (any, error) {
 	q := c.Param("q")
 	hits := []searchHit{}
 	if utf8.RuneCountInString(q) < 2 {
-		return map[string]any{"items": hits}, nil
+		return map[string]any{"items": hits, "more": []string{}}, nil
 	}
 	seen := map[string]bool{}
 	add := func(h searchHit) {
@@ -125,9 +138,9 @@ func search(c *Ctx) (any, error) {
 	}
 	// An API key is found by its prefix (ck_live_a1b2c3d4), by whoever may read the keys of its organisation.
 	if strings.HasPrefix(strings.ToLower(q), "ck_") && (c.User.Kind == "staff" && members || c.User.Kind == "member" && c.User.perms["apikey.read"]) {
-		cond, args := "", []any{likePrefix(q), 3}
+		cond, args := "", []any{likePrefix(q), searchCap("apiKey") + 1}
 		if only != 0 {
-			cond, args = " AND k.tenant_id=?", []any{likePrefix(q), only, 3}
+			cond, args = " AND k.tenant_id=?", []any{likePrefix(q), only, searchCap("apiKey") + 1}
 		}
 		rows, err := c.DB.Query(`SELECT k.id,k.tenant_id,k.name,k.prefix,t.name FROM api_keys k JOIN tenants t ON t.id=k.tenant_id WHERE k.prefix LIKE ? ESCAPE '\'`+cond+` ORDER BY k.prefix LIMIT ?`, args...)
 		if err != nil {
@@ -182,7 +195,7 @@ func search(c *Ctx) (any, error) {
 			if strings.HasPrefix(lq, "evt_") {
 				col = "e.public_id"
 			}
-			rows, err := c.DB.Query(`SELECT d.id,d.tenant_id,d.public_id,d.event_type,d.status,t.name FROM deliveries d JOIN events e ON e.id=d.event_id JOIN tenants t ON t.id=d.tenant_id WHERE `+col+` LIKE ? ESCAPE '\'`+cond+` ORDER BY d.id LIMIT 3`,
+			rows, err := c.DB.Query(`SELECT d.id,d.tenant_id,d.public_id,d.event_type,d.status,t.name FROM deliveries d JOIN events e ON e.id=d.event_id JOIN tenants t ON t.id=d.tenant_id WHERE `+col+` LIKE ? ESCAPE '\'`+cond+` ORDER BY d.id LIMIT 4`,
 				append([]any{likePrefix(q)}, extra...)...)
 			if err != nil {
 				return nil, err
@@ -207,7 +220,7 @@ func search(c *Ctx) (any, error) {
 			if only != 0 {
 				wcond, wargs = " AND w.tenant_id=?", []any{q[len(q)-4:], only}
 			}
-			rows, err := c.DB.Query(`SELECT w.id,w.tenant_id,w.url,w.secret_last4,t.name FROM webhook_endpoints w JOIN tenants t ON t.id=w.tenant_id WHERE w.secret_last4=?`+wcond+` ORDER BY w.id LIMIT 5`, wargs...)
+			rows, err := c.DB.Query(`SELECT w.id,w.tenant_id,w.url,w.secret_last4,t.name FROM webhook_endpoints w JOIN tenants t ON t.id=w.tenant_id WHERE w.secret_last4=?`+wcond+` ORDER BY w.id LIMIT 6`, wargs...)
 			if err != nil {
 				return nil, err
 			}
@@ -250,7 +263,7 @@ func search(c *Ctx) (any, error) {
 	if tenants {
 		cond, args := wordStarts("t.name", q)
 		rows, err := c.DB.Query(tenantCols+`(`+cond+` OR t.slug LIKE ? ESCAPE '\')`+tenantCond+` ORDER BY t.name LIKE ? ESCAPE '\' DESC,t.name LIMIT ?`,
-			append(append(append(args, pattern), tenantArgs...), pattern, searchPerKind)...)
+			append(append(append(args, pattern), tenantArgs...), pattern, searchPerKind+1)...)
 		if err != nil {
 			return nil, err
 		}
@@ -261,7 +274,7 @@ func search(c *Ctx) (any, error) {
 	if members {
 		cond, args := wordStarts("u.name", q)
 		rows, err := c.DB.Query(memberCols+`(`+cond+` OR u.email LIKE ? ESCAPE '\')`+memberCond+` ORDER BY u.name LIKE ? ESCAPE '\' DESC,u.name LIMIT ?`,
-			append(append(append(args, pattern), memberArgs...), pattern, searchPerKind)...)
+			append(append(append(args, pattern), memberArgs...), pattern, searchPerKind+1)...)
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +283,7 @@ func search(c *Ctx) (any, error) {
 		}
 	}
 	// exact hits first, then tenants before members, then keys
-	out := make([]searchHit, 0, len(hits))
+	out, shown, more := make([]searchHit, 0, len(hits)), map[string]int{}, []string{}
 	for _, pass := range []func(searchHit) bool{
 		func(h searchHit) bool { return h.Exact },
 		func(h searchHit) bool { return !h.Exact && h.Kind == "tenant" },
@@ -279,10 +292,15 @@ func search(c *Ctx) (any, error) {
 		func(h searchHit) bool { return !h.Exact && (h.Kind == "delivery" || h.Kind == "tenantDelivery") },
 	} {
 		for _, h := range hits {
-			if pass(h) {
+			if !pass(h) {
+				continue
+			}
+			if shown[h.Kind]++; shown[h.Kind] <= searchCap(h.Kind) {
 				out = append(out, h)
+			} else if shown[h.Kind] == searchCap(h.Kind)+1 {
+				more = append(more, h.Kind)
 			}
 		}
 	}
-	return map[string]any{"items": out}, nil
+	return map[string]any{"items": out, "more": more}, nil
 }

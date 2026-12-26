@@ -6,6 +6,7 @@ module Copy.Shell exposing
     , helpLabel
     , helpTitle
     , hitKind
+    , hitsOfKind
     , inboxLabel
     , inboxTitle
     , inviteMembers
@@ -248,6 +249,20 @@ hitKind locale kind =
 
         _ ->
             Locale.pick locale { nb = "Organisasjon", en = "Organisation" }
+
+
+{-| The heading of one kind of hits: how many there are, or how many of them are shown when there are more.
+-}
+hitsOfKind : Locale -> String -> Bool -> Int -> String
+hitsOfKind locale kind more shown =
+    if more then
+        Locale.pick locale
+            { nb = hitKind locale kind ++ " (de " ++ String.fromInt shown ++ " første)"
+            , en = hitKind locale kind ++ " (the first " ++ String.fromInt shown ++ ")"
+            }
+
+    else
+        hitKind locale kind ++ " (" ++ String.fromInt shown ++ ")"
 
 
 

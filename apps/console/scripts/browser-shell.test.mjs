@@ -249,6 +249,12 @@ test('the Search page and the palette return only what Kari may read; the page p
   await open('/search?q=vestkyst');
   await settled('Search');
   await see(page, 'Vestkyst Logistikk AS');
+  // console-g1-5: more hits than the answer holds are not given as a number of hits
+  const hits = (await api(app.url, await sessionCookie(app.url, ASTRID), 'GET', '/api/search?q=hansen')).body;
+  assert.deepEqual([hits.items.length, hits.more], [8, ['member']]);
+  await open('/search?q=hansen');
+  await settled('Search');
+  assert.match(await page.evaluate(`document.querySelector('main').innerText`), /member \(the first 8\)/i);
 });
 
 test('C14 narrow: 390 x 844 has no sideways scroll on five routes, the navigation opens, a form saves', { timeout: 240000 }, async () => {

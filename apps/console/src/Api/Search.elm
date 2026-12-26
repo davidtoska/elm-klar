@@ -1,4 +1,4 @@
-module Api.Search exposing (Hit, hitHref, request)
+module Api.Search exposing (Answer, Hit, decoder, hitHref, request)
 
 {-| `GET /api/search?q=`: the exact "Go to" hits first, then at most eight per kind where a word starts with the text,
 only what the caller may read. The palette and the Search page both ask through here.
@@ -21,18 +21,29 @@ type alias Hit =
     }
 
 
-decoder : Decoder (List Hit)
+{-| `more` holds the kinds with more hits than the ones in the answer.
+-}
+type alias Answer =
+    { hits : List Hit
+    , more : List String
+    }
+
+
+decoder : Decoder Answer
 decoder =
-    Decode.field "items"
-        (Decode.list
-            (Decode.map6 Hit
-                (Decode.field "kind" Decode.string)
-                (Decode.field "id" Decode.int)
-                (Decode.field "tenantId" Decode.int)
-                (Decode.field "label" Decode.string)
-                (Decode.field "description" Decode.string)
-                (Decode.field "exact" Decode.bool)
-            )
+    Decode.map2 Answer (Decode.field "items" hits) (Decode.field "more" (Decode.list Decode.string))
+
+
+hits : Decoder (List Hit)
+hits =
+    Decode.list
+        (Decode.map6 Hit
+            (Decode.field "kind" Decode.string)
+            (Decode.field "id" Decode.int)
+            (Decode.field "tenantId" Decode.int)
+            (Decode.field "label" Decode.string)
+            (Decode.field "description" Decode.string)
+            (Decode.field "exact" Decode.bool)
         )
 
 
@@ -69,7 +80,7 @@ hitHref hit =
             Route.href (Route.Tenant hit.id)
 
 
-request : Locale -> String -> (Result Api.Failure (List Hit) -> msg) -> Cmd msg
+request : Locale -> String -> (Result Api.Failure Answer -> msg) -> Cmd msg
 request locale text toMsg =
     Api.request
         { locale = locale

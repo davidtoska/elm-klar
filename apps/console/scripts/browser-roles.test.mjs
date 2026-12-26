@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
 const OLA = { email: 'ola@nordlys.example', password: 'console-integrations-1' };
@@ -77,6 +78,11 @@ async function toggleWithKeys(id) {
   await frames(page);
 }
 
+// Save is off with aria-disabled when there is nothing to save, so that it keeps the focus.
+const saveOff = `(e => e.disabled || e.getAttribute('aria-disabled') === 'true')(document.getElementById('roles-save'))`;
+const focused = () => page.evaluate('document.activeElement.id');
+const go = driver(() => ({ page, app }));
+
 // The Integrations role is the sixth column (five system roles come first).
 const INTEGRATIONS = 6;
 
@@ -91,7 +97,7 @@ test('J2 roles bite: a cell by keys, the impact dialog, the save, and Ola loses 
   assert.ok((await api(app.url, olaCookie, 'GET', '/api/session')).body.permissions.includes('apikey.create'));
   await toggleWithKeys(id);
   assert.match(await page.evaluate(cellLabel(id)), /denied.*unsaved change/);
-  assert.equal(await page.evaluate(`document.getElementById('roles-save').disabled`), false);
+  assert.equal(await page.evaluate(saveOff), false);
   // The dialog's member count is the impact API's.
   const roles = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/roles/matrix`)).body.roles;
   const role = roles.find((r) => r.name === 'Integrations');
@@ -104,7 +110,8 @@ test('J2 roles bite: a cell by keys, the impact dialog, the save, and Ola loses 
   await see(page, `${expected} ${expected === 1 ? "member" : "members"} affected`);
   await see(page, 'Integrations: Create API keys denied');
   await press('Save the changes');
-  await page.wait(`!document.querySelector('[role=alertdialog],[role=dialog]') && document.getElementById('roles-save').disabled`, 'the dialog to close and the marks to go');
+  await page.wait(`!document.querySelector('[role=alertdialog],[role=dialog]') && ${saveOff}`, 'the dialog to close and the marks to go');
+  await page.wait(`document.activeElement.id === 'roles-save'`, 'the focus still on Save (console-g1-2)');
   assert.doesNotMatch(await page.evaluate(cellLabel(id)), /unsaved/);
   assert.ok(!(await api(app.url, olaCookie, 'GET', '/api/session')).body.permissions.includes('apikey.create'), 'Ola lost the permission at his next request');
   // The button is gone for Ola on the keys page, and a direct POST is refused.
@@ -121,6 +128,7 @@ test('J2 roles bite: a cell by keys, the impact dialog, the save, and Ola loses 
   await frames(page);
   assert.match(await page.evaluate(cellLabel(id)), /unsaved change/);
   await press('Discard');
+  assert.equal(await focused(), 'roles-discard', 'the focus stays on Discard');
   assert.doesNotMatch(await page.evaluate(cellLabel(id)), /unsaved/);
   assert.deepEqual(problems(page, /401|403|404|Failed to load resource/), []);
 });
@@ -139,7 +147,50 @@ test('a refused save keeps the unsaved marks and the server message is in the al
   await press('Save the changes');
   await see(page, 'Someone else changed these roles');
   assert.match(await page.evaluate(cellLabel(id)), /unsaved change/, 'the mark is still there');
-  assert.equal(await page.evaluate(`document.getElementById('roles-save').disabled`), false);
+  assert.equal(await page.evaluate(saveOff), false);
+  // console-g1-3, console-g1-2: the text asks for no reload, the next save goes through and the focus stays
+  assert.doesNotMatch(await page.evaluate(`document.getElementById('roles-alert').innerText`), /reload/i);
+  await press('Save');
+  await press('Save the changes');
+  await see(page, 'The permissions were saved.');
+  await go.noDialog();
+  await page.wait(`document.activeElement.id === 'roles-save'`, 'the focus still on Save');
+  assert.doesNotMatch(await page.evaluate(cellLabel(id)), /unsaved/);
+});
+
+test('console-g1-2, console-g1-3: the focus stays on Role when a role is saved or refused, and on Save of a role', { timeout: 240000 }, async () => {
+  await signedInAs(KARI, 'Kari Nordmann');
+  const people = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/members?q=ola`)).body.items;
+  const path = `/api/tenants/${tenantId}/members/${people.find((m) => m.email === OLA.email).id}`;
+  const read = async () => (await api(app.url, cookie, 'GET', path)).body;
+  const write = async (roleId) => { const d = await read(); assert.equal((await api(app.url, cookie, 'PUT', path, { version: d.version, name: d.member.name, roleId })).status, 200); };
+  const first = await read();
+  const role = (name) => first.roles.find((r) => r.name === name).id;
+  await go.open(path.replace('/api', ''));
+  const choose = async (name) => {
+    await go.id('member-role');
+    await go.clickOn(`Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.trim() === ${JSON.stringify(name)})`, `the role ${name}`);
+  };
+  await choose('Developer');
+  await see(page, 'is now Developer');
+  assert.equal(await focused(), 'member-role');
+  assert.equal((await read()).member.roleId, role('Developer'));
+  await write(role('Billing'));
+  await choose('Member');
+  await see(page, 'Someone else changed this member.');
+  await page.wait(`document.getElementById('member-role').innerText.includes('Billing')`, 'the role the other person gave');
+  assert.equal(await focused(), 'member-role');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('Reload'));
+  await choose('Member');
+  await see(page, 'is now Member');
+  assert.equal((await read()).member.roleId, role('Member'));
+  await write(first.member.roleId);
+  // the page of one role has the same kind of Save
+  await go.open(`/tenants/${tenantId}/roles/${role('Integrations')}`);
+  await page.text('#role-description', 'Keeps the integrations running');
+  await go.id('role-save');
+  await see(page, 'The permissions were saved.');
+  assert.equal(await focused(), 'role-save');
 });
 
 test('a role in use cannot be deleted: the dialog says how many; a new role can', { timeout: 240000 }, async () => {
@@ -252,6 +303,6 @@ test('Manage roles cannot be taken from the own role: the cell keeps its access 
   await toggleWithKeys(id);
   assert.match(await page.evaluate(cellLabel(id)), /granted.*change refused/);
   await see(page, 'You cannot remove Manage roles from your own role');
-  assert.equal(await page.evaluate(`document.getElementById('roles-save').disabled`), true, 'nothing to save');
+  assert.equal(await page.evaluate(saveOff), true, 'nothing to save');
   assert.equal(await page.evaluate(`document.activeElement.id`), id, 'focus stays on the cell');
 });

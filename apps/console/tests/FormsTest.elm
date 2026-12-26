@@ -7,7 +7,7 @@ import Klar.Locale as Locale
 import Klar.Money as Money
 import Page.ApiKeyNew as ApiKeyNew
 import Page.PlanEdit.Version as Version
-import Page.Sso as Sso
+import Page.Sso.Draft as Sso
 import Page.TenantEdit as TenantEdit
 import Test exposing (Test, describe, test)
 

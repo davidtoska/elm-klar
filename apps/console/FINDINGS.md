@@ -348,3 +348,19 @@ Ten findings (console-f1-1 again, console-f3-1 to f3-9). The first is the librar
 - **Numbers in the plan editor** are written in the reader's language, and follow a change of language while something is typed.
 - **A closed organisation** offers a member only what the member may do.
 - **English dates in a server message** stay ISO, as the English date field writes them; the Norwegian message has the Norwegian form.
+
+## After the closing check (26 Dec)
+
+Six findings (console-g1-1 to g1-6), all real and all the application's. They are mended:
+
+- **Single sign-on** uses `Conflict` like the other forms (`Page.Sso.Draft`). The page keeps the connection the form was written against, and a save carries the version of that one.
+  The same change was also lost another way: a Test read the newer connection, and the next save wrote over it without a question. Any newer connection now opens the comparison when
+  it differs from what is written. The certificate is compared without the spaces around it, since the server trims them.
+- **The focus on a control that turns itself off.** The role of a member is `Select.readOnly` while it is saved, not `disabled`. Save and Discard of the matrix, and Save of a role, are
+  `Button.ariaDisabled` when nothing is changed. The steps of single sign-on send the focus to the button that takes the place of the pressed one, and the save bar of a flag sends it to
+  the switch. Left as it is: undoing the last change of a flag with the Undo button removes the bar with the button in it.
+- **"Reload and try again"** is gone from the server's messages. For a member and the matrix it was not true. For a rollout it was: the drawer and the board kept the old version, so every new
+  try was refused. They now take the rollout that comes with the 409.
+- **A plan's limits**, name and description show their own error, with the focus on the first. `PlanWrite.badLimits` names the limits; the server has one error for all of them.
+- **The search** answers `more`, the kinds that have more hits than it holds, and the heading then says "the first 8". The palette shows no number and is unchanged.
+- **A message in the outbox** is closed with Close.

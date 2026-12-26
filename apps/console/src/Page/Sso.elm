@@ -1,25 +1,25 @@
-module Page.Sso exposing (Model, Msg, Values, connectionForm, discard, enter, fillValues, init, isDirty, overlays, update, view)
+module Page.Sso exposing (Model, Msg, discard, enter, init, isDirty, overlays, update, view)
 
 {-| Single sign-on (screen 47, E7): one connection per organisation in four steps, each a card
 under a `Stepper`: configure, test, activate, require. The server owns the state; the page asks
-for a step and shows what comes back.
+for a step and shows what comes back. When someone else changed the connection while the form is written in,
+`Conflict` sets the two beside each other.
 -}
 
 import Api
 import Api.Sso as Sso exposing (Connection)
+import Conflict
 import Context exposing (Context, Out(..))
 import Copy.Sso as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
-import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
-import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -32,45 +32,10 @@ import Klar.Stepper as Stepper
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Page.Sso.Draft as Draft
+import Page.Sso.Parts as Parts
 import Route
 import Ui
-
-
-type alias Fields =
-    { entityId : Form.Field String
-    , ssoUrl : Form.Field String
-    , certificate : Form.Field String
-    }
-
-
-type alias Values =
-    { entityId : String
-    , ssoUrl : String
-    , certificate : String
-    }
-
-
-connectionForm : Locale -> Form.Form () Fields Values
-connectionForm locale =
-    Spec.define "sso" Fields Values
-        |> Spec.with (Spec.text (Texts.entityId locale) |> Spec.required |> Spec.hint Texts.entityIdHint |> Spec.serverKey "entityId")
-        |> Spec.with (Spec.text (Texts.ssoUrl locale) |> Spec.required |> Spec.serverKey "ssoUrl")
-        |> Spec.with (Spec.text (Texts.certificate locale) |> Spec.required |> Spec.hint Texts.certificateHint |> Spec.serverKey "certificatePem")
-        |> Spec.build
-
-
-{-| A record written into the form (also for the round-trip test).
--}
-fillValues : Locale -> Values -> Form.State () -> Form.State ()
-fillValues locale v state =
-    let
-        f =
-            Form.fields (connectionForm locale)
-    in
-    state
-        |> Form.set f.entityId v.entityId
-        |> Form.set f.ssoUrl v.ssoUrl
-        |> Form.set f.certificate v.certificate
 
 
 {-| The step a dialog asks about.
@@ -81,10 +46,14 @@ type Question
     | Relax
 
 
+{-| `base` is the connection the form is written against, and the version a save carries.
+-}
 type alias Model =
     { tenantId : Int
     , connection : Remote Connection
+    , base : Maybe Connection
     , form : Form.State ()
+    , conflict : Conflict.State Connection
     , dialog : ConfirmDialog.State
     , asked : Maybe Question
     , busy : Bool
@@ -98,6 +67,7 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Connection)
+    | ConflictMsg Conflict.Msg
     | Test
     | Activate
     | Stepped (Result Api.Failure Connection)
@@ -112,7 +82,9 @@ init : Model
 init =
     { tenantId = 0
     , connection = Remote.NotAsked
-    , form = Form.init (connectionForm Klar.Locale.default)
+    , base = Nothing
+    , form = Form.init (Draft.connectionForm Klar.Locale.default)
+    , conflict = Conflict.init "sso-conflict"
     , dialog = ConfirmDialog.init "sso-dialog"
     , asked = Nothing
     , busy = False
@@ -164,25 +136,70 @@ enter context id model =
     ( next, fetch context next, [] )
 
 
-{-| Take what the server holds. An open draft is kept: the next save sends it with the new version.
+{-| Take what the server holds. A form that is written in stays; when someone else changed what it shows, the two
+are set side by side, and until the person has chosen a save carries the old version, which the server refuses.
 -}
-hold : Context -> Connection -> Model -> Model
-hold context connection model =
+hold : Context -> String -> Connection -> Model -> Model
+hold context message connection model =
     let
         locale =
             Settings.locale context.settings
+
+        held =
+            { model | connection = Remote.Loaded connection }
     in
-    { model
-        | connection = Remote.Loaded connection
-        , form =
-            if isDirty model then
-                model.form
+    case ( isDirty model, model.base ) of
+        ( True, Just before ) ->
+            if Conflict.nothingNew (Draft.subject locale) before connection then
+                { held | base = Just connection, conflict = Conflict.close model.conflict }
 
             else
-                Form.init (connectionForm locale)
-                    |> fillValues locale { entityId = connection.entityId, ssoUrl = connection.ssoUrl, certificate = connection.certificatePem }
-                    |> Form.markClean
-    }
+                { held | conflict = Conflict.open before connection message model.conflict }
+
+        _ ->
+            { held | base = Just connection, form = Draft.load locale connection (Draft.ofConnection connection), conflict = Conflict.close model.conflict }
+
+
+{-| The focus after an answer: the comparison when it has just opened, or the button that stands where the pressed one was.
+-}
+focusAfter : Model -> Model -> String -> List Out
+focusAfter before after id =
+    if Conflict.isOpen after.conflict && not (Conflict.isOpen before.conflict) && not (Maybe.map .enforced (Remote.toMaybe after.connection) |> Maybe.withDefault False) then
+        [ FocusOn "sso-conflict" ]
+
+    else if id == "" then
+        []
+
+    else
+        [ FocusOn id ]
+
+
+{-| Someone else saved first. The form is asked about only when both changed something it shows.
+-}
+changedFirst : Context -> Api.Failure -> Connection -> Model -> ( Model, Cmd Msg, List Out )
+changedFirst context failure latest model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        next =
+            hold context
+                failure.message
+                latest
+                { model | form = Maybe.map (\base -> Draft.load locale base (Draft.written locale model.form)) model.base |> Maybe.withDefault model.form }
+    in
+    if latest.enforced then
+        -- the form gives way while single sign-on is required
+        ( next, Cmd.none, [ Notify Theme.Warning (Texts.enforcedNow locale), FocusOn "sso-relax" ] )
+
+    else if Conflict.isOpen next.conflict then
+        ( next, Cmd.none, [ FocusOn "sso-conflict" ] )
+
+    else if isDirty next then
+        update context Save next
+
+    else
+        ( next, Cmd.none, [ Notify Theme.Info (Texts.changedMeanwhile locale) ] )
 
 
 failed : Api.Failure -> List Out
@@ -230,7 +247,7 @@ update context msg model =
             Settings.locale context.settings
 
         form =
-            connectionForm locale
+            Draft.connectionForm locale
     in
     case msg of
         Got id result ->
@@ -240,7 +257,11 @@ update context msg model =
             else
                 case result of
                     Ok connection ->
-                        ( hold context connection model, Cmd.none, [] )
+                        let
+                            next =
+                                hold context (Texts.compareAndChoose locale) connection model
+                        in
+                        ( next, Cmd.none, focusAfter model next "" )
 
                     Err failure ->
                         if failure.status == 401 then
@@ -264,8 +285,8 @@ update context msg model =
                 attempt =
                     Form.submit locale form model.form
             in
-            case ( attempt.request, Remote.toMaybe model.connection ) of
-                ( Just r, Just connection ) ->
+            case ( attempt.request, model.base ) of
+                ( Just r, Just base ) ->
                     let
                         ( key, keys ) =
                             Api.takeKey context.keySeed model.keys
@@ -284,7 +305,7 @@ update context msg model =
                                         [ ( "entityId", Encode.string r.values.entityId )
                                         , ( "ssoUrl", Encode.string r.values.ssoUrl )
                                         , ( "certificatePem", Encode.string r.values.certificate )
-                                        , ( "version", Encode.int connection.version )
+                                        , ( "version", Encode.int base.version )
                                         ]
                                     )
                             , decoder = Sso.connectionDecoder
@@ -307,21 +328,33 @@ update context msg model =
             in
             case result of
                 Ok connection ->
-                    ( hold context connection { settled | form = Form.markClean next }
+                    ( hold context "" connection { settled | form = Form.markClean next }
                     , Cmd.map FormMsg cmd
                     , [ Notify Theme.Success (Texts.saved locale) ]
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
-                        ( settled, Cmd.map FormMsg cmd, [ SessionEnded ] )
+                    case Api.changedMeanwhile Sso.connectionDecoder failure of
+                        Just latest ->
+                            changedFirst context failure latest settled
 
-                    else if failure.status == 409 then
-                        -- the facts beside the form show the newer version, the draft stays
-                        ( settled, Cmd.batch [ Cmd.map FormMsg cmd, fetch context settled ], [] )
+                        Nothing ->
+                            ( settled
+                            , Cmd.map FormMsg cmd
+                            , if failure.status == 401 then
+                                [ SessionEnded ]
 
-                    else
-                        ( settled, Cmd.map FormMsg cmd, [] )
+                              else
+                                []
+                            )
+
+        ConflictMsg inner ->
+            case Conflict.update (Draft.subject locale) (Draft.written locale model.form) inner model.conflict of
+                ( conflict, cmd, Just ( latest, values ) ) ->
+                    ( { model | conflict = conflict, base = Just latest, form = Draft.load locale latest values }, Cmd.map ConflictMsg cmd, [ FocusOn "sso-save" ] )
+
+                ( conflict, cmd, Nothing ) ->
+                    ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
 
         Test ->
             step context model "/test" []
@@ -336,7 +369,25 @@ update context msg model =
             in
             case result of
                 Ok connection ->
-                    ( hold context connection settled, Cmd.none, [] )
+                    let
+                        next =
+                            hold context (Texts.compareAndChoose locale) connection settled
+
+                        before =
+                            Remote.toMaybe model.connection |> Maybe.map .status
+                    in
+                    ( next
+                    , Cmd.none
+                    , focusAfter model
+                        next
+                        (if connection.status == "active" && before /= Just "active" then
+                            -- the pressed button gives way to the one that turns it off
+                            "sso-deactivate"
+
+                         else
+                            ""
+                        )
+                    )
 
                 Err failure ->
                     ( settled, fetch context settled, failed failure )
@@ -392,21 +443,22 @@ update context msg model =
             case result of
                 Ok connection ->
                     let
-                        ( closed, cmd, _ ) =
-                            closeDialog (hold context connection settled)
+                        -- the opener is gone with the step it stood for, so the focus goes to the button in its place
+                        ( closed, _, _ ) =
+                            closeDialog (hold context (Texts.compareAndChoose locale) connection settled)
 
-                        text =
+                        ( text, button_ ) =
                             case question of
                                 Deactivate ->
-                                    Texts.deactivated locale
+                                    ( Texts.deactivated locale, "sso-activate" )
 
                                 Enforce ->
-                                    Texts.enforced locale
+                                    ( Texts.enforced locale, "sso-relax" )
 
                                 Relax ->
-                                    Texts.relaxed locale
+                                    ( Texts.relaxed locale, "sso-enforce" )
                     in
-                    ( closed, cmd, [ Notify Theme.Success text ] )
+                    ( closed, Cmd.none, Notify Theme.Success text :: focusAfter model closed button_ )
 
                 Err failure ->
                     ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
@@ -459,7 +511,7 @@ overlays context model =
                             ( Texts.enforceQuestion locale
                             , [ ConfirmDialog.message (Texts.enforceMessage locale)
                               , ConfirmDialog.consequences [ Texts.ownersKeep locale, Texts.sessionsStay locale ]
-                              , ConfirmDialog.body (outsideList locale connection)
+                              , ConfirmDialog.body (Parts.outsideList locale connection)
                               ]
                             , Texts.enforce locale
                             )
@@ -484,82 +536,6 @@ overlays context model =
             []
 
 
-{-| Who has an address outside the verified domains, at most five by name.
--}
-outsideList : Locale -> Connection -> List (Html msg)
-outsideList locale connection =
-    let
-        shown =
-            List.take 5 connection.outside.members
-
-        more =
-            connection.outside.count - List.length shown
-    in
-    Text.paragraph (Texts.outside locale connection.outside.count)
-        :: List.map (\person -> Text.caption (person.name ++ " · " ++ person.email)) shown
-        ++ (if more > 0 then
-                [ Text.caption (Texts.outsideMore locale more) ]
-
-            else
-                []
-           )
-
-
-certificateTone : String -> Theme.Tone
-certificateTone state =
-    case state of
-        "valid" ->
-            Theme.Success
-
-        "expiring" ->
-            Theme.Warning
-
-        _ ->
-            Theme.Danger
-
-
-{-| What is saved. With the form under it, only what the form does not show, the certificate;
-a changed draft can be compared with the saved values.
--}
-facts : Context -> Bool -> Connection -> List (Html Msg)
-facts context editable connection =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    if connection.status == "none" then
-        []
-
-    else
-        [ DescriptionList.view [ DescriptionList.labelBeside, DescriptionList.settings context.settings ]
-            ((if editable then
-                []
-
-              else
-                [ DescriptionList.text (Texts.entityId locale) connection.entityId
-                , DescriptionList.text (Texts.ssoUrl locale) connection.ssoUrl
-                ]
-             )
-                ++ (case connection.certificate of
-                        Just certificate ->
-                            [ DescriptionList.text (Texts.subject locale) certificate.subject
-                            , DescriptionList.text (Texts.fingerprint locale) certificate.fingerprint
-                            , DescriptionList.text (Texts.validFrom locale) (Settings.dateTime context.settings certificate.notBeforeAt)
-                            , DescriptionList.html (Texts.expires locale)
-                                (Layout.row [ Layout.gap 2, Layout.wrap ]
-                                    [ Text.text (Settings.dateTime context.settings certificate.notAfterAt)
-                                    , Badge.status (certificateTone certificate.state) (Texts.certificateState locale certificate.state)
-                                    ]
-                                )
-                            ]
-
-                        Nothing ->
-                            []
-                   )
-            )
-        ]
-
-
 configureCard : Context -> Model -> Bool -> Connection -> Html Msg
 configureCard context model editable connection =
     let
@@ -567,27 +543,28 @@ configureCard context model editable connection =
             Settings.locale context.settings
 
         f =
-            Form.fields (connectionForm locale)
+            Form.fields (Draft.connectionForm locale)
 
         v =
-            Form.bind locale FormMsg (connectionForm locale) model.form
+            Form.bind locale FormMsg (Draft.connectionForm locale) model.form
     in
     Card.view [ Card.title (Texts.configureTitle locale), Card.id "sso-configure" ]
         [ Layout.stack [ Layout.gap 4 ]
-            (facts context (editable && not (isDirty model)) connection
+            (Parts.facts context editable connection
                 ++ (if editable then
-                        [ FormLayout.view [ FormLayout.id "sso-form", FormLayout.onSubmit Save, FormLayout.settings context.settings ]
-                            [ Text.secondary (Texts.configureIntro locale)
-                            , Form.summary v
-                            , Form.textInput v f.entityId []
-                            , Form.textInput v f.ssoUrl []
-                            , Form.textArea v f.certificate [ TextArea.rows 5, TextArea.verbatim ]
-                            , FormLayout.actions
-                                [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings context.settings ] (Form.submission model.form)
-                                , Button.view [ Button.primary, Button.submit, Button.id "sso-save", Button.settings context.settings ] (Texts.save locale)
-                                ]
-                            ]
-                        ]
+                        Conflict.view context.settings ConflictMsg (Draft.subject locale) (Draft.written locale model.form) model.conflict
+                            ++ [ FormLayout.view [ FormLayout.id "sso-form", FormLayout.onSubmit Save, FormLayout.settings context.settings ]
+                                    [ Text.secondary (Texts.configureIntro locale)
+                                    , Form.summary v
+                                    , Form.textInput v f.entityId []
+                                    , Form.textInput v f.ssoUrl []
+                                    , Form.textArea v f.certificate [ TextArea.rows 5, TextArea.verbatim ]
+                                    , FormLayout.actions
+                                        [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings context.settings ] (Form.submission model.form)
+                                        , Button.view [ Button.primary, Button.submit, Button.id "sso-save", Button.settings context.settings ] (Texts.save locale)
+                                        ]
+                                    ]
+                               ]
 
                     else
                         []
@@ -691,7 +668,7 @@ enforceCard context manage connection =
                         [ Text.paragraph (Texts.noDomains locale) ]
 
                     else
-                        Text.paragraph (Texts.domainsUsed locale connection.verifiedDomains) :: outsideList locale connection
+                        Text.paragraph (Texts.domainsUsed locale connection.verifiedDomains) :: Parts.outsideList locale connection
                    )
                 ++ (if connection.enforced then
                         button context manage [ Button.secondary, Button.id "sso-relax", Button.onClick (Ask Relax) ] (Texts.relax locale)

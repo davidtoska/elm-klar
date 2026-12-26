@@ -114,6 +114,42 @@ func TestSearchRespectsScope(t *testing.T) {
 	}
 }
 
+// console-g1-5: the answer says of which kinds there are more hits than it holds.
+func TestSearchSaysWhenThereAreMore(t *testing.T) {
+	ts := newTestServer(t)
+	k := ts.as(kari)
+	more := func(q string) (int, []any) {
+		t.Helper()
+		o := k.get("/api/search?q=" + url.QueryEscape(q)).obj(t)
+		return len(o["items"].([]any)), o["more"].([]any)
+	}
+	nordlys := ts.tenantID("nordlys")
+	rename := func(n int) {
+		t.Helper()
+		if _, err := ts.store.db.Exec(`UPDATE users SET name=CASE WHEN id IN (SELECT id FROM users WHERE tenant_id=? AND kind='member' ORDER BY id LIMIT ?) THEN 'Zz '||id ELSE 'Qq '||id END WHERE tenant_id=?`, nordlys, n, nordlys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename(searchPerKind)
+	if n, m := more("zz"); n != searchPerKind || len(m) != 0 {
+		t.Errorf("as many as it holds: %d %v", n, m)
+	}
+	rename(searchPerKind + 1)
+	if n, m := more("zz"); n != searchPerKind || len(m) != 1 || m[0] != "member" {
+		t.Errorf("one more: %d %v", n, m)
+	}
+	if n, m := more("z"); n != 0 || len(m) != 0 {
+		t.Errorf("too short: %d %v", n, m)
+	}
+	var keys int
+	if err := ts.store.db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE tenant_id=? AND prefix LIKE 'ck\_live\_%' ESCAPE '\'`, nordlys).Scan(&keys); err != nil || keys <= 3 {
+		t.Fatalf("Nordlys has more than three live keys in the seed: %d %v", keys, err)
+	}
+	if n, m := more("ck_live_"); n != 3 || len(m) != 1 || m[0] != "apiKey" {
+		t.Errorf("keys: %d %v of %d", n, m, keys)
+	}
+}
+
 // console-f3-5: a last name, or a later word in the name of an organisation, is found; names that start with the text come first.
 func TestSearchFindsAWordInsideTheName(t *testing.T) {
 	ts := newTestServer(t)

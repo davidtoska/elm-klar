@@ -159,4 +159,11 @@ test('a save against a stale version shows the conflict with the other comment a
   await click(page, 'button', 'Save');
   await see(page, `Saved as version ${env.version + 2}`);
   assert.equal((await api(app.url, cookie, 'GET', FLAG)).body.fallthrough.rollout[0].weight, 30, 'the kept draft was saved over theirs');
+  // console-g1-2: the save bar goes when a draft is saved or discarded, and the focus goes to the switch
+  await focusSeen(page, 'flag-production-switch');
+  await focusSlider();
+  await key('ArrowRight', 'ArrowRight', 39, 1);
+  await page.wait(`!!document.getElementById('flag-production-discard')`, 'the save bar');
+  await click(page, 'button', 'Discard');
+  await focusSeen(page, 'flag-production-switch');
 });
