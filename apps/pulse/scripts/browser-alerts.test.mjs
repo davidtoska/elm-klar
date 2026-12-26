@@ -193,6 +193,45 @@ test('S13 silences: saving a silence another session changed shows the conflict 
   assert.equal((await silenceNamed('S13 conflict by other')).version, made.version + 1, 'the stale save wrote nothing');
 });
 
+// Chooses the option with this whole text in the select whose trigger has this id.
+async function choose(id, text) {
+  await page.click('#' + id);
+  await page.wait('document.querySelectorAll("[role=option]").length > 0', `the options of ${id}`);
+  await page.click('[role=option]', text);
+  await page.wait(`document.querySelector("#${id}").textContent.trim() === ${JSON.stringify(text)}`, `${id} to say ${text}`);
+}
+
+test('pulse-g1-1: the service of a silence is chosen by its name, and "the team but not Payments" leaves Payments its alerts', { timeout: 150000 }, async () => {
+  await engineer();
+  await open('/silences');
+  await page.click('#new-silence');
+  await page.text('#silence-name', 'g1-1 all but Payments');
+  await page.click('#silence-scope-n0-add-rule');
+  await choose('silence-scope-n1-field', 'Team');
+  await choose('silence-scope-n1-v0', 'Payments');
+  await page.click('#silence-scope-n0-add-rule');
+  await choose('silence-scope-n2-op', 'is not');
+  await choose('silence-scope-n2-v0', 'Payments');
+  await page.click('#silence-save');
+  await see('Silence g1-1 all but Payments created.');
+  const made = await silenceNamed('g1-1 all but Payments');
+  assert.deepEqual(made.scope.children.map((c) => [c.field, c.operator, c.values]), [['team', 'is', ['payments']], ['service', 'isNot', ['payments']]]);
+  await see('Service is not Payments');
+  // the name in place of the key is refused, with a sentence that says what is wrong
+  const byName = { ...made, name: 'g1-1 by name', scope: { ...made.scope, children: [made.scope.children[0], { ...made.scope.children[1], values: ['Payments'] }] } };
+  const refused = await call('POST', '/silences', { name: byName.name, scope: byName.scope, reason: '', startsAt: made.startsAt, endsAt: made.endsAt, onStatusPage: false });
+  assert.deepEqual([refused.status, refused.body.fields?.scope], [422, 'There is no service with the key "Payments".']);
+  page.errors.length = 0; // that refusal
+  // and Payments still fires, once the silences of the cases above are over
+  for (const x of (await call('GET', '/silences?state=active&pageSize=100')).body.items.filter((x) => /payments/.test(JSON.stringify(x.scope)) && x.id !== made.id)) assert.equal((await call('POST', `/silences/${x.id}/end`, {})).status, 200);
+  const run = await call('POST', '/simulator/scenarios', { scenario: 'errorBurst', service: 'payments' });
+  assert.equal(run.status, 201, JSON.stringify(run.body));
+  for (let i = 0; i < 6; i++) assert.equal((await call('POST', '/simulator/step', { steps: 1, seconds: 60 })).status, 200);
+  const incidents = (await call('GET', '/incidents?pageSize=100')).body.items.filter((i) => i.service.key === 'payments' && i.status !== 'resolved');
+  assert.ok(incidents.length > 0, 'an incident is open on Payments');
+  assert.equal((await call('GET', '/services/payments')).body.status, 'outage');
+});
+
 test('pulse-f3-1: a silence without a service, or with an empty one, is marked, stays open for editing and is then created', { timeout: 90000 }, async () => {
   await engineer();
   await open('/silences');
@@ -204,10 +243,10 @@ test('pulse-f3-1: a silence without a service, or with an empty one, is marked, 
   assert.ok(await page.evaluate(`${free} && !document.querySelector("#silence-name").disabled && !document.querySelector("#silence-form").innerText.includes("Saving")`), 'nothing is being saved');
   await page.click('#silence-scope-n0-add-rule');
   await page.click('#silence-save');
-  await page.wait('document.querySelector("#silence-form").innerText.includes("A value is missing")', 'the problem at the empty condition');
+  await page.wait('document.querySelector("#silence-form").innerText.includes("Choose a value")', 'the problem at the empty condition');
   assert.ok(await page.evaluate(free), 'and still nothing is being saved');
   assert.equal(await silenceNamed('f3-1 forgotten service'), undefined);
-  await page.text('#silence-scope-n1-v0', 'search');
+  await choose('silence-scope-n1-v0', 'Search');
   await page.click('#silence-save');
   await see('Silence f3-1 forgotten service created.');
   await page.wait('document.activeElement?.id === "new-silence"', 'the focus on New silence');

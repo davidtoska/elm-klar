@@ -1,4 +1,4 @@
-module Teams exposing (byKey, conflict, ended, fetchPeople, first, firstKey, keyOptions, notYours, options, ownedActions, owns, startKey, timeZones)
+module Teams exposing (byKey, conflict, conflictId, ended, fetchPeople, first, firstKey, keyOptions, notYours, options, ownedActions, owns, showConflict, startKey, timeZones)
 
 {-| What the editors of a team's records share: which teams the person may write for (`ownsTeam` on the server), the
 people to choose from, and the two notices that stand above a form.
@@ -10,6 +10,7 @@ import Context exposing (Context, Out(..))
 import Copy.OnCall as Copy
 import Html exposing (Html)
 import Json.Decode as D
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Locale exposing (Locale)
@@ -105,6 +106,8 @@ notYours ctx team =
     Alert.view [ Alert.tone Theme.Info, Alert.id "not-your-team", Alert.settings ctx.settings ] (Copy.notYours (Settings.locale ctx.settings) team)
 
 
+{-| Above the form, while Save is below it: whoever shows it gives it the focus too (`showConflict`).
+-}
 conflict : Context -> msg -> Bool -> Html msg
 conflict ctx useTheirs shown =
     let
@@ -114,7 +117,7 @@ conflict ctx useTheirs shown =
     if shown then
         Alert.view
             [ Alert.tone Theme.Warning
-            , Alert.id "edit-conflict"
+            , Alert.id conflictId
             , Alert.actions [ Button.view [ Button.small, Button.id "use-theirs", Button.onClick useTheirs, Button.settings ctx.settings ] (Copy.useTheirs l) ]
             , Alert.settings ctx.settings
             ]
@@ -122,3 +125,19 @@ conflict ctx useTheirs shown =
 
     else
         Html.text ""
+
+
+{-| Brings the notice of a conflict into view when there is one, with the keyboard in it.
+-}
+showConflict : String -> msg -> Maybe theirs -> Cmd msg
+showConflict id shown theirs =
+    if theirs == Nothing then
+        Cmd.none
+
+    else
+        Klar.focus id shown
+
+
+conflictId : String
+conflictId =
+    "edit-conflict"

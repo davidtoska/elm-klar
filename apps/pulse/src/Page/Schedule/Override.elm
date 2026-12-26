@@ -257,7 +257,7 @@ update ctx place msg model =
                     else
                         Nothing
             in
-            ( { model | form = state, theirs = theirs }, Cmd.map FormMsg cmd, ( Teams.ended failure, theirs /= Nothing ) )
+            ( { model | form = state, theirs = theirs }, Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict "override-conflict" Focused theirs ], ( Teams.ended failure, theirs /= Nothing ) )
 
         UseTheirs ->
             quiet

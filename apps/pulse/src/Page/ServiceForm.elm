@@ -315,7 +315,7 @@ update ctx msg model =
                     in
                     ( { model | form = state, version = saved.row.version }
                     , Cmd.map FormMsg cmd
-                    , [ Notify Theme.Success (pick l ("Saved " ++ saved.row.name ++ ".") ("Lagret " ++ saved.row.name ++ ".")), Go (Route.Service key) ]
+                    , [ Notify Theme.Success (pick l ("Saved " ++ saved.row.name ++ ".") ("Lagret " ++ saved.row.name ++ ".")), NamesWanted, Go (Route.Service key) ]
                     )
 
                 Err failure ->

@@ -164,6 +164,7 @@ type Msg
     | Save
     | Replied Submission.Ticket (Result Api.Failure PolicyDetail)
     | UseTheirs
+    | Focused
     | Cancel
 
 
@@ -293,14 +294,20 @@ update ctx msg model =
             let
                 ( state, cmd ) =
                     Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+
+                theirs =
+                    Maybe.andThen (D.decodeValue Edit.policyDecoder >> Result.toMaybe) failure.current
             in
-            ( { model | form = state, theirs = Maybe.andThen (D.decodeValue Edit.policyDecoder >> Result.toMaybe) failure.current }
-            , Cmd.map FormMsg cmd
+            ( { model | form = state, theirs = theirs }
+            , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict Teams.conflictId Focused theirs ]
             , Teams.ended failure
             )
 
         UseTheirs ->
             ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.name |> Cmd.map FormMsg, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         Cancel ->
             ( model, Cmd.none, [ Go Route.OnCall ] )

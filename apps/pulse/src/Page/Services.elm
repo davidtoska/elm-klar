@@ -126,7 +126,7 @@ fields locale ctx =
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     , Rule.choiceField "status" (Copy.filterStatus locale) (List.map (\s -> { value = s, label = Copy.statusName locale s }) [ "operational", "degraded", "outage", "maintenance" ]) .status
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
-    , Rule.textField "tag" (Copy.filterTag locale) (.tags >> String.join ",")
+    , Rule.choiceField "tag" (Copy.filterTag locale) (List.map (\t -> { value = t, label = t }) ctx.tags) (.tags >> String.join ",")
         |> Rule.withOperators [ Rule.Is ]
     ]
 

@@ -301,13 +301,10 @@ sections ctx model d =
     let
         l =
             Settings.locale ctx.settings
-
-        teams =
-            List.map (\t -> { key = t.key, name = t.name }) ctx.teams
     in
     [ Card.view [ Card.title (Rules.describeCondition l d.row), Card.headingLevel 2 ]
         [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings ctx.settings ]
-            [ DescriptionList.text (Copy.appliesColumn l) (Rules.describeScope l teams d.row.scope)
+            [ DescriptionList.text (Copy.appliesColumn l) (Rules.describeScope l ctx d.row.scope)
             , DescriptionList.text (Copy.teamColumn l) d.row.team.name
             , DescriptionList.text (Copy.filterAction l) (Copy.actionName l d.row.action)
             , DescriptionList.text (Copy.servicesColumn l) (String.fromInt d.row.services)

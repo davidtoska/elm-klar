@@ -14,6 +14,7 @@ import Copy.OnCall as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Calendar as Calendar
@@ -264,6 +265,7 @@ type Msg
     | Save
     | Replied Submission.Ticket (Result Api.Failure ScheduleDetail)
     | UseTheirs
+    | Focused
     | Cancel
 
 
@@ -432,7 +434,7 @@ update ctx msg model =
             else
                 -- the person sees the hours nobody covers before leaving the editor; a second save changes this schedule
                 ( { done | loaded = Remote.Loaded (Just saved), editing = Just saved.id, gaps = saved.warnings }
-                , Cmd.map FormMsg cmd
+                , Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "schedule-gaps" Focused ]
                 , [ Notify Theme.Success (Copy.savedNamed l saved.name) ]
                 )
 
@@ -440,14 +442,20 @@ update ctx msg model =
             let
                 ( state, cmd ) =
                     Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+
+                theirs =
+                    Maybe.andThen (D.decodeValue Edit.scheduleDecoder >> Result.toMaybe) failure.current
             in
-            ( { model | form = state, theirs = Maybe.andThen (D.decodeValue Edit.scheduleDecoder >> Result.toMaybe) failure.current }
-            , Cmd.map FormMsg cmd
+            ( { model | form = state, theirs = theirs }
+            , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict Teams.conflictId Focused theirs ]
             , Teams.ended failure
             )
 
         UseTheirs ->
             ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.name |> Cmd.map FormMsg, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         Cancel ->
             ( model, Cmd.none, [ Go (Maybe.map Route.Schedule model.editing |> Maybe.withDefault Route.OnCall) ] )

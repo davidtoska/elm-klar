@@ -290,7 +290,7 @@ fields : Locale -> Context -> List (Rule.Field Feed)
 fields l ctx =
     [ Rule.choiceField "team" (CatalogueCopy.filterTeam l) (List.map (\t -> { value = t.key, label = t.name }) ctx.teams) .teamKey
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
-    , Rule.textField "service" (Copy.filterService l) .serviceKey
+    , Rule.choiceField "service" (Copy.filterService l) (List.map (\s -> { value = s.key, label = s.name }) ctx.services) .serviceKey
         |> Rule.withOperators [ Rule.Is ]
     , Rule.textField "author" (Copy.filterAuthor l) .authorName
         |> Rule.withOperators [ Rule.Is ]

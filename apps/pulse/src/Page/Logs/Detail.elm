@@ -13,6 +13,7 @@ import Copy.Logs as LogCopy
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
+import Klar
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Format as Format
@@ -68,6 +69,7 @@ type Msg
     | Retry
     | Chose String String Bool
     | OpenLine Line
+    | Focused
 
 
 {-| What the page does with the answer of `update`: a new filter, or the end of the session.
@@ -268,7 +270,12 @@ update ctx msg model =
 
         Chose field value leaveOut ->
             ( model
-            , Cmd.none
+            , if leaveOut && Tabs.active model.tabs == Values then
+                -- the value leaves the list with its button
+                Klar.focus "log-facets" Focused
+
+              else
+                Cmd.none
             , [ Filter
                     (if leaveOut then
                         Filter.exclude field value
@@ -281,6 +288,9 @@ update ctx msg model =
 
         OpenLine line ->
             choose ctx line model |> quiet
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
 
 {-| What was drawn before the answer that is not used.
@@ -501,7 +511,9 @@ fieldsView ctx rule model =
                             [ Button.ghost
                             , Button.small
                             , Button.id ("only-" ++ field)
-                            , Button.disabled (Filter.has field value rule)
+
+                            -- off without losing the focus of the person who just pressed it
+                            , Button.ariaDisabled (Filter.has field value rule)
                             , Button.onClick (Chose field value False)
                             ]
                             Icon.plus

@@ -67,11 +67,12 @@ has field value rule =
     not (Rule.isEmpty rule) && Rule.setConditionOn field (Just (Rule.is field value)) rule == rule
 
 
-{-| The patterns are known when the server has named some: their numbers and texts.
+{-| The services are those of the page context. The patterns are known when the server has named some: their numbers and texts.
 -}
-fields : Locale -> List ( String, String ) -> List (Rule.Field Line)
-fields l patterns =
-    [ Rule.textField "service" (Copy.filterService l) .serviceKey |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
+fields : Locale -> List { key : String, name : String } -> List ( String, String ) -> List (Rule.Field Line)
+fields l services patterns =
+    [ Rule.choiceField "service" (Copy.filterService l) (List.map (\s -> { value = s.key, label = s.name }) services) .serviceKey
+        |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
     , Rule.choiceField "level"
         (Copy.filterLevel l)
         (List.map (\v -> { value = v, label = v }) [ "debug", "info", "warn", "error", "fatal" ])

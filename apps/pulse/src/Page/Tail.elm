@@ -372,7 +372,7 @@ chips ctx model =
             Settings.locale ctx.settings
 
         words rule =
-            Tag.view [ Tag.settings ctx.settings ] (Rule.describe l (Filter.fields l []) rule)
+            Tag.view [ Tag.settings ctx.settings ] (Rule.describe l (Filter.fields l ctx.services []) rule)
 
         parts =
             case model.rule of

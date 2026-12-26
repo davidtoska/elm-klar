@@ -356,6 +356,9 @@ func (c *Ctx) checkRuleJSON(raw json.RawMessage, fields map[string]ruleField, sc
 		return c.Say("Add a condition.", "Legg til et vilkår.")
 	}
 	if scope {
+		if problem := c.unknownInScope(n); problem != "" {
+			return problem
+		}
 		ids, err := scopeServices(c.DB, n, "")
 		if err == nil && len(ids) == 0 {
 			return c.Say("The scope matches no service.", "Omfanget treffer ingen tjeneste.")

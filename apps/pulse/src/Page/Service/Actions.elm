@@ -56,7 +56,7 @@ update ctx msg model =
             )
 
         Archived (Ok ()) ->
-            ( { model | confirm = ConfirmDialog.close model.confirm |> Tuple.first }, Cmd.none, [ Notify Theme.Success (Copy.archivedToast l), Go Route.Services ] )
+            ( { model | confirm = ConfirmDialog.close model.confirm |> Tuple.first }, Cmd.none, [ Notify Theme.Success (Copy.archivedToast l), NamesWanted, Go Route.Services ] )
 
         Archived (Err failure) ->
             if Api.endsSession failure then

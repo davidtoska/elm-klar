@@ -360,16 +360,17 @@ focusAfter action =
         Approve ->
             Klar.focus "postmortem-approval" NoOp
 
+        -- the buttons that opened these two dialogs go away with the status
+        Request ->
+            Klar.focus "postmortem-approval" NoOp
+
+        SendBack ->
+            Klar.focus "postmortem-approval" NoOp
+
         Publish ->
             Klar.focus "print-postmortem" NoOp
 
-        -- a dialog that closes gives the focus back itself, and Resolve stays as Reopen
-        Request ->
-            Cmd.none
-
-        SendBack ->
-            Cmd.none
-
+        -- Resolve stays as Reopen
         Settle ->
             Cmd.none
 

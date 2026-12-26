@@ -166,6 +166,8 @@ type sessionAnswer struct {
 	Now         int64           `json:"now"`
 	Zone        zoneInfo        `json:"zone"`
 	Teams       []teamRow       `json:"teams"`
+	Services    []serviceRef    `json:"services"` // the live ones by name, and the tags they wear: what a rule or a filter chooses from
+	Tags        []string        `json:"tags"`
 	PagedFor    []pagedOut      `json:"pagedFor"`
 }
 
@@ -181,13 +183,17 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	services, tags, err := scopeChoices(c.DB)
+	if err != nil {
+		return nil, err
+	}
 	paged, err := pagedFor(c.DB, u.ID)
 	if err != nil {
 		return nil, err
 	}
 	now := c.Now()
 	return sessionAnswer{User: u, Permissions: u.permissionList(), Preferences: json.RawMessage(prefs), Demo: s.demo,
-		Now: millis(now), Zone: zoneOffsets(u.TimeZone, now), Teams: teams, PagedFor: paged}, nil
+		Now: millis(now), Zone: zoneOffsets(u.TimeZone, now), Teams: teams, Services: services, Tags: tags, PagedFor: paged}, nil
 }
 
 // putPreferences is PUT /preferences: the object Settings.encodePreferences writes, the nine tokens only.

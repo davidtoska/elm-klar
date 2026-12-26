@@ -69,7 +69,7 @@ form =
         |> Spec.with (Spec.dateTime "Ends" |> Spec.label (named "Ends" "Slutter") |> Spec.required |> Spec.serverKey "endsAt")
         |> Spec.with (Spec.toggle "On status page" |> Spec.label (named "Show as maintenance on the status page" "Vis som vedlikehold på statussiden") |> Spec.serverKey "onStatusPage")
         |> Spec.with
-            (Spec.conditions "Scope" (Rules.scopeFields Locale.en [])
+            (Spec.conditions "Scope" (Rules.scopeFields Locale.en Rules.noNames)
                 |> Spec.label Copy.scopeLabel
                 |> Spec.required
                 |> Spec.withMessage Copy.nowhere
@@ -153,7 +153,7 @@ init ctx query =
                 ( opened, openCmd ) =
                     openForm ctx (Rule.allOf [ Rule.is "service" key ]) listed
             in
-            ( opened, Cmd.batch [ cmd, openCmd ], outs )
+            ( opened, Cmd.batch [ cmd, openCmd ], NamesWanted :: outs )
 
         Nothing ->
             ( listed, cmd, outs )
@@ -270,11 +270,6 @@ fetch ctx request =
         (GotSilences request)
 
 
-teamsOf : Context -> List { key : String, name : String }
-teamsOf ctx =
-    List.map (\t -> { key = t.key, name = t.name }) ctx.teams
-
-
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     let
@@ -300,14 +295,14 @@ update ctx msg model =
                 ( next, cmd ) =
                     openForm ctx Rule.emptyGroup model
             in
-            ( next, cmd, [] )
+            ( next, cmd, [ NamesWanted ] )
 
         Edit silence ->
             let
                 ( next, cmd ) =
                     editForm ctx silence model
             in
-            ( next, cmd, [] )
+            ( next, cmd, [ NamesWanted ] )
 
         SetState state ->
             follow ctx model (ServerList.setParams [ ( "state", state ) ] model.list)
@@ -458,7 +453,7 @@ draft ctx old v =
             Settings.zone ctx.settings
     in
     { name = v.name
-    , scope = Rule.settled (Rules.scopeFields (Settings.locale ctx.settings) (teamsOf ctx)) v.scope
+    , scope = Rule.settled (Rules.scopeFields (Settings.locale ctx.settings) ctx) v.scope
     , startsAt = DateTimePicker.toPosix zone v.startsAt
     , endsAt = DateTimePicker.toPosix zone v.endsAt
     , reason = Maybe.withDefault "" v.reason
@@ -504,7 +499,7 @@ columns ctx =
     in
     [ Table.text (id "name") (Copy.nameColumn l) .name [ Table.minWidth 160, Table.sortText .name ]
     , Table.badge (id "state") (Copy.stateColumn l) (\s -> ( stateTone s.state, stateWord l s.state )) [ Table.width 100, Table.unsortable ]
-    , Table.text (id "scope") (Copy.appliesColumn l) (\s -> Rules.describeScope l (teamsOf ctx) s.scope) [ Table.minWidth 150, Table.unsortable ]
+    , Table.text (id "scope") (Copy.appliesColumn l) (\s -> Rules.describeScope l ctx s.scope) [ Table.minWidth 150, Table.unsortable ]
     , Table.text (id "rule") (Copy.ruleColumn l) (\s -> orAll l s.ruleName) [ Table.width 102, Table.unsortable ]
     , Table.int (id "services") (Copy.servicesColumn l) .services [ Table.width 90, Table.alignRight, Table.unsortable, Table.hiddenByDefault ]
     , Table.text (id "startsAt") (Copy.startsColumn l) (.startsAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
@@ -623,7 +618,7 @@ formDialog ctx model =
                 ]
             , Form.ruleBuilder v
                 fields.scope
-                (Rules.scopeFields l (teamsOf ctx))
+                (Rules.scopeFields l ctx)
                 [ RuleBuilder.maxDepth 3, RuleBuilder.emptyText (Copy.scopeEmpty l), RuleBuilder.settings ctx.settings ]
             , FormLayout.actions
                 [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)

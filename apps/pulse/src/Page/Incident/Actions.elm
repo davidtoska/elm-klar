@@ -342,7 +342,8 @@ update ctx d msg model =
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.rollback
             in
-            ( { model | busy = False, rollback = confirm }, Cmd.map ConfirmMsg cmd, ( [ Notify Theme.Success (pick l "Rolled back." "Rullet tilbake.") ], True ) )
+            -- a badge takes the place of the button that opened the question
+            ( { model | busy = False, rollback = confirm }, Cmd.batch [ Cmd.map ConfirmMsg cmd, Klar.focus "suspect-deploy" Focused ], ( [ Notify Theme.Success (pick l "Rolled back." "Rullet tilbake.") ], True ) )
 
         RolledBack (Err failure) ->
             ( { model | busy = False, rollback = ConfirmDialog.setFailed (Api.toProblem failure) model.rollback }, Cmd.none, ( ifEnded (Api.endsSession failure), False ) )

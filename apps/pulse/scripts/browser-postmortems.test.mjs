@@ -279,6 +279,7 @@ test('J11 the editor inserts the timeline and saves an action item, warns before
   assert.equal((await call('PUT', `/postmortems/${own}`, { body: 'Saved from the other window.', rootCause: 'config', actionItems: saved.actionItems.map((i) => ({ id: i.id, title: i.title, ownerId: i.owner.id, due: i.due, priority: i.priority })), version: saved.version })).status, 200);
   await page.click('#postmortem-save');
   await page.wait('!!document.getElementById("postmortem-use-theirs")', 'the conflict');
+  await page.wait('document.activeElement?.id === "postmortem-conflict" && document.activeElement.getBoundingClientRect().top >= 0 && document.activeElement.getBoundingClientRect().bottom <= innerHeight', 'the focus on the conflict, in view (pulse-g1-2)');
   await page.click('#postmortem-use-theirs');
   await page.wait('!!document.activeElement?.closest("#postmortem-form")', 'the focus in the form when the choice is gone');
   await page.wait('document.querySelector("#postmortem-form textarea").value === "Saved from the other window."', 'their text');
@@ -378,6 +379,7 @@ test('pulse-f3-4: after a comment, an approval and the publishing the focus is o
   await chooseReviewer('Marcus Lindqvist');
   await page.click('#postmortem-send');
   await see('Review requested.');
+  await page.wait('!document.querySelector("[role=dialog]") && document.activeElement?.id === "postmortem-approval"', 'the focus on the review (pulse-g1-3)');
   await marcus();
   await open(`/postmortems/${draft.id}`);
   await page.wait('!!document.getElementById("postmortem-comments-draft")', 'the comment field');

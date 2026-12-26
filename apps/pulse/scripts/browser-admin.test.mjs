@@ -302,6 +302,7 @@ test('QA 2-3, 2-13: deactivating a person on call says which shifts are left emp
   await page.text(await s.mark('document.querySelector("[role=alertdialog] input")', 'the name'), user.name);
   await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => b.textContent.trim() === "Deactivate")', 'Deactivate'));
   await see(`Deactivated ${user.name}.`);
+  await page.wait(`document.activeElement?.id === 'activate-user-${user.id}'`, 'the focus on Activate in the row (pulse-g1-3)');
   const now = (await call('GET', '/oncall/now')).body.items.find((i) => i.name === 'Payments primary' || i.scheduleName === 'Payments primary');
   assert.ok(!JSON.stringify(now.current ?? now.now ?? {}).includes(user.name), JSON.stringify(now));
   // the Overview keeps the schedule in its list, and says that nobody answers there
@@ -311,6 +312,7 @@ test('QA 2-3, 2-13: deactivating a person on call says which shifts are left emp
   await open('/admin/users?search=aisha');
   await page.click(`#activate-user-${user.id}`);
   await see(`Activated ${user.name}.`);
+  await page.wait(`document.activeElement?.id === 'deactivate-user-${user.id}'`, 'the focus on Deactivate in the row');
   assert.equal((await call('GET', `/users/${user.id}`)).body.active, true);
 });
 

@@ -96,7 +96,7 @@ statusColumn l =
 
 filterService : Locale -> String
 filterService l =
-    pick l "Service key" "Tjenestenøkkel"
+    pick l "Service" "Tjeneste"
 
 
 filterAuthor : Locale -> String

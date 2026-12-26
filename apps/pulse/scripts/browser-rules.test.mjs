@@ -62,14 +62,14 @@ async function choose(id, text) {
   await page.wait(`document.querySelector("#${id}").textContent.trim() === ${JSON.stringify(text)}`, `${id} to say ${text}`);
 }
 
-// A new rule: its name, the scope "service is <service>", and the condition "error rate is above <n>"
+// A new rule: its name, the scope "service is <service>", chosen by its name, and the condition "error rate is above <n>"
 // typed last, character by character.
 async function fillRule(name, service, value) {
   await open('/alert-rules/new');
   await page.wait('!!document.querySelector("#rule-form")', 'the rule form');
   await page.text('#alert-rule-name', name);
   await page.click('#alert-rule-scope-n0-add-rule');
-  await typeInto('#alert-rule-scope-n1-v0', service);
+  await choose('alert-rule-scope-n1-v0', service);
   await choose('alert-rule-window', '1 minute');
   await typeInto('#alert-rule-for', '0');
   await page.click('#alert-rule-condition-n0-add-rule');
@@ -83,7 +83,7 @@ async function fillRule(name, service, value) {
 
 test('J3 rule: create a rule on payments error rate over 2 %, the preview is asked once, it fires after Error burst', { timeout: 150000 }, async () => {
   await engineer();
-  await fillRule('J3 payments errors', 'payments', '2');
+  await fillRule('J3 payments errors', 'Payments', '2');
   await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview total');
   await page.wait('document.querySelector("#rule-preview").innerText.includes("In scope: 1 of")', 'one service in scope');
   await sleep(1200);
@@ -131,7 +131,13 @@ test('S14 whitelist: neither builder offers an operator the server refuses', { t
 
 test('S14 refusal: a scope that matches no service is refused by the server and shown at the scope builder', { timeout: 90000 }, async () => {
   await engineer();
-  await fillRule('S14 nowhere', 'no-such-service', '5');
+  // Payments, and at the same time of tier 3: each exists, together they hold nothing
+  await fillRule('S14 nowhere', 'Payments', '5');
+  await page.click('#alert-rule-scope-n0-add-rule');
+  await choose('alert-rule-scope-n2-field', 'Tier');
+  await page.click('#alert-rule-scope-n2-v0');
+  await page.wait('document.querySelectorAll("[role=option]").length === 3', 'the tiers');
+  await page.click(`#${await page.evaluate('CSS.escape(document.querySelectorAll("[role=option]")[2].id)')}`);
   await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview');
   await page.click('#rule-save');
   await page.wait('(document.querySelector("#alert-rule-scope")?.closest(".klar-field")?.innerText || "").includes("The scope matches no service.")', 'the refusal at the scope builder');
@@ -251,7 +257,7 @@ test('pulse-f2-5: the owning team deletes a rule after a question; one a silence
 
 test('pulse-f3-2: while a second condition is empty the preview waits, and asks again when it is filled in', { timeout: 90000 }, async () => {
   await engineer();
-  await fillRule('f3-2', 'payments', '5');
+  await fillRule('f3-2', 'Payments', '5');
   await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview');
   const errors = page.errors.length;
   const asked = await previews();

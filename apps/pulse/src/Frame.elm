@@ -24,6 +24,8 @@ context session settings seed =
     , can = \permission -> List.member permission session.permissions
     , keySeed = seed
     , teams = session.teams
+    , services = session.services
+    , tags = session.tags
     }
 
 

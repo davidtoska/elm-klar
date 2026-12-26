@@ -11,6 +11,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Copy
 import Html exposing (Html)
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -36,6 +37,7 @@ type alias Model =
     , asking : Maybe UserRow
     , duties : Remote (List Admin.Duty)
     , counter : Int
+    , changed : Maybe Int
     }
 
 
@@ -50,6 +52,7 @@ type Msg
     | GotDuties Int (Result Api.Failure (List Admin.Duty))
     | Activate UserRow
     | Activated (Result Api.Failure UserRow)
+    | Focused
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -68,7 +71,7 @@ init ctx query =
             else
                 asked
     in
-    follow ctx { list = base, confirm = ConfirmDialog.init "deactivate-dialog", asking = Nothing, duties = Remote.NotAsked, counter = 0 } step
+    follow ctx { list = base, confirm = ConfirmDialog.init "deactivate-dialog", asking = Nothing, duties = Remote.NotAsked, counter = 0, changed = Nothing } step
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -111,7 +114,14 @@ update ctx msg model =
                 follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
 
         GotUsers request (Ok answer) ->
-            follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+            let
+                ( next, cmd, outs ) =
+                    follow ctx { model | changed = Nothing } (ServerList.update (ServerList.got request (Ok answer)) model.list)
+            in
+            ( next, Cmd.batch [ cmd, Maybe.map (focusRow answer.rows) model.changed |> Maybe.withDefault Cmd.none ], outs )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         Open row ->
             ( model, Cmd.none, [ Go (Route.UserEdit row.id) ] )
@@ -140,7 +150,7 @@ update ctx msg model =
             )
 
         Activated (Ok done) ->
-            follow ctx model (ServerList.refresh model.list) |> (\( next, cmd, outs ) -> ( next, cmd, Notify Theme.Success (Copy.activatedToast l done.name) :: outs ))
+            follow ctx { model | changed = Just done.id } (ServerList.refresh model.list) |> (\( next, cmd, outs ) -> ( next, cmd, Notify Theme.Success (Copy.activatedToast l done.name) :: outs ))
 
         Activated (Err failure) ->
             ( model
@@ -177,7 +187,7 @@ update ctx msg model =
                     ConfirmDialog.close model.confirm
 
                 ( next, listCmd, outs ) =
-                    follow ctx { model | confirm = confirm, asking = Nothing } (ServerList.refresh model.list)
+                    follow ctx { model | confirm = confirm, asking = Nothing, changed = Just done.id } (ServerList.refresh model.list)
             in
             ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd ], Notify Theme.Success (Copy.deactivatedToast l done.name) :: outs )
 
@@ -208,9 +218,30 @@ fields ctx =
                 "inactive"
         )
         |> Rule.withOperators [ Rule.Is ]
-    , Rule.textField "team" (Copy.teamFilter l) (.teams >> List.map .key >> String.join ",")
+    , Rule.choiceField "team" (Copy.teamFilter l) (List.map (\t -> { value = t.key, label = t.name }) ctx.teams) (.teams >> List.map .key >> String.join ",")
         |> Rule.withOperators [ Rule.Is ]
     ]
+
+
+{-| After Activate or Deactivate the button that was pressed is another one, or gone with its row under a filter.
+-}
+focusRow : List UserRow -> Int -> Cmd Msg
+focusRow rows id =
+    Klar.focus
+        (case List.filter (\row -> row.id == id) rows of
+            row :: _ ->
+                (if row.active then
+                    "deactivate-user-"
+
+                 else
+                    "activate-user-"
+                )
+                    ++ String.fromInt id
+
+            [] ->
+                "users-scroll"
+        )
+        Focused
 
 
 columns : Context -> List (Table.Column UserRow Msg)

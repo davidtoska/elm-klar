@@ -734,7 +734,8 @@ six and X10 two (row 31). Per screen:
     "recovers after"), Action (none, notify, page; incident severity), Runbook
     (Markdown). A side panel refreshes the preview after a 600 ms pause: services
     matching now, and a bar chart of firings per hour over the last 24 hours with the
-    total. Save is refused by the server when the scope matches nothing (`fields.scope`).
+    total. Save is refused by the server when the scope matches nothing, or names a
+    service, team or tag that does not exist, also under "is not" (`fields.scope`).
 14. **Silences.** Active, scheduled and expired in one client table (bounded: under 500
     rows) with `groupBy` state. New silence in a modal: name, scope, optional rule, from,
     to (at most 14 days), reason, "show on the status page as maintenance". Ending one

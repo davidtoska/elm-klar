@@ -1,4 +1,4 @@
-module Page.StatusEditor.Posts exposing (Event(..), Model, Msg, init, isOpen, update, view, viewDialog)
+module Page.StatusEditor.Posts exposing (Event(..), Model, Msg, init, isOpen, shown, update, view, viewDialog)
 
 {-| The posts of the status page editor (screen 25): the open and planned ones, a new post for an incident or a
 maintenance, and an update to one. A post is published at once; it is not part of the draft of the page.
@@ -307,6 +307,13 @@ updateId post =
 -- VIEW
 
 
+{-| The posts on the page now and those that are planned.
+-}
+shown : Page -> List Post
+shown page =
+    page.active ++ page.scheduled
+
+
 view : Context -> Page -> Html Msg
 view ctx page =
     let
@@ -314,7 +321,7 @@ view ctx page =
             Settings.locale ctx.settings
 
         posts =
-            page.active ++ page.scheduled
+            shown page
     in
     Card.view
         [ Card.title (Copy.postsHeading l)

@@ -256,7 +256,7 @@ update ctx msg model =
             in
             case Maybe.andThen (D.decodeValue Dashboards.decoder >> Result.toMaybe) failure.current of
                 Just dashboard ->
-                    ( { stopped | theirs = Just dashboard }, Cmd.none, [] )
+                    ( { stopped | theirs = Just dashboard }, Cmd.none, [] ) |> andFocus "dashboard-conflict"
 
                 Nothing ->
                     ( { stopped | problem = Just failure.message }, Cmd.none, Teams.ended failure )

@@ -147,7 +147,7 @@ init ctx editing query =
         [ Api.get (Settings.locale ctx.settings) "/services?pageSize=1" (D.field "total" D.int) GotTotal
         , Maybe.map (load ctx) source |> Maybe.withDefault Cmd.none
         ]
-    , []
+    , [ NamesWanted ]
     )
 
 
@@ -564,9 +564,6 @@ formView ctx model =
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
 
-        teams =
-            List.map (\t -> { key = t.key, name = t.name }) ctx.teams
-
         options =
             List.map (\( value, label ) -> Select.option value label)
 
@@ -598,7 +595,7 @@ formView ctx model =
             (pick l "The services the rule watches. Each one is judged on its own." "Tjenestene regelen følger med på. Hver av dem vurderes for seg.")
             [ Form.ruleBuilder v
                 fields.scope
-                (Rules.scopeFields l teams)
+                (Rules.scopeFields l ctx)
                 ([ RuleBuilder.maxDepth 3
                  , RuleBuilder.emptyText (Copy.scopeEmpty l)
                  , RuleBuilder.matchCount

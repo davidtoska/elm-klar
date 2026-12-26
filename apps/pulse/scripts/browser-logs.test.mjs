@@ -105,14 +105,15 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
   // a line opens: the event shows service.key and Context has 41 lines
   await typeQuery('level:error');
   await page.wait('!document.getElementById("log-query-problem") && document.querySelectorAll("tbody tr").length > 0 && !document.body.innerText.includes("could not be loaded")', 'error lines');
-  // the chip "Service is payments" through the filter bar goes into the address as the rule
+  // the chip "Service is Payments", chosen by the name, through the filter bar goes into the address as the rule
   await mark(byRole('button', 'Add filter'));
   await page.click('[data-t="1"]');
   await mark('document.querySelector(\'[role=dialog] button[id*="-draft-n"][id$="-field"]\')');
   await page.click('[data-t="1"]');
   await clickOption('Service');
-  await mark('document.querySelector(\'[role=dialog] input[id*="-draft-n"][id$="-v0"]\')');
-  await page.text('[data-t="1"]', 'payments');
+  await mark('document.querySelector(\'[role=dialog] button[id*="-draft-n"][id$="-v0"]\')');
+  await page.click('[data-t="1"]');
+  await clickOption('Payments');
   await mark(byRole('button', 'Add'));
   await page.click('[data-t="1"]');
   await page.wait('location.search.includes("rule=")', 'the rule in the address');
@@ -134,6 +135,30 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
   assert.match(await page.evaluate('document.getElementById("log-query-problem").innerText'), /Unknown key: colour \(use service, level, host, status, trace\)/);
   await see('Nothing was searched');
   assert.doesNotMatch(await page.evaluate('document.body.innerText'), /could not be loaded|failed|Retry|Try again|Showing \d/);
+});
+
+test('pulse-g1-3: Only on the Fields tab turns itself off and keeps the focus', { timeout: 90000 }, async () => {
+  await signInAs('marcus.lindqvist@brygga.example', 'pulse-lead-1');
+  await open('/logs');
+  await page.wait('document.querySelectorAll("tbody tr").length > 5', 'the first lines');
+  // the chart above the lines takes its height when it has its numbers
+  await page.wait('(() => { const y = document.querySelector("tbody tr:nth-child(3)")?.getBoundingClientRect().y; window.__still = window.__y === y ? (window.__still || 0) + 1 : 0; window.__y = y; return window.__still >= 10; })()', 'the lines to stand still');
+  await page.click('tbody tr:nth-child(3) td:nth-child(5)');
+  await mark('Array.from(document.querySelectorAll("[role=tab]")).find(e => e.textContent.trim() === "Fields")');
+  await page.click('[data-t="1"]');
+  for (const field of ['service', 'level', 'host']) {
+    await page.click(`#only-${field}`);
+    await page.wait(`decodeURIComponent(location.search).includes('"field":"${field}"') || location.search.includes(${JSON.stringify(field)})`, `the filter on ${field}`);
+    await page.wait(`document.getElementById("only-${field}")?.getAttribute("aria-disabled") === "true" && document.activeElement?.id === "only-${field}"`, `the focus on Only this ${field}`);
+  }
+  // Leave out on the Values tab takes the value, and its button, off the list
+  await mark('Array.from(document.querySelectorAll("[role=tab]")).find(e => e.textContent.trim() === "Values")');
+  await page.click('[data-t="1"]');
+  const leaveOut = 'Array.from(document.querySelectorAll("#facet-level button[aria-label]"))[0]';
+  await mark(leaveOut);
+  const label = JSON.stringify(await page.evaluate(`${leaveOut}.getAttribute("aria-label")`));
+  await page.click('[data-t="1"]');
+  await page.wait(`!Array.from(document.querySelectorAll("#facet-level button")).some(e => e.getAttribute("aria-label") === ${label}) && document.activeElement?.id === "log-facets"`, 'the focus on the values');
 });
 
 test('J2 narrow: at 390 px the pane stacks, the table shows three columns and nothing scrolls sideways', { timeout: 90000 }, async () => {

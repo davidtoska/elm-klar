@@ -73,6 +73,7 @@ test('J14 the order: three changes, undo to the first order, redo, save; the pub
   await s.fill('Title', 'Title by Emma');
   await page.click('#status-page-save');
   await s.see('Someone else saved the status page first');
+  await page.wait('document.activeElement?.id === "status-page-conflict"', 'the focus on the conflict');
   assert.equal((await s.call('GET', '/public/status')).body.title, 'Title by Marcus');
   await page.click('#status-keep-mine');
   await s.see('The status page is saved.');
@@ -146,6 +147,7 @@ test('J14c posts: a maintenance is published at once, an update closes a post, a
   await s.fill('Text for the public', 'Labels print again.');
   await page.click('#status-post-publish');
   await page.wait(`!document.getElementById("update-post-${incident.id}")`, 'the closed post to leave the list');
+  await page.wait('document.activeElement?.id === "status-posts"', 'the focus on the posts (pulse-g1-3)');
   const after = (await s.call('GET', `/status-posts`)).body.items;
   assert.equal(after.find((p) => p.id === incident.id).state, 'resolved');
   assert.equal(after.find((p) => p.id === post.id).state, 'in_progress');
@@ -195,5 +197,27 @@ test('pulse-f2-3 the focus: after Remove on the next component or on Add, after 
   await s.see('The status page is saved.');
   await page.wait('document.getElementById("status-page-save").getAttribute("aria-disabled") === "true"', 'nothing left to save');
   assert.equal(await page.evaluate('document.activeElement.id'), 'status-page-save');
+  s.clean();
+});
+
+test('pulse-g1-4: the arrow of a group follows the group, so pressing the key again moves it on', { timeout: 90000 }, async () => {
+  await s.signIn('admin');
+  await s.open('/status-page');
+  const groups = () => page.evaluate(`Array.from(document.querySelectorAll('[id^=group-up-]')).map(b => b.getAttribute('aria-label').replace(/^Move the group (.*) up$/, '$1'))`);
+  await page.wait('document.querySelectorAll("[id^=group-up-]").length >= 3', 'the groups');
+  const first = await groups();
+  const last = first.at(-1);
+  const focused = (step) => page.wait(`document.activeElement?.getAttribute('aria-label') === ${JSON.stringify(`Move the group ${last} ${step}`)}`, `the focus on ${last}, ${step}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('[id^=group-up-]')).at(-1).focus()`);
+  for (let i = 1; i < first.length; i++) {
+    await page.key('Enter');
+    await page.wait(`Array.from(document.querySelectorAll('[id^=group-up-]'))[${first.length - 1 - i}]?.getAttribute('aria-label') === ${JSON.stringify(`Move the group ${last} up`)}`, `${last} one place up`);
+    await focused('up');
+  }
+  assert.deepEqual(await groups(), [last, ...first.slice(0, -1)]);
+  // at the top the arrow is off, keeps the focus and does nothing
+  await page.key('Enter');
+  assert.deepEqual(await groups(), [last, ...first.slice(0, -1)]);
+  await focused('up');
   s.clean();
 });

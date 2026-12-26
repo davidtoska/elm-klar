@@ -187,7 +187,7 @@ suspect ctx d rollback =
             card ctx
                 (Copy.suspectHeading l)
                 [ Layout.stack [ Layout.gap 1, Layout.alignStart ]
-                    [ link ctx (Route.href (Route.Service s.serviceKey)) (s.serviceName ++ " " ++ s.versionTag)
+                    [ Link.view [ Link.id "suspect-deploy", Link.settings ctx.settings ] (Link.internal (Route.href (Route.Service s.serviceKey))) (s.serviceName ++ " " ++ s.versionTag)
                     , Text.caption (Copy.suspectDetail l s.minutesBefore (Maybe.map .name s.author |> Maybe.withDefault "-") (Ui.timeText ctx.settings s.at))
                     , if s.rolledBack then
                         Badge.view [ Badge.tone Theme.Info, Badge.settings ctx.settings ] (Copy.rolledBack l)

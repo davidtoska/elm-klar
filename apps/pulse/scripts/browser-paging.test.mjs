@@ -108,6 +108,7 @@ test('J7 rollback: Roll back on the Suspect deploy card, recovered, then resolve
   await see('The previous version is deployed again.');
   await page.evaluate('Array.from(document.querySelectorAll("[role=alertdialog] button, [role=dialog] button")).find(b => b.innerText.trim() === "Roll back").click()');
   await see('Rolled back.');
+  await page.wait('document.activeElement?.id === "suspect-deploy"', 'the focus on the suspect deploy, whose button is gone (pulse-g1-3)');
   await step(3);
   const events = (await call('GET', `/incidents/${paged}/events?limit=200`)).body.items;
   assert.ok(events.some(e => e.kind === 'rollback'), 'a rollback row');

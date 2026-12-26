@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -144,4 +146,66 @@ func (c *Ctx) rulesHolding(key string) ([]int64, error) {
 		}
 	}
 	return out, nil
+}
+
+// scopeKeys finds the key a condition on a named field must have. Without it "is not Payments" (the name, not the
+// key) excludes nothing and is saved as if it did.
+var scopeKeys = map[string]struct{ query, en, nb string }{
+	"service": {`SELECT 1 FROM services WHERE key=?`, "There is no service with the key \"%s\".", "Det finnes ingen tjeneste med nøkkelen \"%s\"."},
+	"team":    {`SELECT 1 FROM teams WHERE key=?`, "There is no team with the key \"%s\".", "Det finnes ikke noe team med nøkkelen \"%s\"."},
+	"tag":     {`SELECT 1 FROM service_tags WHERE tag=? LIMIT 1`, "No service has the tag \"%s\".", "Ingen tjeneste har etiketten \"%s\"."},
+}
+
+// unknownInScope is the first whole value of a scope that names nothing, as a sentence, or "".
+func (c *Ctx) unknownInScope(n *ruleNode) string {
+	for _, ch := range n.Children {
+		if problem := c.unknownInScope(ch); problem != "" {
+			return problem
+		}
+	}
+	known, ok := scopeKeys[n.Field]
+	if n.Type != "condition" || !ok || !contains([]string{"is", "isNot", "anyOf", "noneOf"}, n.Operator) {
+		return ""
+	}
+	for _, v := range n.Values {
+		v = strings.TrimSpace(v)
+		var one int
+		if err := c.DB.QueryRow(known.query, v).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+			return c.Say(fmt.Sprintf(known.en, v), fmt.Sprintf(known.nb, v))
+		}
+	}
+	return ""
+}
+
+// scopeChoices is what a person chooses a scope from: the live services by name, and the tags they have.
+func scopeChoices(db DB) ([]serviceRef, []string, error) {
+	services, tags := []serviceRef{}, []string{}
+	rows, err := db.Query(`SELECT key,name FROM services WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s serviceRef
+		if err = rows.Scan(&s.Key, &s.Name); err != nil {
+			return nil, nil, err
+		}
+		services = append(services, s)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	worn, err := db.Query(`SELECT DISTINCT g.tag FROM service_tags g JOIN services s ON s.id=g.service_id WHERE s.archived_at IS NULL ORDER BY g.tag`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer worn.Close()
+	for worn.Next() {
+		var t string
+		if err = worn.Scan(&t); err != nil {
+			return nil, nil, err
+		}
+		tags = append(tags, t)
+	}
+	return services, tags, worn.Err()
 }

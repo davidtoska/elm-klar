@@ -52,7 +52,7 @@ type alias Values =
     }
 
 
-{-| The builders' fields are declared without the team options (they arrive with the session) and
+{-| The builders' fields are declared without the names to choose from (they arrive with the session) and
 in English: the view gives the same fields in the person's language, with the options.
 -}
 form : Form.Form () Fields Values
@@ -63,7 +63,7 @@ form =
         |> Spec.with (Spec.choice Ids.string "Level" |> Spec.label (named "Level" "Nivå") |> Spec.required |> Spec.initial (Just "warning") |> Spec.serverKey "level")
         |> Spec.with (Spec.text "Description" |> Spec.label (named "Description" "Beskrivelse") |> Spec.rules [ Validate.maxLength 2000 ] |> Spec.serverKey "description")
         |> Spec.with
-            (Spec.conditions "Scope" (Rules.scopeFields Locale.en [])
+            (Spec.conditions "Scope" (Rules.scopeFields Locale.en Rules.noNames)
                 |> Spec.label (named "Services" "Tjenester")
                 |> Spec.required
                 |> Spec.withMessage (named "Choose which services the rule covers." "Velg hvilke tjenester regelen gjelder.")
@@ -164,7 +164,7 @@ previewQuery state =
         minutes field =
             Form.get field state |> Maybe.map round
     in
-    if complete (Rules.scopeFields Locale.en []) scope && complete (Rules.conditionFields Locale.en) condition then
+    if complete (Rules.scopeFields Locale.en Rules.noNames) scope && complete (Rules.conditionFields Locale.en) condition then
         Maybe.map4
             (\agg window for recover -> { scope = scope, condition = condition, agg = agg, windowMinutes = window, forMinutes = for, recoverMinutes = recover })
             (Form.get fields.agg state)
@@ -186,9 +186,6 @@ complete known rule =
 compared : Locale -> Context -> { base : Values, yours : Values, theirs : Values } -> List Merge.Part
 compared l ctx sides =
     let
-        teams =
-            List.map (\t -> { key = t.key, name = t.name }) ctx.teams
-
         mins n =
             String.fromInt (round n)
 
@@ -202,7 +199,7 @@ compared l ctx sides =
     , part identity "team" "Team" "Team" .team (Just >> Form.set fields.team)
     , part (Copy.levelName l) "level" "Level" "Nivå" .level (Just >> Form.set fields.level)
     , part optional "description" "Description" "Beskrivelse" .description (optional >> Form.set fields.description)
-    , part (Rules.describeScope l teams) "scope" "Services" "Tjenester" .scope (Form.set fields.scope)
+    , part (Rules.describeScope l ctx) "scope" "Services" "Tjenester" .scope (Form.set fields.scope)
     , part (Rule.describe l (Rules.conditionFields l)) "condition" "Condition" "Vilkår" .condition (Form.set fields.condition)
     , part (Copy.aggName l) "agg" "Aggregation" "Aggregering" .agg (Just >> Form.set fields.agg)
     , part String.fromInt "window" "Window" "Vindu" .window (Just >> Form.set fields.window)

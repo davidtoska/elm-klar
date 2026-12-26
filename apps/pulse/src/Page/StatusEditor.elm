@@ -45,6 +45,7 @@ import Page.StatusEditor.Posts as Posts
 import Route
 import StatusDraft exposing (Draft, Part)
 import Ui
+import Url
 
 
 
@@ -223,7 +224,15 @@ update ctx msg model =
 
         Refreshed (Ok page) ->
             -- only the live part (states and posts): the draft and the version it started from stay
-            ( { model | page = Remote.Loaded page }, Cmd.none, [] )
+            ( { model | page = Remote.Loaded page }
+            , if Remote.toMaybe model.page |> Maybe.map (\before -> List.length (Posts.shown page) < List.length (Posts.shown before)) |> Maybe.withDefault False then
+                -- the post is over, and the button that ended it went away with it
+                focus "status-posts"
+
+              else
+                Cmd.none
+            , []
+            )
 
         Refreshed (Err failure) ->
             ( model, Cmd.none, ended failure )
@@ -322,7 +331,8 @@ update ctx msg model =
                     )
 
         MoveGroup step group ->
-            ( record (Copy.didReorder l) (StatusDraft.moveGroup step group) model, Cmd.none, [] )
+            -- the cards stay where they are and their contents move: the focus goes with the group
+            ( record (Copy.didReorder l) (StatusDraft.moveGroup step group) model, focus (groupMoveId step group), [] )
 
         OpenPart target ->
             let
@@ -399,7 +409,7 @@ update ctx msg model =
             else
                 case Maybe.andThen (D.decodeValue Status.pageDecoder >> Result.toMaybe) failure.current of
                     Just page ->
-                        ( { stopped | theirs = Just page, problems = [] }, Cmd.none, [] )
+                        ( { stopped | theirs = Just page, problems = [] }, focus "status-page-conflict", [] )
 
                     Nothing ->
                         ( { stopped | problems = refusals sent failure }, Cmd.none, [] )
@@ -712,8 +722,8 @@ groupCards ctx model =
                         [ Card.title group
                         , Card.headingLevel 2
                         , Card.actions
-                            [ Button.iconOnly [ Button.ghost, Button.small, Button.disabled (index == 0), Button.onClick (MoveGroup -1 group) ] Icon.arrowUp (Copy.groupUp l group)
-                            , Button.iconOnly [ Button.ghost, Button.small, Button.disabled (index == List.length all - 1), Button.onClick (MoveGroup 1 group) ] Icon.arrowDown (Copy.groupDown l group)
+                            [ Button.iconOnly [ Button.ghost, Button.small, Button.id (groupMoveId -1 group), Button.ariaDisabled (index == 0), Button.onClick (MoveGroup -1 group) ] Icon.arrowUp (Copy.groupUp l group)
+                            , Button.iconOnly [ Button.ghost, Button.small, Button.id (groupMoveId 1 group), Button.ariaDisabled (index == List.length all - 1), Button.onClick (MoveGroup 1 group) ] Icon.arrowDown (Copy.groupDown l group)
                             ]
                         ]
                         [ Sortable.view (ListMsg group)
@@ -723,6 +733,19 @@ groupCards ctx model =
                         ]
     in
     List.indexedMap card all
+
+
+{-| The arrow of a group. It is off at the end of the list and keeps the focus there.
+-}
+groupMoveId : Int -> String -> String
+groupMoveId step group =
+    (if step < 0 then
+        "group-up-"
+
+     else
+        "group-down-"
+    )
+        ++ Url.percentEncode group
 
 
 partView : Context -> Model -> Dict String String -> Part -> Html Msg

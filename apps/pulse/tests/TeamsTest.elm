@@ -27,6 +27,8 @@ person role =
     , can = always True
     , keySeed = "test"
     , teams = [ { id = 1, key = "platform", name = "Platform" }, { id = 2, key = "payments", name = "Payments" }, { id = 3, key = "data", name = "Data" } ]
+    , services = []
+    , tags = []
     }
 
 

@@ -729,7 +729,7 @@ view ctx model =
                     ]
                 , ServerList.viewSavedViews ListMsg [ SavedViews.label (DetailCopy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
                 , ServerList.viewFilterBar ListMsg
-                    [ FilterBar.fields (fields l (Patterns.names model.patterns)), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
+                    [ FilterBar.fields (fields l ctx.services (Patterns.names model.patterns)), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
                     model.list
                 ]
             , Splitter.view SplitMsg

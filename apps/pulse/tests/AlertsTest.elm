@@ -19,6 +19,14 @@ rule =
 "createdBy":"Ada","createdAt":0,"updatedAt":60000,"firing":0,"pending":0,"services":1}"""
 
 
+names : { teams : List { key : String, name : String }, services : List { key : String, name : String }, tags : List String }
+names =
+    { teams = [ { key = "payments", name = "Payments" } ]
+    , services = [ { key = "card-acquirer", name = "Card acquirer" }, { key = "payments", name = "Payments" } ]
+    , tags = [ "pci" ]
+    }
+
+
 suite : Test
 suite =
     describe "Alerts"
@@ -40,8 +48,18 @@ suite =
             \_ ->
                 Expect.equal "X (latest over 5 min, for 10 min, recovers after 5 min)"
                     (Copy.ruleSentence Locale.en "X" { agg = "last", windowMinutes = 5, forMinutes = 10, recoverMinutes = 5 })
-        , test "a scope is described with its team's name" <|
+        , test "a scope is described with the names of its team and its service" <|
             \_ ->
-                Expect.equal "Team is Payments"
-                    (Rules.describeScope Locale.en [ { key = "payments", name = "Payments" } ] (Rule.is "team" "payments"))
+                List.map (Rules.describeScope Locale.en names) [ Rule.is "team" "payments", Rule.when "service" Rule.IsNot [ "card-acquirer" ], Rule.is "tag" "pci" ]
+                    |> Expect.equal [ "Team is Payments", "Service is not Card acquirer", "Tag is pci" ]
+        , test "pulse-g1-1: the service and the tag of a scope are chosen from what exists, and a name in place of a key is a problem" <|
+            \_ ->
+                let
+                    problems value =
+                        Rule.validate Locale.en (Rules.scopeFields Locale.en names) (Rule.when "service" Rule.IsNot [ value ]) |> List.length
+                in
+                ( List.map (Rule.fieldChoices >> List.map .label) (List.filterMap (Rule.fieldById (Rules.scopeFields Locale.en names)) [ "service", "tag" ])
+                , List.map problems [ "card-acquirer", "Card acquirer" ]
+                )
+                    |> Expect.equal ( [ [ "Card acquirer", "Payments" ], [ "pci" ] ], [ 0, 1 ] )
         ]

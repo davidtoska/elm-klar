@@ -1,4 +1,4 @@
-module Ui.Rules exposing (conditionFields, describeCondition, describeScope, firstThreshold, scopeFields)
+module Ui.Rules exposing (Names, conditionFields, describeCondition, describeScope, firstThreshold, noNames, scopeFields)
 
 {-| The fields an alert rule may talk about (plan 5.3), named for the person: what a condition can
 say about a metric and what a scope can say about a service. Both are what the server whitelists.
@@ -45,20 +45,41 @@ unitOf metric =
             " (%)"
 
 
-scopeFields : Locale -> List { key : String, name : String } -> List (Rule.Field ())
-scopeFields l teams =
+{-| What a scope is chosen from. The page context is one, so `scopeFields l ctx` offers every name the person can see.
+-}
+type alias Names names team service =
+    { names
+        | teams : List { team | key : String, name : String }
+        , services : List { service | key : String, name : String }
+        , tags : List String
+    }
+
+
+{-| For the declaration of a form, which is made before anything is known; the builder in the view gets the names.
+-}
+noNames : Names {} {} {}
+noNames =
+    { teams = [], services = [], tags = [] }
+
+
+{-| The rule holds the keys, the person sees and chooses the names. The server refuses a key it does not know.
+-}
+scopeFields : Locale -> Names names team service -> List (Rule.Field ())
+scopeFields l names =
     let
         sets =
             [ Rule.Is, Rule.IsNot, Rule.IsAnyOf, Rule.IsNoneOf ]
     in
-    [ Rule.textField "service" (Alerts.scopeFieldLabel l "service") (\_ -> "") |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
-    , Rule.choiceField "team" (Alerts.scopeFieldLabel l "team") (List.map (\t -> { value = t.key, label = t.name }) teams) (\_ -> "")
+    [ Rule.choiceField "service" (Alerts.scopeFieldLabel l "service") (List.map (\s -> { value = s.key, label = s.name }) names.services) (\_ -> "")
+        |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
+    , Rule.choiceField "team" (Alerts.scopeFieldLabel l "team") (List.map (\t -> { value = t.key, label = t.name }) names.teams) (\_ -> "")
         |> Rule.withOperators sets
     , Rule.choiceField "tier" (Alerts.scopeFieldLabel l "tier") (List.map (\n -> { value = String.fromInt n, label = Copy.tierName l n }) [ 1, 2, 3 ]) (\_ -> "")
         |> Rule.withOperators sets
     , Rule.choiceField "kind" (Alerts.scopeFieldLabel l "kind") (List.map (\k -> { value = k, label = Copy.kindName l k }) [ "service", "datastore", "queue", "external" ]) (\_ -> "")
         |> Rule.withOperators sets
-    , Rule.textField "tag" (Alerts.scopeFieldLabel l "tag") (\_ -> "") |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
+    , Rule.choiceField "tag" (Alerts.scopeFieldLabel l "tag") (List.map (\t -> { value = t, label = t }) names.tags) (\_ -> "")
+        |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
     ]
 
 
@@ -69,9 +90,9 @@ describeCondition l row =
         { agg = row.agg, windowMinutes = row.windowMinutes, forMinutes = row.forMinutes, recoverMinutes = row.recoverMinutes }
 
 
-describeScope : Locale -> List { key : String, name : String } -> Rule -> String
-describeScope l teams scope =
-    Rule.describe l (scopeFields l teams) scope
+describeScope : Locale -> Names names team service -> Rule -> String
+describeScope l names scope =
+    Rule.describe l (scopeFields l names) scope
 
 
 {-| The metric and number of the first condition of a rule that has one operand: what the chart draws as the threshold.

@@ -202,7 +202,7 @@ fields l ctx =
         |> Rule.withOperators [ Rule.Is ]
     , choice "level" (Copy.levelColumn l) (List.map (\v -> ( v, Copy.levelName l v )) [ "error", "fatal" ]) .level |> some
     , choice "team" (Copy.teamField l) (List.map (\t -> ( t.key, t.name )) ctx.teams) (.service >> .team) |> some
-    , Rule.textField "service" (Copy.serviceColumn l) (.service >> .key) |> Rule.withOperators [ Rule.Is ]
+    , choice "service" (Copy.serviceColumn l) (List.map (\s -> ( s.key, s.name )) ctx.services) (.service >> .key) |> Rule.withOperators [ Rule.Is ]
     , Rule.textField "assignee" (Copy.assigneeColumn l) (.assignee >> Maybe.map Tuple.second >> Maybe.withDefault "") |> Rule.withOperators [ Rule.Is, Rule.IsEmpty ]
     ]
 

@@ -436,12 +436,12 @@ onlyIf yes value =
 
 
 fields : Locale -> Context -> List (Rule.Field Row)
-fields l _ =
+fields l ctx =
     [ Rule.choiceField "status" (Copy.statusColumn l) (List.map (\v -> { value = v, label = Copy.statusName l v }) [ "triggered", "acknowledged", "mitigated", "resolved" ]) .status
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     , Rule.choiceField "severity" (Copy.severityColumn l) (List.map (\v -> { value = v, label = Copy.severityName l v }) [ "sev1", "sev2", "sev3", "sev4" ]) .severity
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
-    , Rule.textField "service" (Copy.serviceColumn l) (.service >> .key)
+    , Rule.choiceField "service" (Copy.serviceColumn l) (List.map (\s -> { value = s.key, label = s.name }) ctx.services) (.service >> .key)
         |> Rule.withOperators [ Rule.Is ]
     , Rule.textField "commander" (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault "")
     , Rule.dateField "opened" (Copy.openedColumn l) (.openedAt >> Date.fromPosix Time.utc >> Just)

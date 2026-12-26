@@ -16,6 +16,8 @@ type alias Context =
     , can : String -> Bool
     , keySeed : String
     , teams : List Api.Team
+    , services : List Api.ServiceName
+    , tags : List String
     }
 
 
@@ -26,7 +28,8 @@ type alias Undo =
     { key : String, path : String, body : E.Value }
 
 
-{-| `Go` asks first when the page holds unsaved work. `Visit` is an address with a query, for a page that holds none.
+{-| `NamesWanted` reads the services and tags to choose from again: something changed them, or a form is about to offer them.
+`Go` asks first when the page holds unsaved work. `Visit` is an address with a query, for a page that holds none.
 `PagesChanged` says that an incident was acknowledged or closed, so the banner and the bell ask again at once.
 `AccountChanged` says that the person changed the own account: the session is read again before the next page.
 -}
@@ -39,4 +42,5 @@ type Out
     | PrintPage
     | PagesChanged
     | AccountChanged
+    | NamesWanted
     | Undoable String Undo

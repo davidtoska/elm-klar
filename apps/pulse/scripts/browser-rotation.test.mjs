@@ -37,6 +37,8 @@ async function addPerson(name) {
 }
 const handoffs = () => page.evaluate(`Array.from(document.querySelectorAll('[aria-label="Next handoffs"] li, [aria-label="Next handoffs"] [role=listitem]')).map(e => e.innerText.replace(/\\s+/g, ' ').trim())`);
 
+const inView = (id) => page.wait(`(e => e?.id === "${id}" && e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().bottom <= innerHeight && e.contains(document.elementFromPoint(e.getBoundingClientRect().x + 20, e.getBoundingClientRect().y + 6)))(document.activeElement)`, `the focus on ${id}, in view`);
+
 let made;
 
 test('X15 a rotation: monthly refused at the row, two people in the chosen order, and the preview is what the server gives', { timeout: 150000 }, async () => {
@@ -130,6 +132,7 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   await s.fill('Name', 'Payments by night');
   await page.click('#policy-save');
   await page.wait('!!document.getElementById("use-theirs")', 'the conflict');
+  await inView('edit-conflict');
   await page.click('#use-theirs');
   await page.wait('document.activeElement?.id === "policy-name"', 'the focus in the form when the choice is gone');
   await page.wait(`Array.from(document.querySelectorAll('input')).some(i => i.value === '7')`, 'the other version');
@@ -138,6 +141,37 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   await pathIs('/oncall');
   const saved = (await s.call('GET', `/policies/${policy.id}`)).body;
   assert.deepEqual([saved.name, saved.repeat, saved.levels[0].delayMinutes], ['Payments by night', 3, 7]);
+  s.clean(/status of 409/);
+});
+
+test('pulse-g1-2: a conflict met at Save, at the bottom of the form, comes into view with the focus, also a second time', { timeout: 150000 }, async () => {
+  await s.signIn('lead');
+  const lead = await s.other('admin');
+  try {
+    for (const [width, height] of [[1280, 900], [390, 844]]) {
+      await page.setViewport(width, height, { mobile: width === 390 });
+      const schedule = (await lead('GET', '/schedules/1')).body;
+      await s.open('/oncall/schedules/1/edit');
+      await s.fill('Name', 'Mine');
+      const { name, teamId, timeZone, version, layers } = schedule;
+      const saved = await lead('PUT', '/schedules/1', { name, teamId, timeZone, version, description: `Theirs at ${width}`, layers: layers.map((x) => ({ name: x.name, rrule: x.rrule, handoffMinute: x.handoffMinute, startsOn: x.startsOn, endsOn: x.endsOn ?? null, restrictFrom: x.restrictFrom ?? null, restrictTo: x.restrictTo ?? null, members: x.members.map((m) => m.id) })) });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      for (let i = 0; i < 2; i++) {
+        await page.click('#schedule-save');
+        await inView('edit-conflict');
+      }
+      const policy = (await lead('GET', '/policies/1')).body;
+      await s.open('/oncall/policies/1/edit');
+      await s.fill('Name', 'Mine');
+      assert.equal((await lead('PUT', '/policies/1', { name: `Theirs at ${width}`, teamId: policy.teamId, repeat: policy.repeat, version: policy.version, levels: policy.levels.map((x) => ({ delayMinutes: x.delayMinutes, targetKind: x.targetKind, scheduleId: x.scheduleId, userId: x.userId })) })).status, 200);
+      for (let i = 0; i < 2; i++) {
+        await page.click('#policy-save');
+        await inView('edit-conflict');
+      }
+    }
+  } finally {
+    await page.setViewport(1280, 900, {});
+  }
   s.clean(/status of 409/);
 });
 

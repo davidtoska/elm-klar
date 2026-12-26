@@ -99,6 +99,7 @@ type Msg
     | PagingMsg Paging.Msg
     | PublicMsg PublicStatus.Msg
     | GotAccount (Result Api.Failure Session)
+    | GotNames (Result Api.Failure Session)
 
 
 main : Program D.Value Model Msg
@@ -232,6 +233,18 @@ update msg model =
 
         GotAccount (Err _) ->
             endSession model
+
+        GotNames (Ok session) ->
+            case model.auth of
+                SignedIn _ ->
+                    ( { model | auth = SignedIn session }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotNames (Err _) ->
+            -- the names from before are still good; the server judges what is chosen
+            ( model, Cmd.none )
 
         SignInMsg inner ->
             case model.auth of
@@ -551,6 +564,9 @@ carryOut out ( model, cmd ) =
 
         AccountChanged ->
             ( model, Cmd.batch [ cmd, Api.get (Settings.locale model.settings) "/session" Api.sessionDecoder GotAccount ] )
+
+        NamesWanted ->
+            ( model, Cmd.batch [ cmd, Api.get (Settings.locale model.settings) "/session" Api.sessionDecoder GotNames ] )
 
         SessionEnded ->
             endSession model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])

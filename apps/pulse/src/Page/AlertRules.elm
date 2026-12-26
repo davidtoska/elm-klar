@@ -189,9 +189,6 @@ columns ctx model =
 
         id =
             Table.columnId
-
-        teams =
-            List.map (\t -> { key = t.key, name = t.name }) ctx.teams
     in
     [ Table.custom (id "enabled")
         (Copy.enabledColumn l)
@@ -250,7 +247,7 @@ columns ctx model =
         )
         [ Table.width 150 ]
     , Table.text (id "sentence") (Copy.sentenceColumn l) (Rules.describeCondition l) [ Table.minWidth 280, Table.unsortable ]
-    , Table.text (id "applies") (Copy.appliesColumn l) (\row -> Rules.describeScope l teams row.scope) [ Table.width 170, Table.unsortable ]
+    , Table.text (id "applies") (Copy.appliesColumn l) (\row -> Rules.describeScope l ctx row.scope) [ Table.width 170, Table.unsortable ]
     , Table.text (id "team") (Copy.teamColumn l) (.team >> .name) [ Table.width 130, Table.hiddenByDefault ]
     , Table.text (id "action") (Copy.filterAction l) (.action >> Copy.actionName l) [ Table.width 120, Table.hiddenByDefault ]
     ]

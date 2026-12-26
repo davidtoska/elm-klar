@@ -1,6 +1,7 @@
 module Api exposing
     ( DemoUser
     , Failure
+    , ServiceName
     , Session
     , Team
     , User
@@ -66,6 +67,12 @@ type alias Team =
     { id : Int, key : String, name : String }
 
 
+{-| A live service, by the key a rule stores and the name a person knows.
+-}
+type alias ServiceName =
+    { key : String, name : String }
+
+
 {-| One moment from which a UTC offset holds, in Unix milliseconds, and the offset in minutes.
 -}
 type alias ZoneStep =
@@ -81,6 +88,8 @@ type alias Session =
     , zoneName : String
     , zoneSteps : List ZoneStep
     , teams : List Team
+    , services : List ServiceName
+    , tags : List String
     }
 
 
@@ -104,6 +113,14 @@ encodeMoment posix =
 
 sessionDecoder : D.Decoder Session
 sessionDecoder =
+    D.map3 (\session services tags -> session services tags)
+        accountDecoder
+        (D.field "services" (D.list (D.map2 ServiceName (D.field "key" D.string) (D.field "name" D.string))))
+        (D.field "tags" (D.list D.string))
+
+
+accountDecoder : D.Decoder (List ServiceName -> List String -> Session)
+accountDecoder =
     D.map8 Session
         (D.field "user" userDecoder)
         (D.field "permissions" (D.list D.string))
