@@ -182,7 +182,10 @@ test('Two draft purchases: opening the other one asks about the typed line, and 
 }));
 
 test('A pick with a typed quantity asks before it is left, and another warehouse is not offered it', { timeout: 240000 }, () => withPage(async page => {
-  const id = 'harbor-shipment-open-009-0-0';
+  // Any planned delivery from Drammen: which orders have one depends on the day of the seed.
+  const planned = (await getApi(server.url, morgan, 'shipments?status=planned&pageSize=100')).body.items;
+  const id = planned.find(s => s.warehouse === 'harbor-warehouse-3')?.id;
+  assert.ok(id, 'a delivery from Drammen is planned');
   await harborSignIn(page, server.url, ingrid, `/#/harbor/shipments/${id}`);
   await see(page, 'The warehouse the goods are in starts picking.');
   assert.equal(await page.evaluate('!!document.querySelector("#shipment-start")'), false, 'Ingrid works in Bergen, the goods are in Drammen');

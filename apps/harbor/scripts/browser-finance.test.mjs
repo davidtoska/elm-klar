@@ -129,14 +129,18 @@ async function harborSignOut(page) {
 // harbor-2-10, 2-11, 2-12.
 test('A supplier invoice is registered with the lines of its purchase; a customer invoice is settled without a match', { timeout: 180000 }, () => withPage(async page => {
   const session = await apiLogin(server.url, priya);
+  // Any purchase of two lines or more: which numbers those have depends on the day of the seed.
+  const purchase = (await getApi(server.url, session, 'purchases?status=placed&pageSize=100')).body.items.find(p => p.lines > 1);
+  assert.ok(purchase, 'a purchase of more than one line is placed');
+  const number = purchase.number;
   await harborSignIn(page, server.url, priya, '/#/harbor/invoices');
   await page.click('button', 'Register supplier invoice');
   await page.click('#field-purchase');
   await page.wait('document.activeElement?.id === "field-purchase-search"');
-  await page.send('Input.insertText', { text: 'PO-20047' });
+  await page.send('Input.insertText', { text: number });
   // The unfiltered list may hold it too: Enter chooses only once the answer to the search is there.
-  await page.wait('(all => all.length > 0 && all.every(o => /PO-20047/.test(o.textContent)))([...document.querySelectorAll("[role=option]")])', 'the answer to the search');
-  await page.wait('/PO-20047/.test(document.getElementById(document.activeElement?.getAttribute("aria-activedescendant"))?.textContent)', 'the purchase is highlighted');
+  await page.wait(`(all => all.length > 0 && all.every(o => o.textContent.includes('${number}')))([...document.querySelectorAll("[role=option]")])`, 'the answer to the search');
+  await page.wait(`document.getElementById(document.activeElement?.getAttribute("aria-activedescendant"))?.textContent.includes('${number}')`, 'the purchase is highlighted');
   await page.key('Enter');
   await page.wait(`!!document.getElementById('field-lines.1.quantity') && !!document.getElementById('field-lines.1.price')`, 'a quantity and a price per line');
   assert.doesNotMatch(await page.evaluate('document.querySelector("#command-form").innerText'), /JSON|purchaseLine/);
