@@ -31,10 +31,7 @@ suite =
             , heard "a press or a key took the focus" (event [ ( "sourceCapabilities", Encode.object [] ) ])
             , heard "the window lost the focus: the element is still the active one"
                 (event [ ( "target", target (element "INPUT") [] ) ])
-            , heard "the element was disabled" (event [ ( "target", target (element "BODY") [ ( "disabled", Encode.bool True ) ] ) ])
-            , heard "the fieldset around it was disabled"
-                (event [ ( "target", target (element "BODY") [ ( "parentElement", Encode.object [ ( "disabled", Encode.bool True ) ] ) ] ) ])
-            , heard "the part around it was made inert"
+            , dropped "the part around it was made inert, which the next page does too when a dialog is open"
                 (event [ ( "target", target (element "BODY") [ ( "parentElement", Encode.object [ ( "inert", Encode.bool True ) ] ) ] ) ])
             , test "a browser without sourceCapabilities: every event is heard" <|
                 \_ ->
@@ -54,6 +51,19 @@ suite =
                             |> Result.toMaybe
                 in
                 Expect.equal ( Just "left", Nothing ) ( send [], send (event []) )
+        , describe "onFocusEnd: afterwards, from an element that is still there"
+            [ ended "the focus is on nothing" (Just "left") []
+            , ended "the focus is in an iframe" (Just "left") [ ( "target", still (element "IFRAME") [] ) ]
+            , ended "another element has the focus, and the blur said so" Nothing [ ( "target", still (element "BUTTON") [] ) ]
+            , ended "the element was taken out" Nothing [ ( "target", still (element "BODY") [ ( "isConnected", Encode.bool False ) ] ) ]
+            , ended "the transition of an element inside it" Nothing [ ( "eventPhase", Encode.int 3 ) ]
+            , ended "another transition" Nothing [ ( "propertyName", Encode.string "color" ) ]
+            , test "a browser without sourceCapabilities sent the blur itself" <|
+                \_ ->
+                    [ ( "target", target (element "BODY") [ ( "isConnected", Encode.bool True ) ] ) ]
+                        |> transition
+                        |> Expect.equal Nothing
+            ]
         , describe "Focus.watch"
             [ test "says that the focus is gone" <|
                 \_ -> watched "klar-focus-lost" "" |> Expect.equal (Just "gone")
@@ -95,6 +105,51 @@ suite =
                     ]
                     ()
         ]
+
+
+{-| What `TextInput.onBlur` sends for the transition that the stylesheet starts when the focus
+has left, with some fields replaced.
+-}
+ended : String -> Maybe String -> List ( String, Encode.Value ) -> Test
+ended name expected replaced =
+    test name <| \_ -> transition replaced |> Expect.equal expected
+
+
+transition : List ( String, Encode.Value ) -> Maybe String
+transition replaced =
+    let
+        fields =
+            [ ( "propertyName", Encode.string "widows" )
+            , ( "eventPhase", Encode.int 2 )
+            , ( "target", still (element "BODY") [] )
+            ]
+                |> List.filter (\( name, _ ) -> not (List.member name (List.map Tuple.first replaced)))
+                |> (++) replaced
+    in
+    TextInput.view [ TextInput.id "name", TextInput.onBlur "left" ]
+        |> Query.fromHtml
+        |> Query.find [ Selector.tag "input", Selector.class "klar-focus-end" ]
+        |> Simulate.simulate (Simulate.custom "transitionrun" (Encode.object fields))
+        |> Simulate.toResult
+        |> Result.toMaybe
+
+
+{-| An element of Chrome, still in the page unless the fields say something else.
+-}
+still : Encode.Value -> List ( String, Encode.Value ) -> Encode.Value
+still active fields =
+    let
+        defaults =
+            [ ( "isConnected", Encode.bool True )
+            , ( "ownerDocument"
+              , Encode.object
+                    [ ( "activeElement", active )
+                    , ( "defaultView", Encode.object [ ( "InputDeviceCapabilities", Encode.object [] ) ] )
+                    ]
+              )
+            ]
+    in
+    Encode.object (List.filter (\( name, _ ) -> not (List.member name (List.map Tuple.first fields))) defaults ++ fields)
 
 
 heard : String -> List ( String, Encode.Value ) -> Test

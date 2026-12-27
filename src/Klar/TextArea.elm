@@ -547,7 +547,7 @@ view attributes =
                     ]
                     [ Html.textarea
                         (TextField.controlAttributes field { describedBy = [ counterId ], invalid = over }
-                            ++ [ Internal.cls [ "klar-textarea__control" ]
+                            ++ [ Internal.cls [ "klar-textarea__control", "klar-focus-end" ]
                                , Attr.value config.value
                                , Attr.placeholder config.placeholder
                                , Attr.rows lowest
@@ -560,7 +560,6 @@ view attributes =
                                , Internal.attrMaybe (Attr.attribute "autocomplete") config.autocomplete
                                , Internal.attrMaybe Attr.name config.name
                                , Internal.attrMaybe Events.onInput config.onInput
-                               , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                                , Internal.attrMaybe Events.onFocus config.onFocus
 
                                -- handled completely, as in Klar.MarkdownEditor: cancelled, and it goes no
@@ -574,6 +573,7 @@ view attributes =
                                     )
                                     config.onCtrlEnter
                                ]
+                            ++ Event.leaving config.onBlur
                         )
                         []
                     ]

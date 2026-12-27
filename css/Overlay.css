@@ -109,6 +109,14 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
 :not(:focus-within) > .klar-focus-watch {
   animation: klar-focus-lost 1ms 60ms;
 }
+/* Event.onFocusEnd: the focus left the element, and the element is still there. A transition of a property that shows nowhere starts then, and its event is the message. None starts while a button of the mouse is down on the page itself: the browser says that one with a blur. A press in an iframe is not said. */
+.klar-focus-end {
+  widows: 2;
+  transition: widows 1ms;
+}
+.klar-focus-end:focus-within { widows: 3; }
+html:active .klar-focus-end { transition-property: none; }
+html:has(:is(iframe, object, embed):active) .klar-focus-end { transition-property: widows; }
 @keyframes klar-focus-lost {
   from { opacity: 0.99; }
   to { opacity: 1; }

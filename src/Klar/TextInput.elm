@@ -619,7 +619,7 @@ view attributes =
                 [ viewAdornment prefixId "prefix" config.prefix
                 , Html.input
                     (TextField.controlAttributes field { describedBy = [ prefixId, suffixId, counterId ], invalid = over }
-                        ++ [ Internal.cls [ "klar-input__control" ]
+                        ++ [ Internal.cls [ "klar-input__control", "klar-focus-end" ]
                            , Attr.type_ config.type_
                            , Attr.value config.value
                            , Attr.placeholder config.placeholder
@@ -633,10 +633,10 @@ view attributes =
                            , Internal.attrIf config.verbatim (Attr.attribute "autocapitalize" "off")
                            , Internal.attrIf config.verbatim (Attr.attribute "autocorrect" "off")
                            , Internal.attrMaybe Events.onInput config.onInput
-                           , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                            , Internal.attrMaybe Events.onFocus config.onFocus
                            , Internal.attrMaybe (\msg -> Event.preventDefaultOn "keydown" (enterDecoder msg)) config.onEnter
                            ]
+                        ++ Event.leaving config.onBlur
                     )
                     []
                 , case ( showClear, config.onInput ) of

@@ -34,9 +34,13 @@ gallery first used. If you built against a source checkout, change these before 
 - Every field and component: a page that is replaced while the focus is in one no longer gets a
   message meant for the page before it. So the `onBlur` of `TextInput`, `TextArea`,
   `PasswordInput` and `MarkdownEditor` is not sent for a field that is taken off the page with
-  the focus in it: save from `onInput`, or when the page changes. In Chrome it is not sent for
-  `Browser.Dom.blur` either. A field with a state of its own keeps what was typed and reads it
-  when it is drawn again.
+  the focus in it: save from `onInput`, or when the page changes. A field with a state of its own
+  keeps what was typed and reads it when it is drawn again. Until then `value` (`picked`, `values`)
+  does not have it: before you save from a dialog that your code closes or a field that you hide,
+  call `setLimits` of `DatePicker`, `TimePicker`, `DateRangePicker`, `DateTimePicker` or
+  `TagInput` (new), and read `Autocomplete.text`.
+- `Form`: a date, a time or a tag that is being typed when your code changes the step is in the
+  values.
 - `WorkQueue.focusSelected` for a record that is gone no longer takes the focus from a newer
   selection.
 - An open list, menu or calendar lies over the toasts, and the toasts keep clear of the last

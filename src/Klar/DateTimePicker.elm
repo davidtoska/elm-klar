@@ -389,6 +389,11 @@ init id =
 
 {-| The date and the time, when both parts hold an accepted value. `Nothing`
 when either part is empty or its text could not be read.
+
+A field that is taken off the page while the user is in it (a dialog that your code closes, a
+field that is hidden) does not hear that the user left it: the text is not read until it is drawn again. Call `setLimits` before
+you read `value` there, as on submit.
+
 -}
 value : State -> Maybe DateTime
 value (State s) =

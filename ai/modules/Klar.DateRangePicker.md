@@ -260,6 +260,10 @@ when both dates are valid, `from` is not after `to`, and the period is not
 longer than `maxRangeDays`. While a field is empty or unreadable, or the period
 is rejected, it is `Nothing`.
 
+A field that is taken off the page while the user is in it (a dialog that your code closes, a
+field that is hidden) does not hear that the user left it: the text is not read until it is drawn again. Call `setLimits` before
+you read `value` there, as on submit.
+
 ### `from`
 
 ```elm

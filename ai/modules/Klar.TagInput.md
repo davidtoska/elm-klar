@@ -22,6 +22,7 @@ update : Msg -> State -> ( State, Cmd Msg )
 -- Reading and setting the tags
 values : State -> List String
 setValues : List String -> State -> State
+setLimits : List (Attribute msg) -> State -> State
 draft : State -> String
 clear : State -> State
 isTouched : State -> Bool
@@ -216,6 +217,10 @@ values : State -> List String
 The tags in the field, in the order they were added. Compare it before and
 after `update` to react to a change.
 
+A field that is taken off the page while the user is in it (a dialog that your code closes, a
+field that is hidden) does not hear that the user left it: the text being typed is no tag until it is drawn again. Call `setLimits`
+before you read `values` there.
+
 ### `setValues`
 
 ```elm
@@ -226,6 +231,23 @@ Replaces all tags, for example with the values from the server, and clears
 the text being typed and any refusal message. The tags are taken as they are:
 duplicates, `maxTags` and `validate` are not checked.
 
+### `setLimits`
+
+```elm
+setLimits : List (Attribute msg) -> State -> State
+```
+
+Reads the text being typed with these attributes, as if the user had left the field:
+it becomes tags, or stays with its message when `validate`, `maxTags` or a duplicate
+refuses it (with `keepDraftOnBlur` it stays a text). The tags that are there are not
+checked again. Pass the same attributes as to `view`.
+
+Call it when you save or close while the user may still be in the field: a field that is
+taken off the page does not hear that the user left it.
+
+    TagInput.setLimits keywordAttributes model.keywords
+        |> TagInput.values
+
 ### `draft`
 
 ```elm
@@ -233,9 +255,7 @@ draft : State -> String
 ```
 
 The text being typed, not yet a tag. After a refusal it holds the refused
-text, so that the user can correct it. Text in a field that is taken off the page while the user
-is typing stays here, and becomes a tag when the field is drawn again: read it before you save
-from a page that is left.
+text, so that the user can correct it. `setLimits` makes tags of it.
 
 ### `clear`
 

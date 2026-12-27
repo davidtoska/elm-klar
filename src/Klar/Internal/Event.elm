@@ -1,6 +1,6 @@
 module Klar.Internal.Event exposing
     ( on, preventDefaultOn, stopPropagationOn, custom, renewed
-    , onBlur, onFocusOut
+    , onBlur, onFocusOut, onFocusEnd, leaving
     )
 
 {-| The event handlers of the library: `Html.Events.on`, `preventDefaultOn`,
@@ -31,17 +31,23 @@ either. `npm run check:rules` fails on `on "blur"`, `on "focusout"` and `Html.Ev
 anywhere else in `src/`.
 
 The event of a removal names no other element (`relatedTarget`), was caused by no input of
-the user (`sourceCapabilities` is null; other browsers have no such field), and leaves the
-focus on nothing. Focus that code moves to another element names that element, a window that
-loses the focus keeps the element as its `activeElement`, and a control that was disabled (or
-made `inert`) under the focus says so: all of them are sent. An event without these fields
-(a simulated one in a test) is sent. One case looks the same as a removal and is left out
-too: `Browser.Dom.blur`, when nothing else gets the focus.
+the user in the page (`sourceCapabilities` is null; other browsers have no such field), and
+leaves the focus on nothing. Focus that goes to another element, a press on an empty part of
+the page and a window that loses the focus say something else, and are sent. An event without
+these fields (a simulated one in a test) is sent.
 
-A component that keeps something until the focus leaves it (a typed text, "held", "open")
-hears nothing when it is removed, so it draws `Klar.Overlay.Focus.watch` as long as it does.
+**Not only a removal looks like that.** So do Tab from the last control of the page (and
+Shift+Tab from the first) to the toolbar of the browser, focus that goes into an `iframe`, an
+element that is disabled or made `inert`, and `Browser.Dom.blur`. Nothing in the event tells
+them apart, so a component has to look afterwards, when an element that was taken out is gone:
 
-@docs onBlur, onFocusOut
+  - A component that keeps something until the focus leaves it (a typed text, "held", "open")
+    draws `Klar.Overlay.Focus.watch` as long as it does. It also settles a component that was
+    off the page and is back.
+  - One that keeps nothing (the `onBlur` of a text field), or whose state cannot say that it has
+    the focus, takes `leaving` or `onFocusEnd` and the class `klar-focus-end`.
+
+@docs onBlur, onFocusOut, onFocusEnd, leaving
 
 -}
 
@@ -118,13 +124,115 @@ takenOut =
     allOf
         [ Decode.field "relatedTarget" (Decode.null True)
         , Decode.field "sourceCapabilities" (Decode.null True)
-        , Decode.oneOf
-            [ Decode.at [ "target", "ownerDocument", "activeElement" ]
-                (Decode.oneOf [ Decode.null True, Decode.field "tagName" (Decode.map ((==) "BODY") Decode.string) ])
-            , Decode.succeed True
-            ]
-        , Decode.field "target" (Decode.map not (switchedOff 0))
+        , onNothing
         ]
+
+
+{-| Nothing in the page has the focus. An event that cannot say it says yes.
+-}
+onNothing : Decoder Bool
+onNothing =
+    Decode.oneOf
+        [ Decode.at [ "target", "ownerDocument", "activeElement" ]
+            (Decode.oneOf [ Decode.null True, Decode.map ((==) "BODY") tagName ])
+        , Decode.succeed True
+        ]
+
+
+tagName : Decoder String
+tagName =
+    Decode.field "tagName" Decode.string
+
+
+{-| Whether the element holds a page of its own.
+-}
+isFrame : Decoder Bool
+isFrame =
+    Decode.map (\name -> List.member name [ "IFRAME", "OBJECT", "EMBED" ]) tagName
+
+
+{-| What `onBlur` and `onFocusOut` cannot tell from a removal: the element with this attribute
+is still in the page, and the focus went from it, or from inside it, to nothing or into an
+`iframe`. It comes a frame after the focus went. The element needs the class `klar-focus-end`:
+the stylesheet starts a transition of 1 ms on it when the focus leaves (of `widows`, which
+shows nowhere), and the decoder asks whether the element is still there.
+
+It is sent next to `onBlur` in some cases, for a message that may come twice. It is not sent
+for a press in the page, nor in a browser that sends every `blur` anyway.
+
+-}
+onFocusEnd : Decoder msg -> Attribute msg
+onFocusEnd decoder =
+    on "transitionrun"
+        (allOf
+            [ Decode.field "propertyName" (Decode.map ((==) "widows") Decode.string)
+
+            -- not the transition of an element inside this one
+            , Decode.field "eventPhase" (Decode.map ((==) 2) Decode.int)
+            , Decode.oneOf
+                [ Decode.at [ "target", "ownerDocument", "activeElement" ] (Decode.oneOf [ Decode.null True, Decode.map2 (||) (Decode.map ((==) "BODY") tagName) isFrame ])
+                , Decode.succeed False
+                ]
+
+            -- the transition can begin just before the element is taken out, and its event comes after
+            , Decode.at [ "target", "isConnected" ] Decode.bool
+            , Decode.at [ "target", "ownerDocument", "defaultView", "InputDeviceCapabilities" ] (Decode.succeed True)
+            ]
+            |> Decode.andThen
+                (\gone ->
+                    if gone then
+                        decoder
+
+                    else
+                        Decode.fail "not the end of the focus"
+                )
+        )
+
+
+{-| The `onBlur` that an application gave a text field: its message, once each time the focus
+leaves the field, and not when the field is taken out of the page. For the element with the
+focus itself, with the class `klar-focus-end`.
+-}
+leaving : Maybe msg -> List (Attribute msg)
+leaving given =
+    case given of
+        Just msg ->
+            [ on "blur"
+                (unsure
+                    |> Decode.andThen
+                        (\later ->
+                            if later then
+                                Decode.fail "onFocusEnd looks afterwards"
+
+                            else
+                                Decode.map (\_ -> msg) styled
+                        )
+                )
+            , onFocusEnd (Decode.succeed msg)
+            ]
+
+        Nothing ->
+            []
+
+
+{-| A `blur` after which `onFocusEnd` sends the message, if the element is still there.
+-}
+unsure : Decoder Bool
+unsure =
+    allOf
+        [ Decode.field "relatedTarget" (Decode.oneOf [ Decode.null True, isFrame ])
+        , Decode.field "sourceCapabilities" (Decode.null True)
+        , onNothing
+        ]
+
+
+{-| Reading a size makes the browser apply the stylesheet now, while the button of the mouse is
+still down: a rule under `:active` then keeps the transition of `onFocusEnd` from starting for a
+`blur` that was sent.
+-}
+styled : Decoder ()
+styled =
+    Decode.oneOf [ Decode.at [ "target", "offsetWidth" ] (Decode.succeed ()), Decode.succeed () ]
 
 
 allOf : List (Decoder Bool) -> Decoder Bool
@@ -143,30 +251,3 @@ allOf questions =
                         else
                             Decode.succeed False
                     )
-
-
-{-| Whether the element, or something around it, was disabled (a `fieldset` too) or made inert.
--}
-switchedOff : Int -> Decoder Bool
-switchedOff depth =
-    if depth > 200 then
-        Decode.succeed False
-
-    else
-        Decode.map2 (||) (isOn "disabled") (isOn "inert")
-            |> Decode.andThen
-                (\off ->
-                    if off then
-                        Decode.succeed True
-
-                    else
-                        Decode.oneOf
-                            [ Decode.field "parentElement" (Decode.lazy (\_ -> switchedOff (depth + 1)))
-                            , Decode.succeed False
-                            ]
-                )
-
-
-isOn : String -> Decoder Bool
-isOn name =
-    Decode.oneOf [ Decode.field name Decode.bool, Decode.succeed False ]

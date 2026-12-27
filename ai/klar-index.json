@@ -1575,9 +1575,9 @@
         "update",
         "values",
         "setValues",
+        "setLimits",
         "draft",
-        "clear",
-        "isTouched"
+        "clear"
       ],
       "related": [
         "Klar.Field",

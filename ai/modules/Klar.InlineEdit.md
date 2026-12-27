@@ -353,6 +353,9 @@ isEditing : State -> Bool
 
 `True` while the input is open for editing.
 
+An editor that is taken off the page while the user is in it (a dialog that your code closes)
+stays open with its text, and confirms it when it is drawn again; nothing is saved before that.
+
 ### `isSaving`
 
 ```elm

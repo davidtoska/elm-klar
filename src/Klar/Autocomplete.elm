@@ -217,6 +217,11 @@ free. It is set when a suggestion is picked, or when the list closes (Enter, Tab
 Escape or a click elsewhere) on a text that is exactly the label of a suggestion
 (ignoring case and diacritics), and it is cleared as soon as the text is edited or
 replaced with `setText`.
+
+A field that is taken off the page while the user is in it (a dialog that your code closes, a
+field that is hidden) does not hear that the user left it: `picked` is `Nothing` until it is drawn again. `text` has what
+was typed: look it up among your suggestions when you save there.
+
 -}
 picked : State id -> Maybe id
 picked (State state) =

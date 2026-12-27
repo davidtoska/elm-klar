@@ -387,6 +387,37 @@ rawOf slot =
 
 
 
+-- TEXT THAT WAITS UNTIL THE USER LEAVES THE FIELD
+
+
+{-| The value of a slot and the text in its control that is not read yet. Two slots with the same
+answer hold the same work of the user.
+-}
+unread : Slot -> ( Raw, List String )
+unread slot =
+    ( rawOf slot
+    , case slot of
+        SDate state ->
+            [ DatePicker.text state ]
+
+        STime state ->
+            [ TimePicker.text state ]
+
+        SDateTime state ->
+            [ (DateTimePicker.text state).date, (DateTimePicker.text state).time ]
+
+        SPeriod state ->
+            [ (DateRangePicker.text state).from, (DateRangePicker.text state).to ]
+
+        STags state ->
+            [ TagInput.draft state ]
+
+        _ ->
+            []
+    )
+
+
+
 -- CONTROLS THAT TAKE OVER A SLOT
 -- A `choice` starts as a select slot and `choices` as a multi select slot. Every
 -- control of a choice reads any choice slot through its value (`asSelect`,

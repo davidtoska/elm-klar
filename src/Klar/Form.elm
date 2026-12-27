@@ -1517,7 +1517,8 @@ back =
 
 {-| Goes to a step, for the "Edit" buttons of a review page. Going back is free.
 Going forward checks every step on the way, as the stepper does: it stops at the
-first one with problems, shows them and puts the focus on the summary.
+first one with problems, shows them and puts the focus on the summary. A date, a time or a tag
+that is being typed when your code changes the step is read first, as if the user had left the field.
 -}
 goTo : Form step fields values -> step -> State step -> ( State step, Cmd Msg )
 goTo =

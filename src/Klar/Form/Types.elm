@@ -59,8 +59,8 @@ type alias Data =
     , baseCurrencies : Dict String Currency
     , touched : Set String
 
-    -- the text field the user is typing in: a step that changes under it is leaving it
-    , typing : Maybe String
+    -- the field the user is typing in: a step that changes under it is leaving it
+    , typing : Maybe Typing
     , server : Dict String String
     , unplaced : List { label : String, message : String }
     , asked : Dict String Asked
@@ -75,6 +75,16 @@ type alias Data =
     , submitted : Maybe (Dict String Raw)
     , rowNotes : Dict String RowNote
     , labels : Labels
+    }
+
+
+{-| The field that the user is typing in. `left` is for a control that reads its text when the
+user leaves it: what the field held with the text, and what it holds if the user leaves it now
+(only the view has the attributes that say so).
+-}
+type alias Typing =
+    { key : String
+    , left : Maybe { now : Slot, then_ : Slot }
     }
 
 

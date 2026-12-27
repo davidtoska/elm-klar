@@ -1008,6 +1008,7 @@ viewGroup context depth path data =
         [ Internal.cls
             [ "klar-side-nav__item"
             , "klar-side-nav__group"
+            , "klar-focus-end"
             , "klar-anchor"
             , "klar-anchor--block"
             , if isOpen then
@@ -1038,6 +1039,10 @@ viewGroup context depth path data =
         -- closes with it and aria-expanded says what is shown.
         , Internal.attrIf (context.config.collapsed && isOpen)
             (Event.onFocusOut (leftFlyout domId listId (context.toMsg (LeaveFlyout data.key))))
+
+        -- The same when the focus went to the toolbar of the browser or into an iframe.
+        , Internal.attrIf (context.config.collapsed && isOpen)
+            (Event.onFocusEnd (leftFlyout domId listId (context.toMsg (LeaveFlyout data.key))))
 
         -- The mouse that leaves the group hides its flyout too, unless focus is in it.
         -- Without this a group opened by a click that does not focus (Safari), or one

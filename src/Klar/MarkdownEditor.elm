@@ -1364,7 +1364,7 @@ viewControl toMsg config words field state =
     in
     Html.textarea
         (Field.controlAttributes field
-            ++ [ Internal.cls [ "klar-mdeditor__control" ]
+            ++ [ Internal.cls [ "klar-mdeditor__control", "klar-focus-end" ]
                , Attr.value state.value
                , Attr.placeholder config.placeholder
                , Attr.rows config.rows
@@ -1390,8 +1390,8 @@ viewControl toMsg config words field state =
                                 |> Decode.map (\message -> { message = message, stopPropagation = True, preventDefault = True })
                             )
                , Internal.attrMaybe Events.onFocus config.onFocus
-               , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                ]
+            ++ Event.leaving config.onBlur
             -- these come after `value`: the browser puts the caret at the end when it
             -- gets a new value, and the selection is set after that
             ++ restoreAttributes state.restore

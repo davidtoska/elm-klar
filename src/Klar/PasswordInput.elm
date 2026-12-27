@@ -919,7 +919,7 @@ view toMsg attributes (State state) =
                                 [ strengthId ]
                         , invalid = False
                         }
-                        ++ [ Internal.cls [ "klar-input__control" ]
+                        ++ [ Internal.cls [ "klar-input__control", "klar-focus-end" ]
                            , Attr.type_
                                 (if state.revealed then
                                     "text"
@@ -937,10 +937,10 @@ view toMsg attributes (State state) =
                            , Internal.attrMaybe (Attr.attribute "autocomplete") config.autocomplete
                            , Internal.attrMaybe Attr.name config.name
                            , Events.onInput (\text -> toMsg (Typed text))
-                           , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                            , Internal.attrMaybe Events.onFocus config.onFocus
                            , Event.preventDefaultOn "keydown" (keyDecoder toMsg config.onEnter state.capsLock)
                            ]
+                        ++ Event.leaving config.onBlur
                     )
                     []
                 , Html.button

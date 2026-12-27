@@ -1,7 +1,7 @@
 module Klar.TagInput exposing
     ( view, Attribute
     , State, Msg, init, update
-    , values, setValues, draft, clear, isTouched
+    , values, setValues, setLimits, draft, clear, isTouched
     , delimiters, maxTags, validate, keepDraftOnBlur
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , placeholder, size, disabled, readOnly
@@ -103,7 +103,7 @@ name of each remove button) follow `settings`.
 
 # Reading and setting the tags
 
-@docs values, setValues, draft, clear, isTouched
+@docs values, setValues, setLimits, draft, clear, isTouched
 
 
 # What counts as a tag
@@ -203,6 +203,11 @@ init id =
 
 {-| The tags in the field, in the order they were added. Compare it before and
 after `update` to react to a change.
+
+A field that is taken off the page while the user is in it (a dialog that your code closes, a
+field that is hidden) does not hear that the user left it: the text being typed is no tag until it is drawn again. Call `setLimits`
+before you read `values` there.
+
 -}
 values : State -> List String
 values (State state) =
@@ -219,13 +224,49 @@ setValues tags (State state) =
 
 
 {-| The text being typed, not yet a tag. After a refusal it holds the refused
-text, so that the user can correct it. Text in a field that is taken off the page while the user
-is typing stays here, and becomes a tag when the field is drawn again: read it before you save
-from a page that is left.
+text, so that the user can correct it. `setLimits` makes tags of it.
 -}
 draft : State -> String
 draft (State state) =
     state.draft
+
+
+{-| Reads the text being typed with these attributes, as if the user had left the field:
+it becomes tags, or stays with its message when `validate`, `maxTags` or a duplicate
+refuses it (with `keepDraftOnBlur` it stays a text). The tags that are there are not
+checked again. Pass the same attributes as to `view`.
+
+Call it when you save or close while the user may still be in the field: a field that is
+taken off the page does not hear that the user left it.
+
+    TagInput.setLimits keywordAttributes model.keywords
+        |> TagInput.values
+
+-}
+setLimits : List (Attribute msg) -> State -> State
+setLimits attributes (State state) =
+    let
+        config =
+            configure attributes
+    in
+    update (Left (rulesOf config) (cutPieces config state.draft)) (State { state | refocusing = False })
+        |> Tuple.first
+
+
+rulesOf : Config -> Rules
+rulesOf config =
+    { maxTags = config.maxTags
+    , keepDraft = config.keepDraft
+    , delimiters = config.delimiters
+    , joiner =
+        case config.delimiters of
+            first :: _ ->
+                String.fromChar first ++ " "
+
+            [] ->
+                " "
+    , lang = config.locale
+    }
 
 
 {-| Removes all tags and the text being typed, and forgets that the user has
@@ -790,18 +831,7 @@ view toMsg attributes (State state) =
             configure attributes
 
         rules =
-            { maxTags = config.maxTags
-            , keepDraft = config.keepDraft
-            , delimiters = config.delimiters
-            , joiner =
-                case config.delimiters of
-                    first :: _ ->
-                        String.fromChar first ++ " "
-
-                    [] ->
-                        " "
-            , lang = config.locale
-            }
+            rulesOf config
 
         field =
             config.field

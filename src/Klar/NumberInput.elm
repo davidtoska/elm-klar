@@ -278,7 +278,10 @@ init id =
 
 {-| The number in the field, or `Nothing` when the field is empty or the text
 is not a number. A number outside `min` and `max` is returned as it was typed;
-`isValid` tells whether it is inside them.
+`isValid` tells whether it is inside them. While the user types it is the number as typed; it is
+rounded to `decimals` when the user leaves the field or presses Enter. A field that is taken off
+the page while the user is in it is not left until it is drawn again, so round the number
+yourself when you save from there.
 -}
 value : State -> Maybe Float
 value (State state) =

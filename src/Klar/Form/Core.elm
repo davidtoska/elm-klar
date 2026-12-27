@@ -127,6 +127,8 @@ type Msg
     | MoveRow String Int Int
     | GoStep Int
     | FocusField Int String
+      -- a message of a control that reads its text when the user leaves it (see `reading`)
+    | Reading String (Maybe { now : Slot, then_ : Slot }) Msg
     | NoOp
     | SubmissionMsg Submission.Msg
 
@@ -2208,6 +2210,17 @@ updateReady declared msg ((State data) as current) =
         Left key ->
             ( State (Update.touch key { data | typing = Nothing }), Cmd.none )
 
+        Reading key left inner ->
+            updateReady declared inner current
+                |> Tuple.mapFirst
+                    (\(State next) ->
+                        if (Maybe.map (\_ -> ()) left == Nothing) && Maybe.map .key next.typing /= Just key then
+                            State next
+
+                        else
+                            State { next | typing = Maybe.map (\_ -> { key = key, left = left }) left }
+                    )
+
         Edited key raw ->
             run (Update.edited key raw)
 
@@ -2294,7 +2307,67 @@ updateReady declared msg ((State data) as current) =
 -}
 typingIn : String -> ( Data, Cmd Msg ) -> ( Data, Cmd Msg )
 typingIn key ( data, cmd ) =
-    ( { data | typing = Just key }, cmd )
+    ( { data | typing = Just { key = key, left = Nothing } }, cmd )
+
+
+{-| The message of a control that reads its text when the user leaves it, with what the field holds
+after the message (`now`) and what it holds if the user leaves it then (`then_`), when that is
+something else. The view makes it, since only it has the attributes the text is read with.
+-}
+reading : String -> Slot -> Slot -> Msg -> Msg
+reading key now then_ msg =
+    let
+        waits =
+            unread now
+                /= unread then_
+                -- a value put in by the application that the limits refuse is no typing
+                && (List.any ((/=) "") (Tuple.second (unread now)) || rawOf then_ /= RUnreadable)
+    in
+    Reading key
+        (if waits then
+            Just { now = now, then_ = then_ }
+
+         else
+            Nothing
+        )
+        msg
+
+
+{-| The user leaves the field they are typing in, because the step changes: it is touched, and a
+text that waits for that is read. The browser does not say so when the field goes with its step.
+-}
+leaveTyping : Data -> Data
+leaveTyping data =
+    case data.typing of
+        Nothing ->
+            data
+
+        Just { key, left } ->
+            { data | typing = Nothing }
+                |> Update.touch key
+                |> (case ( left, Dict.get key data.slots ) of
+                        ( Just typed, Just slot ) ->
+                            -- not when the application has put in another value since
+                            if unread slot == unread typed.now then
+                                Update.moved key slot typed.then_
+
+                            else
+                                identity
+
+                        _ ->
+                            identity
+                   )
+
+
+{-| The state of a form that moves to the step with this index.
+-}
+toStep : Int -> Data -> Data
+toStep index data =
+    if index == data.current then
+        data
+
+    else
+        leaveTyping { data | current = index }
 
 
 addRowTo : Form step fields values -> String -> State step -> ( State step, Cmd Msg )
@@ -2807,7 +2880,7 @@ goToProblem : Form step fields values -> Problem step -> State step -> ( State s
 goToProblem declared p (State data) =
     case p.step |> Maybe.andThen (stepIndex declared) of
         Just index ->
-            ( State { data | current = index }, focusOn p.field )
+            ( State (toStep index data), focusOn p.field )
 
         Nothing ->
             ( State data, focusOn p.field )
@@ -2822,7 +2895,7 @@ goToKey (Form form) index key (State data) =
         ( State data, focusOn key )
 
     else
-        ( State { data | current = clamp 0 (List.length form.steps - 1) index }, focusOn key )
+        ( State (toStep (clamp 0 (List.length form.steps - 1) index) data), focusOn key )
 
 
 
@@ -2862,8 +2935,11 @@ attempted declared value (State data) =
 only validates: the save itself begins with `submit`, as in a form without steps.
 -}
 advance : Form step fields values -> State step -> { state : State step, cmd : Cmd Msg, submit : Maybe values }
-advance ((Form form) as declared) (State data) =
+advance ((Form form) as declared) (State before) =
     let
+        data =
+            leaveTyping before
+
         defs =
             expandedDefs declared data
 
@@ -2935,7 +3011,7 @@ goTo declared value ((State _) as current) =
 
 
 goToIndex : Form step fields values -> Int -> State step -> ( State step, Cmd Msg )
-goToIndex ((Form form) as declared) target (State data) =
+goToIndex ((Form form) as declared) target (State before) =
     let
         last =
             max 0 (List.length form.steps - 1)
@@ -2943,11 +3019,14 @@ goToIndex ((Form form) as declared) target (State data) =
         index =
             clamp 0 last target
     in
-    if index <= data.current then
-        enter declared index data |> Tuple.mapFirst State
+    if index <= before.current then
+        enter declared index before |> Tuple.mapFirst State
 
     else
         let
+            data =
+                leaveTyping before
+
             defs =
                 expandedDefs declared data
 
@@ -2972,8 +3051,12 @@ goToIndex ((Form form) as declared) target (State data) =
 {-| Moves to a step and puts the focus on its first field.
 -}
 enter : Form step fields values -> Int -> Data -> ( Data, Cmd Msg )
-enter ((Form form) as declared) index data =
+enter ((Form form) as declared) index before =
     let
+        -- the field with the focus goes with its step, and the browser does not say so
+        data =
+            toStep index before
+
         defs =
             expandedDefs declared data
 
@@ -2987,16 +3070,7 @@ enter ((Form form) as declared) index data =
         ( groups, plain ) =
             List.partition isGroup onStep
     in
-    ( if index == data.current then
-        data
-
-      else
-        -- the field with the focus goes with its step, and the browser does not say so
-        { data
-            | current = index
-            , typing = Nothing
-            , touched = data.typing |> Maybe.map (\key -> Set.insert key data.touched) |> Maybe.withDefault data.touched
-        }
+    ( data
     , case List.map entryOf (plain ++ groups) of
         (_ :: _) as targets ->
             Internal.focusFirst targets NoOp
@@ -3310,10 +3384,11 @@ autocomplete ((View view) as bound) ((Field field) as handle) options attributes
             case asAutocomplete def.key label slot of
                 Just state ->
                     Html.div
-                        [ Internal.cls [ "klar-form__control" ]
+                        [ Internal.cls [ "klar-form__control", "klar-focus-end" ]
 
                         -- the list may never open (fewer letters than `minChars`): leaving the field shows its problem
                         , Event.onFocusOut (Decode.succeed (view.toMsg (Left def.key)))
+                        , Event.onFocusEnd (Decode.succeed (view.toMsg (Left def.key)))
                         ]
                         [ Autocomplete.view (\inner -> view.toMsg (AutocompleteMsg def.key label inner))
                             (Autocomplete.settings (Settings.withLocale view.locale Settings.default)
@@ -3570,16 +3645,24 @@ tagInput : View msg -> Field (List String) -> List (TagInput.Attribute msg) -> H
 tagInput ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, STags state ) ->
-            TagInput.view (\inner -> view.toMsg (TagsMsg def.key inner))
-                (attributes
-                    ++ declaredAttributes def TagInput.hint TagInput.required
-                    ++ locking bound TagInput.readOnly
-                    ++ [ TagInput.settings (Settings.withLocale view.locale Settings.default)
-                       , TagInput.label (def.seen view.locale)
-                       , TagInput.errorMaybe (problemOf bound def)
-                       ]
-                )
-                state
+            let
+                drawn =
+                    attributes
+                        ++ declaredAttributes def TagInput.hint TagInput.required
+                        ++ locking bound TagInput.readOnly
+                        ++ [ TagInput.settings (Settings.withLocale view.locale Settings.default)
+                           , TagInput.label (def.seen view.locale)
+                           , TagInput.errorMaybe (problemOf bound def)
+                           ]
+
+                send inner =
+                    let
+                        after =
+                            TagInput.update inner state |> Tuple.first
+                    in
+                    reading def.key (STags after) (STags (TagInput.setLimits drawn after)) (TagsMsg def.key inner)
+            in
+            TagInput.view (send >> view.toMsg) drawn state
 
         _ ->
             mismatch bound field "tags"
@@ -3802,17 +3885,25 @@ datePicker : View msg -> Field (Maybe Date) -> List (DatePicker.Attribute msg) -
 datePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, SDate state ) ->
-            DatePicker.view (\inner -> view.toMsg (DateMsg def.key inner))
-                (DatePicker.settings (Settings.withLocale view.locale Settings.default)
-                    :: attributes
-                    ++ declaredAttributes def DatePicker.hint DatePicker.required
-                    ++ locking bound DatePicker.readOnly
-                    ++ [ DatePicker.label (def.seen view.locale)
-                       , DatePicker.errorMaybe (problemOf bound def)
-                       ]
-                    ++ dateLimits def.limits
-                )
-                state
+            let
+                drawn =
+                    DatePicker.settings (Settings.withLocale view.locale Settings.default)
+                        :: attributes
+                        ++ declaredAttributes def DatePicker.hint DatePicker.required
+                        ++ locking bound DatePicker.readOnly
+                        ++ [ DatePicker.label (def.seen view.locale)
+                           , DatePicker.errorMaybe (problemOf bound def)
+                           ]
+                        ++ dateLimits def.limits
+
+                send inner =
+                    let
+                        after =
+                            DatePicker.update inner state |> Tuple.first
+                    in
+                    reading def.key (SDate after) (SDate (DatePicker.setLimits drawn after)) (DateMsg def.key inner)
+            in
+            DatePicker.view (send >> view.toMsg) drawn state
 
         _ ->
             mismatch bound field "a date"
@@ -3822,16 +3913,24 @@ timePicker : View msg -> Field (Maybe TimePicker.Time) -> List (TimePicker.Attri
 timePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, STime state ) ->
-            TimePicker.view (\inner -> view.toMsg (TimeMsg def.key inner))
-                (attributes
-                    ++ declaredAttributes def TimePicker.hint TimePicker.required
-                    ++ locking bound TimePicker.readOnly
-                    ++ [ TimePicker.settings (Settings.withLocale view.locale Settings.default)
-                       , TimePicker.label (def.seen view.locale)
-                       , TimePicker.errorMaybe (problemOf bound def)
-                       ]
-                )
-                state
+            let
+                drawn =
+                    attributes
+                        ++ declaredAttributes def TimePicker.hint TimePicker.required
+                        ++ locking bound TimePicker.readOnly
+                        ++ [ TimePicker.settings (Settings.withLocale view.locale Settings.default)
+                           , TimePicker.label (def.seen view.locale)
+                           , TimePicker.errorMaybe (problemOf bound def)
+                           ]
+
+                send inner =
+                    let
+                        after =
+                            TimePicker.update inner state |> Tuple.first
+                    in
+                    reading def.key (STime after) (STime (TimePicker.setLimits drawn after)) (TimeMsg def.key inner)
+            in
+            TimePicker.view (send >> view.toMsg) drawn state
 
         _ ->
             mismatch bound field "a time"
@@ -3841,16 +3940,24 @@ dateTimePicker : View msg -> Field (Maybe DateTimePicker.DateTime) -> List (Date
 dateTimePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, SDateTime state ) ->
-            DateTimePicker.view (\inner -> view.toMsg (DateTimeMsg def.key inner))
-                (DateTimePicker.settings (Settings.withLocale view.locale Settings.default)
-                    :: attributes
-                    ++ declaredAttributes def DateTimePicker.hint DateTimePicker.required
-                    ++ locking bound DateTimePicker.readOnly
-                    ++ [ DateTimePicker.label (def.seen view.locale)
-                       , DateTimePicker.errorMaybe (problemOf bound def)
-                       ]
-                )
-                state
+            let
+                drawn =
+                    DateTimePicker.settings (Settings.withLocale view.locale Settings.default)
+                        :: attributes
+                        ++ declaredAttributes def DateTimePicker.hint DateTimePicker.required
+                        ++ locking bound DateTimePicker.readOnly
+                        ++ [ DateTimePicker.label (def.seen view.locale)
+                           , DateTimePicker.errorMaybe (problemOf bound def)
+                           ]
+
+                send inner =
+                    let
+                        after =
+                            DateTimePicker.update inner state |> Tuple.first
+                    in
+                    reading def.key (SDateTime after) (SDateTime (DateTimePicker.setLimits drawn after)) (DateTimeMsg def.key inner)
+            in
+            DateTimePicker.view (send >> view.toMsg) drawn state
 
         _ ->
             mismatch bound field "a date and time"
@@ -3860,16 +3967,24 @@ dateRangePicker : View msg -> Field (Maybe ( Date, Date )) -> List (DateRangePic
 dateRangePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, SPeriod state ) ->
-            DateRangePicker.view (\inner -> view.toMsg (PeriodMsg def.key inner))
-                (DateRangePicker.settings (Settings.withLocale view.locale Settings.default)
-                    :: attributes
-                    ++ declaredAttributes def DateRangePicker.hint DateRangePicker.required
-                    ++ locking bound DateRangePicker.readOnly
-                    ++ [ DateRangePicker.label (def.seen view.locale)
-                       , DateRangePicker.errorMaybe (problemOf bound def)
-                       ]
-                )
-                state
+            let
+                drawn =
+                    DateRangePicker.settings (Settings.withLocale view.locale Settings.default)
+                        :: attributes
+                        ++ declaredAttributes def DateRangePicker.hint DateRangePicker.required
+                        ++ locking bound DateRangePicker.readOnly
+                        ++ [ DateRangePicker.label (def.seen view.locale)
+                           , DateRangePicker.errorMaybe (problemOf bound def)
+                           ]
+
+                send inner =
+                    let
+                        after =
+                            DateRangePicker.update inner state |> Tuple.first
+                    in
+                    reading def.key (SPeriod after) (SPeriod (DateRangePicker.setLimits drawn after)) (PeriodMsg def.key inner)
+            in
+            DateRangePicker.view (send >> view.toMsg) drawn state
 
         _ ->
             mismatch bound field "a period"

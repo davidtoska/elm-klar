@@ -2,9 +2,12 @@
 // blur and focusout for that while Elm draws; when another page is drawn in the place of the
 // first, that page got the message. One small page, compiled here against src/ (KLAR_SRC: another
 // copy of it, to see that the cases fail there), with one component at a time:
-//   replaced  another page is drawn while the component has the focus: it gets no message
+//   replaced  another page is drawn while the component has the focus: it gets no message, also
+//             when that page opens with a dialog (the page is made inert in the same draw)
 //   moved     code moves the focus to another element: the component hears it as before
-//   nowhere   code takes the focus away (blur()): the fields that keep something settle
+//   nowhere   code takes the focus away (blur()): the component settles
+//   toolbar   Tab from the last control of the page, to the toolbar of the browser: it hears it
+//   iframe    a press in an iframe: it hears it
 //   returns   the component is off the page for a moment, and the page stays: what was typed is
 //             there, and nothing is left half done
 import assert from 'node:assert/strict';
@@ -40,6 +43,7 @@ import Klar.InlineEdit as InlineEdit
 import Klar.Locale as Locale
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
+import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
@@ -92,6 +96,8 @@ type alias Model =
     , more : ShowMore.State
     , nav : SideNav.State String
     , toasts : Toast.State Act
+    , book : Form.State Int
+    , dialog : Modal.State
     }
 
 
@@ -106,6 +112,7 @@ type Msg
     | Stray ()
     | LeaveSoon
     | Away Bool
+    | Closed Modal.Msg
     | Ignore
 
 
@@ -129,6 +136,36 @@ form =
         |> Spec.with (Spec.text "Note" |> Spec.required)
         |> Spec.step 2 (\_ -> "Two")
         |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rule (\name -> name /= "abc") (\_ -> "Not this name"))
+        |> Spec.build
+
+
+type alias BookFields =
+    { due : Form.Field (Maybe Date)
+    , period : Form.Field (Maybe ( Date, Date ))
+    , at : Form.Field (Maybe TimePicker.Time)
+    , tags : Form.Field (List String)
+    , city : Form.Field (Maybe String)
+    , last : Form.Field String
+    }
+
+
+type alias BookValues =
+    { due : Maybe Date, period : Maybe ( Date, Date ), at : Maybe TimePicker.Time, tags : List String, city : Maybe String, last : Maybe String }
+
+
+{-| Fields that read their text when the user leaves them, on the first of two steps.
+-}
+book : Form.Form Int BookFields BookValues
+book =
+    Spec.define "book" BookFields BookValues
+        |> Spec.step 1 (\_ -> "One")
+        |> Spec.with (Spec.date "Due")
+        |> Spec.with (Spec.dateRange "Period")
+        |> Spec.with (Spec.time "At")
+        |> Spec.with (Spec.tags "Tags")
+        |> Spec.with (Spec.choice Ids.string "City")
+        |> Spec.step 2 (\_ -> "Two")
+        |> Spec.with (Spec.text "Last")
         |> Spec.build
 
 
@@ -172,6 +209,8 @@ main =
                   , more = ShowMore.init "field"
                   , nav = SideNav.init "field"
                   , toasts = toasts
+                  , book = Form.init book
+                  , dialog = Modal.init "dialog"
                   }
                 , Cmd.map (Own << wire Toast.update .toasts (\s m -> { m | toasts = s })) started
                 )
@@ -213,6 +252,12 @@ update msg model =
                             |> Tuple.first
                 }
 
+              else if String.contains "book-step" model.page then
+                { model | book = Form.goTo book 2 model.book |> Tuple.first }
+
+              else if String.contains "dialog" model.page then
+                { model | away = away, dialog = Modal.open "" model.dialog |> Tuple.first }
+
               else
                 { model | away = away }
             , if away && String.contains "stay" model.page then
@@ -221,6 +266,9 @@ update msg model =
               else
                 Cmd.none
             )
+
+        Closed _ ->
+            ( model, Cmd.none )
 
         Ignore ->
             ( model, Cmd.none )
@@ -325,6 +373,27 @@ component model =
                     Form.textInput bound fields.note []
                 ]
 
+        "book" ->
+            let
+                bound =
+                    Form.bind Locale.nb (wire (Form.update book) .book (\s m -> { m | book = s })) book model.book
+
+                fields =
+                    Form.fields book
+            in
+            Form.stepBody bound
+                (if Form.currentStep book model.book == Just 2 then
+                    [ Form.textInput bound fields.last [] ]
+
+                 else
+                    [ Form.datePicker bound fields.due []
+                    , Form.dateRangePicker bound fields.period []
+                    , Form.timePicker bound fields.at []
+                    , Form.tagInput bound fields.tags []
+                    , Form.autocomplete bound fields.city (Remote.Loaded [ Select.option "oslo" "Oslo" ]) [ Autocomplete.minChars 9 ]
+                    ]
+                )
+
         "sortable" ->
             Sortable.view (wire Sortable.update .sortable (\s m -> { m | sortable = s })) [ Sortable.ariaLabel "Order" ] model.sortable (List.map (\r -> Sortable.item Ids.string r.id r.name (Html.text r.name)) rows)
 
@@ -414,6 +483,19 @@ value model =
         "sortable" ->
             Sortable.lifted Ids.string model.sortable |> Maybe.withDefault "none"
 
+        "book" ->
+            case Form.toValues Locale.nb book model.book of
+                Ok values ->
+                    String.join "|"
+                        [ values.due |> Maybe.map Date.toIso |> Maybe.withDefault "no date"
+                        , values.period |> Maybe.map (\( from, to ) -> Date.toIso from ++ " " ++ Date.toIso to) |> Maybe.withDefault "no period"
+                        , values.at |> Maybe.map (\t -> String.fromInt t.hour ++ ":" ++ String.fromInt t.minute) |> Maybe.withDefault "no time"
+                        , String.join "," values.tags
+                        ]
+
+                Err _ ->
+                    "problems"
+
         _ ->
             String.fromInt model.left
 
@@ -424,7 +506,12 @@ view model =
         [ Klar.stylesheetFor (Settings.withMode Theme.Light Settings.default)
         , Html.button [ Attr.id "soon", Events.onClick LeaveSoon ] [ Html.text "Leave soon" ]
         , Html.button [ Attr.id "other", Events.onClick Ignore ] [ Html.text "Other" ]
-        , Html.fieldset [ Attr.style "border" "0" ]
+        , (if String.contains "dialog" model.page then
+            \content -> Overlay.host { attributes = [], page = content, overlays = [ Modal.view Closed [] model.dialog "New" [ Html.text "Body" ] ] }
+
+           else
+            Html.fieldset [ Attr.style "border" "0" ]
+          )
             [ if not model.away then
                 Html.map Own (Html.section [] [ component model ])
 
@@ -482,6 +569,13 @@ test('focus of an element that is taken out of the page', { timeout: 560000 }, a
   };
   const type = text => b.send('Input.insertText', { text });
   const press = selector => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+  // a press as a person makes it: some frames between down and up
+  const mouse = async (x, y, { button = 'left', hold = 60 } = {}) => {
+    for (const kind of ['mousePressed', 'mouseReleased']) {
+      await b.send('Input.dispatchMouseEvent', { type: kind, x, y, button, clickCount: 1 });
+      if (hold) await wait(hold);
+    }
+  };
   const seen = `document.querySelector('#value').textContent`;
   const said = text => `document.querySelector('section').textContent.includes(${JSON.stringify(text)})`;
   const field = `document.querySelector('#field').value`;
@@ -515,6 +609,7 @@ test('focus of an element that is taken out of the page', { timeout: 560000 }, a
     { name: 'calendar', enter: async () => { await press('#field [data-key]'); await b.key(' '); await b.wait(`!!document.querySelector('[class*="--grabbed"], [class*="--held"]')`, 'the event held'); }, left: `!document.querySelector('[class*="--grabbed"], [class*="--held"]')` },
     { name: 'more', enter: async () => { await b.wait(`!!document.querySelector('.klar-show-more__footer button')`, 'the button'); await press('.klar-show-more__footer button'); }, left: `!document.querySelector('.klar-focus-watch')` },
     { name: 'nav', enter: async () => { await press('section button'); await b.key('Enter'); await b.wait(`document.querySelector('section button').getAttribute('aria-expanded') === 'true'`, 'the flyout'); }, left: `document.querySelector('section button').getAttribute('aria-expanded') === 'false'`, plain: true },
+    { name: 'book', title: 'a choice with a short text', enter: async () => { await press('#book-city'); await type('xx'); }, left: `document.querySelector('#book-city').getAttribute('aria-invalid') === 'true'`, plain: true },
     { name: 'toast', enter: async () => { await press('.klar-toast button'); }, left: `!document.querySelector('.klar-toast')` },
   ];
   const wanted = process.env.KLAR_CASE ? cases.filter(c => c.name === process.env.KLAR_CASE) : cases;
@@ -539,6 +634,37 @@ test('focus of an element that is taken out of the page', { timeout: 560000 }, a
       assert.deepEqual(b.errors ?? [], []);
     });
 
+    await t.test(`${title(c)}: the next page with an open dialog gets no message`, async () => {
+      await go(`${c.name}&dialog`);
+      await b.evaluate(`document.querySelector('#soon').click()`);
+      await enter(c);
+      await b.wait(`document.body.textContent.includes('The next page') && !!document.querySelector('[inert]')`, 'the next page');
+      await wait(150);
+      await b.evaluate(`document.querySelector('#other').click()`);
+      await wait(80);
+      assert.equal(await b.evaluate(`document.querySelector('#strays').textContent`), '0');
+    });
+
+    await t.test(`${title(c)}: Tab to the toolbar of the browser is heard`, async () => {
+      await go(c.name);
+      await enter(c);
+      await wait(60);
+      for (let i = 0; i < 12 && await b.evaluate('document.hasFocus()'); i += 1) await b.key('Tab');
+      assert.equal(await b.evaluate('document.hasFocus()'), false, 'the focus is in the toolbar');
+      await b.wait(c.left, 'the focus gone');
+    });
+
+    await t.test(`${title(c)}: a press in an iframe is heard`, async () => {
+      await go(c.name);
+      await b.evaluate(`(() => { const f = document.createElement('iframe'); f.id = 'frame'; f.style.cssText = 'position:fixed;right:0;top:0;width:200px;height:100px'; document.body.append(f); })()`);
+      await enter(c);
+      await wait(60);
+      const box = JSON.parse(await b.evaluate(`JSON.stringify(document.querySelector('#frame').getBoundingClientRect())`));
+      await mouse(box.x + 40, box.y + 40);
+      await b.wait(`document.activeElement.id === 'frame'`, 'the focus in the frame');
+      await b.wait(c.left, 'the focus gone');
+    });
+
     await t.test(`${title(c)}: focus that code moves to another element is heard`, async () => {
       await go(c.name);
       await enter(c);
@@ -547,15 +673,13 @@ test('focus of an element that is taken out of the page', { timeout: 560000 }, a
       await b.wait(c.left, 'the focus gone');
     });
 
-    if (!c.plain) {
-      await t.test(`${title(c)}: focus that code takes away settles it`, async () => {
-        await go(c.name);
-        await enter(c);
-        await wait(60);
-        await b.evaluate(`document.activeElement.blur()`);
-        await b.wait(c.left, 'the field settled');
-      });
-    }
+    await t.test(`${title(c)}: focus that code takes away settles it`, async () => {
+      await go(c.name);
+      await enter(c);
+      await wait(60);
+      await b.evaluate(`document.activeElement.blur()`);
+      await b.wait(c.left, 'the field settled');
+    });
 
     if (!c.plain || c.stays) {
       await t.test(`${title(c)}: off the page for a moment, it loses nothing and nothing sticks`, async () => {
@@ -581,6 +705,51 @@ test('focus of an element that is taken out of the page', { timeout: 560000 }, a
     await b.wait(`document.querySelector('section input').value === 'abc' && ${said('Not this name')}`, 'the problem');
   });
 
+  for (const [name, id, text, wanted] of [
+    ['a date', 'due', '1.2.26', '2026-02-01|no period|no time|'],
+    ['a period', 'period-to', '1.2.26', 'no date|2026-01-31 2026-02-01|no time|'],
+    ['a time', 'at', '930', 'no date|no period|9:30|'],
+    ['tags', 'tags', 'new', 'no date|no period|no time|new'],
+  ]) {
+    await t.test(`book-step: ${name} that is typed when code changes the step is in the values`, async () => {
+      await go('book&book-step');
+      await b.evaluate(`document.querySelector('#soon').click()`);
+      if (id === 'period-to') { await press('#book-period-from'); await type('31.1.26'); await wait(60); }
+      await press(`#book-${id}`);
+      await wait(60);
+      await type(text);
+      await b.wait(`!!document.querySelector('#book-last')`, 'the second step');
+      assert.equal(await b.evaluate(seen), wanted);
+    });
+  }
+
+  await t.test('text, area, password, markdown: each way out of the field is one onBlur', async () => {
+    const empty = { x: 900, y: 560 };
+    const ways = {
+      'a press on an empty part of the page': () => mouse(empty.x, empty.y),
+      'a quick press on an empty part of the page': () => mouse(empty.x, empty.y, { hold: 0 }),
+      'the right button on an empty part of the page': () => mouse(empty.x, empty.y, { button: 'right' }),
+      'a tap on an empty part of the page': async () => { await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [empty] }); await wait(60); await b.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); },
+      'a press on a button': async () => { const r = JSON.parse(await b.evaluate(`JSON.stringify(document.querySelector('#other').getBoundingClientRect())`)); await mouse(r.x + 9, r.y + 9); },
+      'Shift+Tab to a button': () => b.key('Tab', 8),
+      'Tab': async () => { for (let i = 0; i < 40 && await b.evaluate('document.hasFocus()'); i += 1) await b.key('Tab'); },
+      'focus into an iframe by code': () => b.evaluate(`(() => { const f = document.createElement('iframe'); document.body.append(f); f.focus(); })()`),
+      'code that takes the focus away': () => b.evaluate('document.activeElement.blur()'),
+      'code that moves the focus': () => b.evaluate(`document.querySelector('#other').focus()`),
+    };
+    for (const name of ['text', 'area', 'password', 'markdown']) {
+      for (const [way, go_] of Object.entries(ways)) {
+        await go(name);
+        await press('#field');
+        await type('abc');
+        await wait(60);
+        await go_();
+        await wait(120);
+        assert.equal(await b.evaluate(seen), '1', `${name}: ${way}`);
+      }
+    }
+  });
+
   await t.test('number: a field that is disabled under the focus is left, as before', async () => {
     await go('number');
     await enter({ enter: '1234.5' });
@@ -602,7 +771,7 @@ test('focus of an element that is taken out of the page', { timeout: 560000 }, a
 
   await t.test('text: a browser without sourceCapabilities sends every blur', async () => {
     await go('text');
-    await b.evaluate(`Object.defineProperty(UIEvent.prototype, 'sourceCapabilities', { get: () => undefined }); document.querySelector('#field').focus(); document.querySelector('#field').blur()`);
+    await b.evaluate(`delete window.InputDeviceCapabilities; Object.defineProperty(UIEvent.prototype, 'sourceCapabilities', { get: () => undefined }); document.querySelector('#field').focus(); document.querySelector('#field').blur()`);
     await b.wait(`${seen} === '1'`, 'the blur');
   });
 

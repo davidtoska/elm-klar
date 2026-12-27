@@ -285,6 +285,11 @@ init id =
 {-| The accepted time, or `Nothing` when the field is empty or its text could not
 be read. While the user is typing it keeps the previous value until the text is
 a full `hh:mm` or confirmed (see the module documentation).
+
+A field that is taken off the page while the user is in it (a dialog that your code closes, a
+field that is hidden) does not hear that the user left it: the time is not read until it is drawn again. Call `setLimits` before
+you read `value` there, as on submit.
+
 -}
 value : State -> Maybe Time
 value (State s) =
