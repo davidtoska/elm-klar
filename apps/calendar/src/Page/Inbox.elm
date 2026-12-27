@@ -56,7 +56,6 @@ type alias Model =
     , dayItems : Remote (List Occurrence)
     , grid : TimeGrid.State
     , sending : Bool
-    , refocus : Bool
     , round : Int
     , keys : WriteKey.State
     , whose : Select.State String
@@ -107,7 +106,6 @@ init =
     , dayItems = Remote.NotAsked
     , grid = TimeGrid.init "invitation-day" |> TimeGrid.setSpan TimeGrid.day
     , sending = False
-    , refocus = False
     , round = 0
     , keys = WriteKey.init "invitations"
     , whose = Select.init "invitations-whose" |> Select.setValue (Just "")
@@ -233,18 +231,7 @@ update ctx msg model =
                 ownOrLate whose result model
 
             else
-                got ctx result { model | refocus = False }
-                    |> (\( next, cmd, outs ) ->
-                            ( next
-                            , if model.refocus then
-                                -- The answered rows went down the list, and the row that had the focus was moved with them.
-                                Cmd.batch [ cmd, Cmd.map QueueMsg (WorkQueue.focusSelected next.queue) ]
-
-                              else
-                                cmd
-                            , outs
-                            )
-                       )
+                got ctx result model
 
         GotMore whose result ->
             if whose /= person model then
@@ -315,7 +302,7 @@ update ctx msg model =
                 |> noOuts
 
         NoteTyped text ->
-            ( { model | note = text, refocus = False }, Cmd.none, [] )
+            ( { model | note = text }, Cmd.none, [] )
 
         PickWaiting ->
             ( pick (rows model |> List.filter isWaiting |> List.map Replies.key) model, Cmd.none, [] )
@@ -524,7 +511,6 @@ replied ctx from response ids model =
         answered =
             { model
                 | items = Remote.map (List.map mark) model.items
-                , refocus = from == Row
                 , round = model.round + 1
                 , note =
                     if next == selectedKey model then

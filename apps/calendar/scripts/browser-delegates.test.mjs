@@ -100,8 +100,25 @@ test('Bob names Cleo; she plans and answers for him under both names; he ends it
   await checkPage(page, 'the invitations of another');
   await page.text('#invitation-note', 'He lands at eight');
   await page.evaluate('document.activeElement.blur()');
+  // The list is read again after the answer. It comes while Cleo is choosing already, and leaves her there.
+  await page.evaluate(`(() => {
+    const send = XMLHttpRequest.prototype.send, open = XMLHttpRequest.prototype.open;
+    window.heldBack = [];
+    XMLHttpRequest.prototype.open = function (method, url) { this.isList = method === 'GET' && /api\\/invitations/.test(url); return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function () { if (this.isList && window.heldBack) window.heldBack.push(() => send.apply(this, arguments)); else send.apply(this, arguments); };
+    window.letGo = () => { const held = window.heldBack; window.heldBack = null; held.forEach(go => go()); };
+  })()`);
   await page.key('m');
   await shows('You answered for Bob Hansen: maybe to Port strike E5.');
+  await page.wait('window.heldBack.length > 0', 'the list is asked for');
+  await page.click('#invitations-whose');
+  await page.wait('!!document.querySelector("[role=option]")', 'the choices');
+  await page.evaluate('performance.clearResourceTimings(); window.letGo()');
+  await page.wait('performance.getEntriesByType("resource").some(e => /api\\/invitations/.test(e.name))', 'the list has come');
+  await new Promise(done => setTimeout(done, 300));
+  assert.ok(await page.evaluate('!!document.querySelector("[role=option]")'), 'the choices stay open');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=option]")', 'closed');
   await choose('#invitations-whose', 'My own');
   await gone('Port strike E5.');
 
