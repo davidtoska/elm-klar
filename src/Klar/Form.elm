@@ -1718,8 +1718,10 @@ and the suggestions only help) is not this control, whose value is a picked
 suggestion. Declare the field as `Spec.text` and draw
 [Klar.Autocomplete](Klar-Autocomplete) yourself, as under "Your own control":
 its `State` in your model, made with the field's `domId`; each change of its
-text goes to the form with `edit`; leaving it sends `left`; its message comes
-from `problemText`. The form then checks, saves and reverts it as any text field.
+text goes to the form with `edit`; leaving it for another element sends `left`
+(a bare `focusout` is also fired when the page is replaced, and the next page
+cannot read the message); its message comes from `problemText`. The form then
+checks, saves and reverts it as any text field.
 
     -- init: Autocomplete.init (Form.domId fields.location)
     --       |> Autocomplete.setText (Form.get fields.location model.form)
@@ -1740,7 +1742,12 @@ from `problemText`. The form then checks, saves and reverts it as any text field
         )
 
     -- view
-    Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
+    Html.div
+        [ Html.Events.on "focusout"
+            (Decode.at [ "relatedTarget", "id" ] Decode.string
+                |> Decode.map (\_ -> FormMsg (Form.left fields.location))
+            )
+        ]
         [ Autocomplete.view LocationMsg
             [ Autocomplete.label "Location"
             , Autocomplete.options places

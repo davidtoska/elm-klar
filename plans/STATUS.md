@@ -1,5 +1,26 @@
 # Status: Klar autobuild
 
+## 27. des 2026: de ti appene er ferdige (gren `klar-utbedring`)
+
+Dette avløser kjørenotatene under, som er historikk fram til pausen 17. des.
+
+- **Appene:** Alle ti er bygget ferdig og prøvd i nettleser med alle rollene, i flere runder med ny tester hver gang. Alle alvorlige funn er rettet og kontrollert.
+- **Biblioteket:** Feilene som appene, rolletestene og åtte AI-prøver fant, er rettet. Alle åtte prøvene ga en app som virker, bygget bare fra dokumentasjonen.
+- **Siste runde:** Et felt som forsvinner når siden byttes, sender ikke lenger melding til neste side (`Event.onBlur`, `onFocusOut`, `onFocusEnd`; regel i AGENTS.md og `check:rules`).
+- **Kontroll 27. des:** 16 848 enhetstester i biblioteket, 1 801 i appene og 301 nettleserfiler er grønne. Go-testene er sist kjørt 26. des; ingen Go-kode er endret siden.
+
+Kjente avvik, ingen av dem stopper bruk:
+
+- `main.js` er 6–7 MB i de største appene (ca. 1,2 MB gzip) mot planens 3,5 MB. Det meste er Klar.
+- Northstar beholder sin egen server (K1, E7). Overgang til `klar-go` ville logget ut alle og kortet økten fra 30 dager til 12 timer.
+- Harbor regner dager i UTC: rett etter midnatt norsk tid er «i dag» fortsatt i går.
+- Northstar, romforespørsler (`Page/Rooms/Requests.elm`): en godkjenning som avslår andre, flytter fokus når listen er lest på nytt. Samme mønster ga en feil i invitasjonene; her er ingen feil sett.
+- Chrome sender ingen `onBlur` for et felt som koden skjuler med `display:none`.
+- Når kode bytter steg i et skjema: et tall med desimaler satt bare i visningen avrundes ikke, en dato som skrives i regelbygger eller gjentakelse leses ikke, og en halv periode går videre uten feilmelding.
+- Bare Chrome er prøvd. Firefox og Safari er ikke kjørt.
+
+## Fram til 17. des
+
 - **17. des 20:10: main pushet til GitHub (883eb079). CI er rød: 16 av 878 nettlesertester. Begge spor tar «CI first» (PLAN, CI-A og CI-B) før alt annet.** Disken ryddet til 17,8 GB ledig. Spor A rettet sin del (CI-A) i kjøring 42.
 
 - **17. des: fullstack-designet er lagt inn i planen etter 22. des** (PLAN «Fullstack order» F1–F10, BRIEF §0 «Fullstack phase»). Spor A fortsetter etter T902, eier klar-go fra 23. des; spor B tar i bruk delene i appene (TBF). Ingen generator. F9-piloten stopper for eiers vurdering; F10 (plattform) er låst opp 17. des: modulær monolitt og database per leietaker; sikkerhetsgjennomgang (F10f) før noen app tar den i bruk.

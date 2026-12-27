@@ -772,7 +772,9 @@ editor ctx locale model =
                 [ Button.view [ Button.id "find-time", Button.icon Icon.search, Button.settings ctx.settings, Button.href (Link.internal (address Route.EventFind model)) ] (Copy.FindTime.find locale) ]
             , Html.map AvailabilityMsg (Availability.view ctx.settings model.availability)
             , Html.map RoomsMsg (Rooms.view ctx.settings locale ctx.zone Nothing model.rooms)
-            , Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
+
+            -- Only for focus that goes to another element: Chrome also fires it when the page is replaced, and the next page cannot read the message.
+            , Html.div [ Html.Events.on "focusout" (Decode.at [ "relatedTarget", "id" ] Decode.string |> Decode.map (\_ -> FormMsg (Form.left fields.location))) ]
                 [ Autocomplete.view LocationMsg
                     [ Autocomplete.label (Locale.pick locale { en = "Location", nb = "Sted" })
                     , Autocomplete.remote model.sites
