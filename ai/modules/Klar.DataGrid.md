@@ -1,0 +1,1794 @@
+# Klar.DataGrid
+
+An editable grid of typed cells: rows of text, numbers, amounts, dates and choices that the user edits in place with the keyboard, like a spreadsheet.
+
+Import: `import Klar.DataGrid as Grid` | Group: Tables and lists
+
+Types: `Msg`, `State`, `Column`, `ColumnId`, `Attribute`, `Change`, `Problem`
+
+## Signatures
+
+```elm
+view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
+
+-- State
+type State id  -- opaque: no constructors are exposed
+type Msg  -- opaque: no constructors are exposed
+init : String -> State id
+update : Msg -> State id -> ( State id, Cmd Msg )
+focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
+selection :
+    Ids.Ids id
+    -> State id
+    -> Maybe { from : { row : id, column : ColumnId }, to : { row : id, column : ColumnId } }
+editing : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
+revertRow : Ids.Ids id -> id -> State id -> State id
+revertAll : State id -> State id
+
+-- Undo
+undo : State id -> State id
+redo : State id -> State id
+canUndo : State id -> Bool
+canRedo : State id -> Bool
+
+-- Attributes
+type Attribute id row msg  -- opaque: no constructors are exposed
+rowId : Ids.Ids id -> (row -> id) -> Attribute id row msg
+remote : Remote.Remote (List row) -> Attribute id row msg
+onRetry : msg -> Attribute id row msg
+columns : List (Column row) -> Attribute id row msg
+virtual : Attribute id row msg
+ariaLabel : String -> Attribute id row msg
+settings : Settings.Settings -> Attribute id row msg
+
+-- Columns
+type Column row  -- opaque: no constructors are exposed
+type ColumnId  -- opaque: no constructors are exposed
+columnId : String -> ColumnId
+columnName : ColumnId -> String
+text :
+    ColumnId
+    -> { header : String, get : row -> String, set : String -> row -> row }
+    -> Column row
+number :
+    ColumnId
+    -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row }
+    -> Column row
+money :
+    Money.Currency
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    -> Column row
+moneyIn :
+    (row -> Money.Currency)
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    -> Column row
+date :
+    ColumnId
+    -> { header : String, get : row -> Maybe Date.Date, set : Maybe Date.Date -> row -> row }
+    -> Column row
+choice :
+    Ids.Ids value
+    -> ColumnId
+    -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
+    -> Column row
+computed : ColumnId -> { header : String, get : row -> String } -> Column row
+computedMoney : ColumnId -> { header : String, get : row -> Maybe Money.Money } -> Column row
+readOnly : Column row -> Column row
+readOnlyWhen : (row -> Bool) -> Column row -> Column row
+required : Column row -> Column row
+range : Float -> Float -> Column row -> Column row
+whole : Column row -> Column row
+
+-- Widths
+width : Int -> Column row -> Column row
+wrap : Column row -> Column row
+
+-- Pinned columns
+pinned : Column row -> Column row
+
+-- Searched on the server
+serverChoice :
+    Ids.Ids value
+    -> ColumnId
+    -> { header : String, options : Remote.Remote (List (Select.Option value)), get : row -> Maybe (Select.Option value), set : Maybe (Select.Option value) -> row -> row }
+    -> Column row
+query : ColumnId -> State id -> String
+
+-- Footer totals
+footerSum : Column row -> Column row
+footerAverage : Column row -> Column row
+footerCount : Column row -> Column row
+
+-- Saving
+type alias Change id row = { id : id, before : row, after : row, columns : List ColumnId }
+type alias Problem id = { id : id, column : ColumnId, typed : String, problem : String }
+changes : List (Attribute id row msg) -> State id -> List (Change id row)
+problems : List (Attribute id row msg) -> State id -> List (Problem id)
+canSave : List (Attribute id row msg) -> State id -> Bool
+accept : List (Attribute id row msg) -> State id -> State id
+
+-- Values the application writes
+setCells :
+    List (Attribute id row msg)
+    -> List { id : id, column : ColumnId, text : String }
+    -> State id
+    -> State id
+
+-- Problems the server found
+rejected :
+    List (Attribute id row msg)
+    -> List { row : row, column : ColumnId, problem : String }
+    -> State id
+    -> State id
+unreadable :
+    List (Attribute id row msg)
+    -> List { id : id, column : ColumnId, text : String, problem : String }
+    -> State id
+    -> State id
+
+-- Saving row by row
+saves : (id -> Remote.Remote ()) -> Attribute id row msg
+onRetrySave : (id -> msg) -> Attribute id row msg
+
+-- Removing rows
+onRemove : (id -> msg) -> Attribute id row msg
+
+-- Focus
+cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
+inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
+focus : State id -> Cmd Msg
+focusCell : List (Attribute id row msg) -> id -> ColumnId -> State id -> ( State id, Cmd Msg )
+focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> Cmd Msg
+```
+
+## Documentation
+
+An editable grid of typed cells: rows of text, numbers, amounts, dates and choices
+that the user edits in place with the keyboard, like a spreadsheet.
+
+Use when: the user edits many typed values in rows (a price list, stock counts) and saves them together.
+Do not use when: the data is read-only; use [Klar.Table](Klar.Table.md). One record with labelled fields is [Klar.Form](Klar.Form.md).
+Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid is read-only), `remote`, `columns`, `ariaLabel`; save with `changes`, then `accept`
+
+    import Klar.DataGrid as Grid
+    import Klar.Ids as Ids
+    import Klar.Money as Money
+    import Klar.Remote as Remote exposing (Remote)
+
+    -- model: { grid : Grid.State String, products : Remote (List Product) }
+    -- init:  grid = Grid.init "price-grid"
+    -- update:
+    RetryProducts ->
+        ( { model | products = Remote.refresh model.products }, loadProducts )
+
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+    SaveClicked ->
+        -- the edited rows, each with the row as it was and with the typed values written in
+        ( model, saveProducts (List.map .after (Grid.changes (gridAttributes model) model.grid)) )
+
+    Saved (Ok saved) ->
+        -- the application's rows now hold the values; forget the typed text
+        ( { model | products = Remote.settle model.products (Ok saved) }
+            |> (\m -> { m | grid = Grid.accept (gridAttributes m) m.grid })
+        , Cmd.none
+        )
+
+    -- view:
+    Grid.view GridMsg (gridAttributes model) model.grid
+
+    sku : Grid.ColumnId
+    sku =
+        Grid.columnId "sku"
+
+    -- price and stock likewise
+    gridAttributes page =
+        [ Grid.ariaLabel "Price list"
+        , Grid.settings page.settings
+        , Grid.rowId Ids.string .sku
+        , Grid.remote page.products
+        , Grid.onRetry RetryProducts
+        , Grid.columns
+            [ Grid.text sku { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+            , Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } } |> Grid.required
+            , Grid.number stock { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
+            ]
+        ]
+
+The type variables are in the order of [Klar.Table](Klar.Table.md): `id` is the type of a
+row's id (`String` with `Ids.string`, see `rowId`), `row` is your record and `msg` your
+application's message; a `Column row` (`Grid.Column Product`) sends no message of yours,
+`Attribute id row msg` (for `onRetry`, `onRetrySave`) and `State id` add what they need.
+
+Give `changes`, `problems`, `canSave`, `accept` and `rejected` the same attributes as `view`. Draw the
+save button disabled while `canSave` is `False`.
+
+The rows are [Klar.Remote](Klar.Remote.md) data (`remote`): the grid draws every state (loading,
+failed with `onRetry`, empty, data, refreshing, old), and the grid's DOM id (the one given to
+`init`) is on its root in every state, so `Klar.focus id` after Try again lands on it.
+What the user typed is kept as typed until `revertRow`, `revertAll` or `accept`.
+
+The state holds only strings: the DOM id of the grid, the focused cell (row key and
+column id), the typed text per cell and the cell being edited. The key handlers in
+`view` know the neighbouring cell and put it in the message, so `update` needs neither
+rows nor columns, as in [Klar.Table](Klar.Table.md). The grid has the WAI-ARIA data grid roles and one Tab
+stop: a hidden text box inside the focused cell holds the focus, so that the browser's own
+copy, cut and paste reach the grid (see Clipboard below).
+
+### `view`
+
+```elm
+view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
+```
+
+The grid. Draw it with the rows and the columns as attributes:
+
+    Grid.view GridMsg
+        [ Grid.ariaLabel "Price list"
+        , Grid.rowId Ids.string .sku
+        , Grid.remote model.products
+        , Grid.onRetry RetryProducts
+        , Grid.columns [ Grid.text name { header = "Product", get = .name, set = \v p -> { p | name = v } } ]
+        ]
+        model.grid
+
+Without `rowId` no cell can be edited: the grid is `aria-readonly` and its root carries
+`data-klar-problem="no-row-id"`.
+
+## State
+
+### `State`
+
+```elm
+type State id  -- opaque: no constructors are exposed
+```
+
+What the grid remembers: which cell has the Tab stop, what was typed and which
+cell is being edited. The type variable is the application's row id type, as in
+`rowId`.
+
+### `Msg`
+
+```elm
+type Msg  -- opaque: no constructors are exposed
+```
+
+A grid message: give it to `update`.
+
+### `init`
+
+```elm
+init : String -> State id
+```
+
+A grid with this DOM id (unique on the page).
+
+### `update`
+
+```elm
+update : Msg -> State id -> ( State id, Cmd Msg )
+```
+
+Keep the focused cell and the typed text, and move the focus where a key asked.
+
+### `focusedCell`
+
+```elm
+focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
+```
+
+The cell that holds the Tab stop as the user left it: the row id and the
+column id. `Nothing` before the user has been in the grid. A row or column that is
+gone is still answered here; the grid itself hands the stop to the first cell.
+
+### `selection`
+
+```elm
+selection :
+    Ids.Ids id
+    -> State id
+    -> Maybe { from : { row : id, column : ColumnId }, to : { row : id, column : ColumnId } }
+```
+
+The range of cells the user has selected with Shift+Arrow, Shift+click, a pointer drag
+Mod+A, Shift+Space or Mod+Space: `from` is the cell where the selection started, `to`
+its other corner (the range is the box between them, in the grid's row and column
+order). `to` is the cell that has the focus, unless Tab or Enter moved the focus inside
+the range or the range was selected whole by Mod+A, Shift+Space or Mod+Space (then
+`focusedCell` is somewhere in the box; for those keys `from` is the box's first cell
+and `to` its last). `Nothing` when at most one cell is selected:
+the focused cell alone is `focusedCell`. Escape, a plain arrow and a plain click end
+the range; editing the focused cell keeps it.
+
+It is the box in the order of the rows and columns last given to `view`, and is only
+meaningful against them: `Nothing` when its anchor or corner is not in the ids given here.
+
+### `editing`
+
+```elm
+editing : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
+```
+
+The cell being edited, if any.
+
+### `revertRow`
+
+```elm
+revertRow : Ids.Ids id -> id -> State id -> State id
+```
+
+Forget what was typed in this row: it shows the application's values again. The
+problems the server found in it (`rejected`) are forgotten too; an undo brings back
+the typed text, not them.
+
+### `revertAll`
+
+```elm
+revertAll : State id -> State id
+```
+
+Forget everything that was typed, after a save (the application's rows now hold
+the values) or to throw the edits away. A cell being edited keeps its text box and
+its text, so a revert never takes the focus away from someone typing. The problems
+the server found (`rejected`) are forgotten too.
+
+### Undo
+
+The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
+the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
+a fill (Mod+D, Mod+R, a drag or a double click of the fill handle, a series included)
+`setCells` and `revertRow` are one step each;
+Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
+Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
+line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
+browser's own text undo. `revertAll` and `accept` forget the history (after a save the past
+is no longer the user's to undo; both throw away the whole history, past and redo); a new
+step forgets what could be redone. A step whose row is no longer in the grid is skipped
+and dropped by the keys. The functions are for the application's own buttons and do nothing
+while a cell is being edited; they only change the state, they do not move the DOM
+focus (the keys do: Mod+Z focuses the undone cell, also in a `virtual` grid).
+
+### `undo`
+
+```elm
+undo : State id -> State id
+```
+
+Undo the last step: the typed text goes back to what it was and the focus to the cell.
+Nothing happens while a cell is being edited or when there is nothing to undo.
+
+### `redo`
+
+```elm
+redo : State id -> State id
+```
+
+Do again what `undo` took back.
+
+### `canUndo`
+
+```elm
+canUndo : State id -> Bool
+```
+
+Whether `undo` has a step to take back (and no cell is being edited).
+
+### `canRedo`
+
+```elm
+canRedo : State id -> Bool
+```
+
+Whether `redo` has a step to do again.
+
+## Attributes
+
+### `Attribute`
+
+```elm
+type Attribute id row msg  -- opaque: no constructors are exposed
+```
+
+An attribute of `view` (and of `changes`, which reads the same rows and columns).
+
+### `rowId`
+
+```elm
+rowId : Ids.Ids id -> (row -> id) -> Attribute id row msg
+```
+
+How a row is known: its id, with the `Ids` of the id type (the same attribute as
+`Klar.Table.rowId`). Every row needs one, unique in the grid; the focused cell and the
+typed text follow their row when the rows are sorted.
+
+A grid needs it, unlike a table. Without it a row is known by its position, as in
+`Klar.Table`, but no cell can be edited (`changes` could not name the rows, and typed
+text would stay at its place when the order changes). The grid stays read-only
+(`aria-readonly`) and shows end users nothing about it; its root carries
+`data-klar-problem="no-row-id"` for you to find in tests. A grid that is only
+read is a [Klar.Table](Klar.Table.md).
+
+### `remote`
+
+```elm
+remote : Remote.Remote (List row) -> Attribute id row msg
+```
+
+The rows, in the order they are drawn, as [Klar.Remote](Klar.Remote.md) data (the same
+name and meaning as `Klar.Table.remote`). `Loading` and `NotAsked` draw a skeleton of a
+few rows (`aria-busy`), `Failed` draws the error with a Try again button that sends
+`onRetry`, `Loaded []` says that there are no rows, and `Loaded` rows draw the grid.
+Rows that are `Kept` are drawn as the grid whatever their freshness (dimmed and busy
+while they are refreshed, with an "Old data" marker and a retry when the last refresh
+failed): the same elements, so the focused cell and an open edit survive a refresh.
+Without `remote` the grid shows the loading skeleton.
+
+What the user typed is not touched by any of this: it stays in the `State` while the
+rows are `Loading` or `Failed`, and meets its row again when the rows come back.
+`changes`, `problems`, `canSave` and `accept` read the rows of `Loaded` and `Kept`; with
+no rows (`Loading`, `NotAsked`, `Failed`) `changes` and `problems` are empty, `canSave`
+is `True` and `accept` leaves the state as it is.
+
+    Grid.remote model.products
+
+### `onRetry`
+
+```elm
+onRetry : msg -> Attribute id row msg
+```
+
+The message `view` sends when the user presses Try again after the rows failed
+(`Remote.Failed`). Send the request again and set the rows to `Remote.refresh model.products`
+(or `Loading`); then call `Klar.focus` with the grid's id (the one given to `init`),
+because the button goes away with the failure. Without it a failure draws no button.
+
+### `columns`
+
+```elm
+columns : List (Column row) -> Attribute id row msg
+```
+
+The columns, in the order they are drawn.
+
+### `virtual`
+
+```elm
+virtual : Attribute id row msg
+```
+
+Draw only the rows in view, for a long grid (thousands of rows): the grid scrolls
+in a box 30rem high with its header in view, and the rows are one line high. The keys
+scroll to the cell they move to, and PageUp and PageDown move a screenful.
+
+### `ariaLabel`
+
+```elm
+ariaLabel : String -> Attribute id row msg
+```
+
+The accessible name of the grid, for a grid with no visible heading.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute id row msg
+```
+
+The language of the grid's own text and of the numbers, amounts and dates in
+its cells, and today (for a date typed as `today` or `+3`), from the application's
+settings.
+
+## Columns
+
+`text`, `number`, `money` (exact, one currency), `moneyIn` (each row its own currency),
+`date` and `choice` (one of a few [Klar.Select](Klar.Select.md) options) read and write a cell as a typed value. The rules
+`required`, `range` and `whole` make a typed text invalid, `readOnly` makes a column
+not editable and `readOnlyWhen` its cells in some rows; `computed` is a read-only column
+worked out from the row as it is being edited, and `computedMoney` the same for an amount. Every column is named by a `ColumnId`, made once with `columnId` and kept
+as a value, as in [Klar.Table](Klar.Table.md): the same value names the column in
+`focusedCell`, `changes`, `problems` and `cellId`.
+
+### `Column`
+
+```elm
+type Column row  -- opaque: no constructors are exposed
+```
+
+A column: an id (unique in the grid), a header, how a cell shows its row, how a
+typed text is read and written back into a copy of the row, and its rules.
+
+### `ColumnId`
+
+```elm
+type ColumnId  -- opaque: no constructors are exposed
+```
+
+The id of a column, which `focusedCell`, `selection`, `editing`, `changes`,
+`problems` and `cellId` name the column by. Make it once with `columnId`, keep it as a
+value of your own and give it to the column and to the functions that talk about the
+column, so that a misspelled id cannot happen (as `Klar.Table.ColumnId`):
+
+    price : Grid.ColumnId
+    price =
+        Grid.columnId "price"
+
+    Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } }
+
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
+
+### `columnId`
+
+```elm
+columnId : String -> ColumnId
+```
+
+Names a column. The text has to be unique in the grid; it is also part of the DOM
+id of the column's cells.
+
+### `columnName`
+
+```elm
+columnName : ColumnId -> String
+```
+
+The text a column id was made from, for a message to the server that names the
+fields that changed (`Change.columns`) or a problem's field.
+
+### `text`
+
+```elm
+text :
+    ColumnId
+    -> { header : String, get : row -> String, set : String -> row -> row }
+    -> Column row
+```
+
+A text column: what the cell shows (`get`) and how a typed text goes into a
+copy of the row (`set`). The text is kept and written exactly as typed.
+
+    Grid.text name { header = "Product", get = .name, set = \value product -> { product | name = value } }
+
+### `number`
+
+```elm
+number :
+    ColumnId
+    -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row }
+    -> Column row
+```
+
+A number column. The cell shows the number as the language writes it, and a
+typed text is read in that language (`1 234,5` in Norwegian, `1,234.5` in English;
+the unclear `10.000` is refused, as in every number field of Klar). An empty cell
+is `Nothing`. Add `required`, `range` or `whole`.
+
+    Grid.number price { header = "Price", get = .price, set = \value product -> { product | price = value } }
+        |> Grid.required
+        |> Grid.range 0 100000
+
+### `money`
+
+```elm
+money :
+    Money.Currency
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    -> Column row
+```
+
+An amount of money in this currency, exact (never a `Float`); the currency comes
+first, as in `Form.Spec.money`. The cell shows the
+amount as the language writes it, without the currency (put it in the header), and a
+typed text is read like `Money.parse` reads it: `1 234,50` in Norwegian, `1,234.50`
+in English, the currency's code or symbol around it allowed, more decimals than the
+currency has refused. An empty cell is `Nothing`; add `required`.
+
+    Grid.money Money.nok price { header = "Price (NOK)", get = .price, set = \value product -> { product | price = value } }
+
+The currency can follow the model: the columns are read on every call of `view`,
+`changes` and the rest (the state keeps no column), so build them from the model and a
+change of currency needs nothing else. The typed text, the edit going on and the undo
+history stay; each typed text is read again in the new currency (`12,50` typed for
+NOK is 12.50 EUR once the column is EUR; for JPY, which has no decimals, it becomes a
+problem on the cell, never rounded). A row's own
+amount in another currency shows with its currency (as `Money.toString` writes it) and is no change until
+the user edits it, so map the application's rows to the new currency when the amounts
+are to move with it. For rows that each have their own currency, use `moneyIn`; for an
+amount worked out from the other cells (a line total), `computedMoney`.
+
+    -- model.currency : Currency, picked on the page
+    Grid.money model.currency amount { header = "Amount (" ++ Money.currencyCode model.currency ++ ")", get = .amount, set = \value line -> { line | amount = value } }
+
+### `moneyIn`
+
+```elm
+moneyIn :
+    (row -> Money.Currency)
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    -> Column row
+```
+
+An amount of money in the currency of its row: a pay sheet, the lines of a purchase
+from several countries. The currency is read from the row as it is being edited, so it
+follows a currency column of the same grid; otherwise the column is as `money`.
+
+    [ Grid.choice currencyIds
+        currency
+        { header = "Currency"
+        , options = [ Select.option Money.nok "NOK", Select.option Money.eur "EUR" ]
+        , get = .currency >> Just
+        , set = \value line -> { line | currency = Maybe.withDefault line.currency value }
+        }
+        |> Grid.required
+    , Grid.moneyIn .currency price { header = "Price", get = .price, set = \value line -> { line | price = value } }
+        |> Grid.footerSum
+    ]
+
+A cell shows its amount with the code (`EUR 1,234.50`, as `Money.toString`), and a typed text
+as typed. The text is read in the row's currency, with that currency's decimals: the code
+can be left out, and another currency's code is a problem on the cell.
+
+**A changed currency never converts or rewrites an amount.** A typed text stays and is read
+again (`12.50` typed for EUR is NOK 12.50 once the row is in NOK, and a problem in JPY,
+which has no decimals). An amount of the row itself is what the row holds: it keeps
+its own currency, and says so, until it is typed again. If your rows cannot hold an amount
+of another currency than their own, let the `set` of the currency column decide what
+becomes of it (empty it, say); the grid shows that at once.
+
+A paste and a fill are texts too: one without a code is read in the currency of the row it
+lands in, and one with a code of another currency is a problem there, never an amount of the
+wrong currency. The footer has one total for each currency (see `footerSum`).
+
+### `date`
+
+```elm
+date :
+    ColumnId
+    -> { header : String, get : row -> Maybe Date.Date, set : Maybe Date.Date -> row -> row }
+    -> Column row
+```
+
+A date. The cell shows it in the short form of the language (`20.10.2026` in
+Norwegian, `2026-10-20` in English) and reads a typed date the way `Klar.DatePicker`
+does (`20.10`, `2026-10-20`, `today`, `+3` with today from `settings`). An empty cell is
+`Nothing`; add `required`.
+
+    Grid.date due { header = "Due", get = .due, set = \value order -> { order | due = value } }
+
+### `choice`
+
+```elm
+choice :
+    Ids.Ids value
+    -> ColumnId
+    -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
+    -> Column row
+```
+
+One of a few options (`Select.option value label`). The cell shows the label of
+the row's value; while editing, the text box suggests the labels, and a typed text
+must be one of them (upper or lower case alike; a name two options share is refused)
+or the start of exactly one of them, so an account is picked by its code: "30" picks
+"3000 Bank" when no other label starts with "30" ("Several options start with this"
+when one does). The cell keeps the text as typed until it is saved and `accept`ed.
+A disabled option is shown but not chosen: its name typed in full is refused ("This
+option cannot be chosen"), never taken as the start of another. An empty cell is `Nothing`; add `required`.
+Values are compared by their key in `Ids`, which comes first, as in `Form.Spec.choice`.
+
+    Grid.choice statusIds
+        status
+        { header = "Status"
+        , options = [ Select.option Active "Active", Select.option Paused "Paused" ]
+        , get = .status >> Just
+        , set = \value product -> { product | status = Maybe.withDefault product.status value }
+        }
+
+### `computed`
+
+```elm
+computed : ColumnId -> { header : String, get : row -> String } -> Column row
+```
+
+A read-only column worked out from the row as the user is editing it: a line
+total from the typed quantity and price, a balance, a check that two cells agree. The
+cell shows `get` of the row with the valid typed values of the other cells written in
+(what `changes` would save), so it follows the typing, before anything is saved (while
+"12" is typed it shows the total for "1" first); a text the rules refuse counts with
+the row's own value. It is `readOnly` (`aria-readonly`, a lock on its header) and never
+in `changes`. It is a text column: format the text yourself, in the language of the
+page; it is drawn at the start of the cell and has no footer total. For an amount of money
+use `computedMoney`, which has one.
+
+    Grid.computed lineTotal
+        { header = "Total"
+        , get = \line -> Maybe.map2 (*) line.quantity line.price |> Maybe.map (Format.decimal locale 2) |> Maybe.withDefault ""
+        }
+
+### `computedMoney`
+
+```elm
+computedMoney : ColumnId -> { header : String, get : row -> Maybe Money.Money } -> Column row
+```
+
+`computed` for an amount of money: a line total that follows the typed quantity and
+price, exact, with the sum of the lines in the footer. It is drawn, aligned and copied as an
+amount, with its currency code (`NOK 1,234.50`): the `Money` carries the currency, so the
+lines may differ. `Nothing` is an empty cell. `footerSum` and `footerAverage` add the
+amounts as they are worked out now, one total for each currency.
+
+    import Klar.DataGrid as Grid
+    import Klar.Money as Money exposing (Money)
+
+    type alias Line =
+        { id : String, quantity : Maybe Int, price : Maybe Money }
+
+    lineTotal : Grid.Column Line
+    lineTotal =
+        Grid.computedMoney (Grid.columnId "total")
+            { header = "Total"
+            , get = \line -> Maybe.map2 Money.multiply line.quantity line.price |> Maybe.andThen Result.toMaybe
+            }
+            |> Grid.footerSum
+
+A `money` column with `readOnly` shows the saved amount instead, whatever is typed in the
+other cells: use it for an amount the server works out, or to show the old beside the new.
+
+### `readOnly`
+
+```elm
+readOnly : Column row -> Column row
+```
+
+A column that is shown but not edited (`aria-readonly`).
+
+### `readOnlyWhen`
+
+```elm
+readOnlyWhen : (row -> Bool) -> Column row -> Column row
+```
+
+The column's cell is read-only in the rows where the test holds: a posted journal
+line, a closed order, a grade already signed. The cell looks and acts as a cell of a
+`readOnly` column (`aria-readonly`, muted on a sunken background, a key that would edit
+it says why in the status line; a paste, a fill or `setCells` skip it), and its typed
+text, if the row became read-only after an edit, is no longer a change. The header has
+no lock, since the other rows can be edited. To lock whole rows, give every editable
+column the same test.
+
+    Grid.money Money.nok amount { header = "Amount", get = .amount, set = \v l -> { l | amount = v } }
+        |> Grid.readOnlyWhen .posted
+
+### `required`
+
+```elm
+required : Column row -> Column row
+```
+
+A cell the user empties is a problem ("Required"). A rule is checked on what is
+typed: an empty value the row came with, or a row the application added and nobody has
+typed in, is no problem to `problems` and `canSave`, and shows none. When such rows can
+exist (an "Add line" button), name their empty cells yourself when the user saves, with
+`rejected`; the cells then say it and `canSave` is `False` until they are filled in:
+
+    SaveClicked ->
+        let
+            edited =
+                Dict.fromList (List.map (\change -> ( change.id, change.after )) (Grid.changes (gridAttributes model) model.grid))
+
+            missing =
+                Remote.toMaybe model.lines
+                    |> Maybe.withDefault []
+                    |> List.map (\line -> Dict.get line.id edited |> Maybe.withDefault line)
+                    |> List.filter (\line -> line.quantity == Nothing)
+                    |> List.map (\line -> { row = line, column = quantity, problem = "Required" })
+
+            grid =
+                Grid.rejected (gridAttributes model) missing model.grid
+        in
+        if Grid.canSave (gridAttributes model) grid then
+            ( { model | grid = grid }, saveLines model )
+
+        else
+            ( { model | grid = grid }, Cmd.none )
+
+### `range`
+
+```elm
+range : Float -> Float -> Column row -> Column row
+```
+
+A number from `low` to `high`, both included, as `Form.Spec.range`. A number
+outside stays as typed, with the problem. It checks `number` columns and `money`
+columns (the amount in the main unit, 125.5 for 125.50 NOK); `text`, `date` and
+`choice` columns ignore it.
+
+### `whole`
+
+```elm
+whole : Column row -> Column row
+```
+
+A whole number: no decimals, as `Form.Spec.whole`. It checks `number` columns and
+`money` columns (whole currency units, no minor units); `text`, `date` and `choice`
+columns ignore it.
+
+### Widths
+
+The columns share the width of the grid in equal parts, none narrower than 8rem; a grid
+that is too narrow for them scrolls sideways. Give a column of short values (a line
+number, a code, an amount) a `width`, and the others get the room it leaves: the way to
+let a column of names or messages be read.
+
+### `width`
+
+```elm
+width : Int -> Column row -> Column row
+```
+
+A fixed width in pixels (at least 24), as `Klar.Table.width`. The columns without a
+width share the room that is left (at least 8rem each); when every column has one, the
+last also takes the room left over.
+
+    -- "Line" takes 80 pixels, "Message" all the rest
+    [ Grid.computed line { header = "Line", get = \row -> String.fromInt row.line }
+        |> Grid.width 80
+    , Grid.text message { header = "Message", get = .message, set = \v row -> { row | message = v } }
+    ]
+
+A column is never narrower than its header needs: the header's longest word (it wraps
+between words), or the whole header in a `virtual` grid, whose rows are one line high;
+the lock of a read-only column counts too. A value longer than the column is cut with an
+ellipsis, so give a numeric column room for
+its largest number, and one with a footer total room for the total. A `pinned` column
+keeps its width (12rem without one). `width` works with every kind of column, in any order
+with the other modifiers.
+
+### `wrap`
+
+```elm
+wrap : Column row -> Column row
+```
+
+Wraps long cell text onto multiple lines instead of clipping it with an ellipsis.
+
+### Pinned columns
+
+A grid wider than its box scrolls sideways; `pinned` on its leading columns keeps them
+(the row's name, its code) in view, with their header and footer cells, by the rule of
+`Klar.Table.pinned`. The focused cell is never hidden under them: the browser scrolls a
+cell the keys move to clear of them.
+
+### `pinned`
+
+```elm
+pinned : Column row -> Column row
+```
+
+Keeps the column in view at the start while the grid scrolls sideways: the name of
+a row (a student, a product, an account) stays beside its cells. The rule is
+`Klar.Table.pinned`'s: the leading columns that are `pinned` stay, side by side in
+their order, and a pinned column after one that scrolls scrolls too. At least one
+column is always left to scroll: if every column is pinned, the last one scrolls. The
+pinned columns keep their cells, headers and footers over the others, with a line at
+the edge of the last. A pinned column is as wide as its `width`, and 12rem without one:
+name the row briefly, and pin few. A cell the keys move to is scrolled clear of them. In a grid narrower than 480px
+(a phone, a side panel) they scroll with the rest, or they would cover most of the grid. The grid then measures its own width (a size
+container, as `Klar.Table`): give it a width from its parent, not one that shrinks to
+its content (a flex item with no basis, an `auto` grid track), or it collapses.
+
+    -- the order of the column modifiers does not matter; Student and Code stay
+    -- side by side, Minutes scrolls
+    [ Grid.text name { header = "Student", get = .name, set = \v s -> { s | name = v } }
+        |> Grid.readOnly
+        |> Grid.pinned
+    , Grid.text code { header = "Code", get = .code, set = \v s -> { s | code = v } }
+        |> Grid.pinned
+    , Grid.number minutes { header = "Minutes late", get = .minutes, set = \v s -> { s | minutes = v } }
+    ]
+
+### Searched on the server
+
+A `serverChoice` column is a `choice` whose options the server finds as the user types:
+the grid says what to search for (`query`), the application asks its server and gives
+the answer back (`options`), as `Autocomplete.serverSearch` does. The grid sends no request.
+
+### `serverChoice`
+
+```elm
+serverChoice :
+    Ids.Ids value
+    -> ColumnId
+    -> { header : String, options : Remote.Remote (List (Select.Option value)), get : row -> Maybe (Select.Option value), set : Maybe (Select.Option value) -> row -> row }
+    -> Column row
+```
+
+A choice among options the server finds as the user types: an account among
+thousands, a customer, a product. It reads and checks a typed text as `choice` does (a
+whole label, or the start of exactly one: "1920" picks "1920 Operating bank account"),
+but against the server's answer (`options`, the same name as `choice`'s list) instead
+of a fixed list, and it keeps the label with the value, since no list holds every
+option: `get` and `set` carry a [`Select.Option`](Klar.Select.md#option), the shape every
+labelled choice has in Klar; read it with `Select.optionValue` and `Select.optionLabel`.
+A disabled option is not offered.
+
+It is a column of its own rather than `choice` with a `serverSearch` attribute (as
+Select, MultiSelect, Autocomplete and Transfer turn on the same idea), because its spec
+differs: `options` is a `Remote` answer and `get` gives the label as well as the value.
+
+While a cell of the column is edited, its text box suggests the labels of `options`,
+and `query` gives the text to search for (see `query`). Search when it changes and give
+the answer to `options`; drop an answer whose text is no longer the current `query`.
+The grid's status line says "Searching…" while `options` is `Loading` or refreshed, "No
+matches" on `Loaded []`, and on `Failed` (or old data whose refresh failed) "The search
+failed. Press Alt+Down to try again.": Alt+ArrowDown in the text box makes `query`
+`""` and then its text again, so the application asks again.
+
+A written text keeps its meaning. When an edit is committed, or a text is pasted,
+filled or written with `setCells`, the cell is tied to the option its text named then
+(in the answer, among the options other cells were tied to, or a row's own option); an
+answer to a later search for another cell does not change it, and Undo and Redo bring
+back the text with its option. A committed text no option named stays searched (see
+`query`) and settles when its answer comes, if no other edit has taken the search
+before it (then it waits for its next edit, see `query`); a text that names nothing
+the grid knows is "Choose one of the options".
+
+    account : Grid.ColumnId
+    account =
+        Grid.columnId "account"
+
+    -- model: { grid : Grid.State String, accounts : Remote (List (Select.Option String)), searchedFor : String }
+    Grid.serverChoice accountIds
+        account
+        { header = "Account"
+        , options = model.accounts
+        , get = \line -> Maybe.map2 Select.option line.account line.accountName
+        , set =
+            \picked line ->
+                { line | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
+        }
+
+    -- update
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        if Grid.query account grid /= Grid.query account model.grid then
+            if Grid.query account grid == "" then
+                -- nothing to search for: no suggestions, and a late answer is dropped
+                ( { model | grid = grid, accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map GridMsg cmd )
+
+            else
+                ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = Grid.query account grid }
+                , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts (Grid.query account grid) ]
+                )
+
+        else
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+    AccountsFound text result ->
+        -- an answer to an older text is dropped
+        if text == model.searchedFor then
+            ( { model | accounts = Remote.settle model.accounts result }, Cmd.none )
+
+        else
+            ( model, Cmd.none )
+
+### `query`
+
+```elm
+query : ColumnId -> State id -> String
+```
+
+The text to search for in this `serverChoice` column (as `Form.query` names its
+field). While a cell of the column is being edited it is the cell's text: at once when
+the edit starts, then after a pause of 300 ms in the typing, so **write no debounce of
+your own**. A cell committed with a text no option of the answer named (Enter pressed
+before the pause, or before the answer came) stays searched: `query` keeps its text
+until the next edit starts, and the cell is read against the answer to it, so it
+settles when the answer comes. `""` when no cell of the column is searched (Escape,
+and an undo or a paste that changes the searched text, end the search too) and when the
+searched text is empty: either way there is nothing to search for, as with the `query`
+of [Klar.Select](Klar.Select.md#query) and `Form.query`.
+
+One cell is searched at a time. A text committed before its answer that is left at
+once for the next edit (type a code, press Enter, type in the next row before the
+server answers) is read against the known options only, and is "Choose one of the
+options" until it is edited again: the edit searches its text, and Enter settles it.
+The cell is marked, so nothing is saved wrongly.
+
+Search when it changed in `update` (compare before and after), keeping the grid's
+command:
+
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        if Grid.query account grid /= Grid.query account model.grid then
+            if Grid.query account grid == "" then
+                -- nothing to search for: no suggestions, and a late answer is dropped
+                ( { model | grid = grid, accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map GridMsg cmd )
+
+            else
+                ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = Grid.query account grid }
+                , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts (Grid.query account grid) ]
+                )
+
+        else
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+### Footer totals
+
+A column with `footerSum`, `footerAverage` or `footerCount` (the names and texts of
+[Klar.Table](Klar.Table.md)'s footer) gets a cell in a footer row under the rows
+(`role=rowgroup` with one `row`, after the body; in a `virtual` grid it stays in view
+at the bottom of the scroll box, and a key never moves the focus under it). Each footer
+cell says what it is ("Sum", "Avg", "Count"; "Sum", "Snitt", "Antall") before its
+value, in the language of `settings`, and follows the edits as they are typed.
+`aria-rowcount` counts the footer row.
+
+The footer cells are read, not edited, and they are in the arrow path, as in a
+spreadsheet's pinned total row: ArrowDown from the last row and Mod+End go to the
+footer; there ArrowLeft, ArrowRight, Home and End move along it, and ArrowUp,
+Mod+ArrowUp or PageUp go back to the last row (Mod+Home to the first cell). A footer
+cell holds no Tab stop: Tab from it leaves the grid, and the grid's Tab stop stays on
+the cell it was on. A key that would edit does nothing there.
+
+Every total runs over all the rows on every view (each key, each scroll of a `virtual`
+grid): one pass per total column that reads the column's value, with no formatting
+except for the total itself. Measured roughly (an optimized build in Node, 10 000 rows,
+three total columns): a few milliseconds per total column per view, beside some 25 to
+40 ms for the view of the grid itself.
+
+    Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } }
+        |> Grid.footerSum
+
+### `footerSum`
+
+```elm
+footerSum : Column row -> Column row
+```
+
+The sum of the column in the footer row, as in "Sum 12,345" (the name and the text
+of `Klar.Table.footerSum`): the numbers of a `number` column, the amounts of a `money`
+column (exact, in the column's currency), written with the most decimals of the values
+added (0.1 + 0.2 is 0.3). It adds the values as they stand now, edits included: a valid
+typed text counts with its value, a text the rules refuse with the row's own value
+(what `changes` would save). Empty cells add nothing. A `moneyIn` or `computedMoney` column has
+one exact sum for each currency, in the order of their codes
+(`EUR 300.00 · NOK 1,250.00`), never one across them; give such a column a `width` with
+room for them. A read-only `money` column adds the saved amounts: for a total that follows
+the typing use `computedMoney`. A `text`, `date` or `choice`
+column ignores it. A column has one footer value: the last of `footerSum`,
+`footerAverage` and `footerCount` wins.
+
+    Grid.money Money.nok amount { header = "Amount", get = .amount, set = \v l -> { l | amount = v } }
+        |> Grid.footerSum
+
+### `footerAverage`
+
+```elm
+footerAverage : Column row -> Column row
+```
+
+The average of the column in the footer row, as in "Avg 51.2" (as
+`Klar.Table.footerAverage`), over the cells that are not empty. It is written with the
+decimals of the column (the most the values have, one at least, so an average of whole
+numbers is not rounded to a whole number); an amount is rounded to the currency's
+smallest unit, and amounts of several currencies have one average each, as in `footerSum`. With no values it shows a dash.
+
+### `footerCount`
+
+```elm
+footerCount : Column row -> Column row
+```
+
+The number of cells in the column that have a value, in the footer row, as in
+"Count 42" (as `Klar.Table.footerCount`): a number, an amount, a date or a choice, or a
+text that is not empty, as they stand now, edits included. Any kind of column.
+
+## Saving
+
+The application reads the edited rows with `changes`: each with the row as it was and the
+row with the typed values written in by the columns' `set`. Text that cannot be read is
+listed by `problems` and left out of `after`.
+
+### `Change`
+
+```elm
+type alias Change id row = { id : id, before : row, after : row, columns : List ColumnId }
+```
+
+An edited row: its id, the row as the application gave it, the row with the
+valid typed values written in, and the ids of those columns.
+
+### `Problem`
+
+```elm
+type alias Problem id = { id : id, column : ColumnId, typed : String, problem : String }
+```
+
+A cell whose typed text cannot be saved: the row id, the column id, the text as
+typed and the problem, in the language of `settings`.
+
+### `changes`
+
+```elm
+changes : List (Attribute id row msg) -> State id -> List (Change id row)
+```
+
+The rows with valid typed values that differ from the row's own, in the order
+of the rows. Give it the same attributes as `view` (it needs `rowId`, `remote` and
+`columns`; it reads the rows of `Loaded` and `Kept`, and is empty with no rows). A cell whose typed text is what the row shows is no change; an invalid
+cell is left out of `after` and listed by `problems`.
+
+The cell being edited counts with its text as typed so far (every keystroke is in the
+state), read by the column's rules exactly as Enter would leave it: `changes`,
+`problems` and `canSave` need no commit first. So a save shortcut pressed while a cell
+is being edited (Mod+S or Mod+Enter, which the grid leaves to the page) saves what is
+in the text box, and the edit stays open for the user:
+
+    -- the shortcut: it needs `inInputs`, or it does not fire while a cell's edit box is open
+    Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) "Products" "Save" SaveClicked
+        |> Shortcut.inInputs
+
+    -- Klar.Shortcut fires SaveClicked from anywhere on the page, inside the grid too
+    SaveClicked ->
+        if Grid.canSave (gridAttributes model) model.grid then
+            ( model, saveProducts (List.map .after (Grid.changes (gridAttributes model) model.grid)) )
+
+        else
+            ( model, Cmd.none )
+
+When the answer comes, `accept` takes the saved text of the cell being edited as the
+row's: the edit stays open, and Enter or Escape on it then changes nothing.
+
+### `problems`
+
+```elm
+problems : List (Attribute id row msg) -> State id -> List (Problem id)
+```
+
+The cells whose typed text cannot be saved, in the order of the rows and columns, and
+those named by `rejected`. An empty cell of a row nobody has typed in is not one of them,
+even in a `required` column (see `required`).
+
+### `canSave`
+
+```elm
+canSave : List (Attribute id row msg) -> State id -> Bool
+```
+
+Whether the typed values can be saved: there is no problem in `problems`. It says
+nothing about rows nobody has typed in: check lines the application added yourself (see
+`required`). Draw the save button
+disabled (or show the problems) while this is `False`.
+
+### `accept`
+
+```elm
+accept : List (Attribute id row msg) -> State id -> State id
+```
+
+After a save: forget the typed text that the rows now hold. Call it when the
+server has answered and your rows carry the saved values, with the same attributes as
+`view`. A cell typed after the save started (its text differs from the row), an
+invalid cell and the cell being edited keep their text, so nothing the user typed
+while the request was on its way is lost. A cell being edited whose text the save
+took (a save made mid-edit, see `changes`) stays open, and its text is the row's own
+from then on: Enter or Escape on it leaves nothing typed and no undo step. The text of rows that are no longer in
+the rows is forgotten. Use `revertAll` to throw edits away.
+
+### Values the application writes
+
+`setCells` writes values into cells for the user (a button that sets a whole column, a
+looked-up value): typed text, checked, marked, in `changes` and one undo step, as a paste.
+
+### `setCells`
+
+```elm
+setCells :
+    List (Attribute id row msg)
+    -> List { id : id, column : ColumnId, text : String }
+    -> State id
+    -> State id
+```
+
+Write values into cells for the user, as if typed: a button "All present" that
+sets a column, a value the application looked up, a suggestion taken. Each cell is a
+row id, a column and the text, written as the cell shows its value (`"Present"`, a
+choice's label; `"1 234,50"` or `"1234.5"`, read in the language of `settings` as a
+typed text is). Give it the same attributes as `view`.
+
+The text is typed text like any other: kept as given, checked by the column's rules
+(a value they refuse shows its problem on the cell and in `problems`, never moved
+into range), a changed cell is marked and reported by `changes`, and a text that is
+what the row shows already leaves nothing typed. It hides a problem the server found
+in the cell (`rejected`) as typing does, since the cell no longer holds the value that
+was sent. All the cells are one undo step (Mod+Z on the grid, or `undo`), and the
+status line says how many cells changed: "Changed 30 cells", or "Changed 28 of 30
+cells" when two could not be changed. Read-only cells (`readOnly`, `readOnlyWhen`) and
+the cell being edited are left as they are and counted in the second number. A cell
+that already shows the text is not counted (setting a column where every cell already
+holds the value says nothing and keeps no undo step), and a cell named twice takes
+the last text. A row that is not in the rows (or no rows yet, as while `Loading`), a
+column that is not in the grid and a grid without `rowId` change nothing. A line break
+in the text becomes a space, as in a paste.
+
+It is the user's change, so it is for something the user asked for. The first contents of
+a grid (a file that was read, a proposal from the server) are the rows given to `remote`;
+see "An import" above.
+
+The field is `text`, not `typed` as in `Problem`: it is the application's text, which
+the grid then keeps as if typed.
+
+    MarkAllPresent ->
+        let
+            everyone =
+                Remote.toMaybe model.students |> Maybe.withDefault []
+        in
+        ( { model | grid = Grid.setCells (gridAttributes model) (List.map (\s -> { id = s.id, column = attendance, text = "Present" }) everyone) model.grid }
+        , Cmd.none
+        )
+
+### Problems the server found
+
+The rules of the columns are checked as the user types; what only the server can know
+(an account that was closed, a code already taken) comes back when it refuses the save.
+Give those problems to the grid with `rejected`: each cell shows its message as it
+shows a rule's problem, and it goes away when the user edits the cell.
+
+A server usually names a cell by a path such as `lines.2.price`: the third row of the
+list that was sent (from 0) and a field. Keep the rows as they were sent, in order (here
+in the message that carries the answer), and turn each path into the row sent and a
+`ColumnId` (`columnName` is the field when the column ids are the server's field
+names). The grid reads the row's id and the cell's text from the row sent, so a cell
+the user changed while the request was on its way shows no problem about the old
+value. A problem that names no cell (a field that is not a column, a problem of the
+whole save) is the application's to show, beside the save button.
+
+    SaveClicked ->
+        let
+            sent =
+                List.map .after (Grid.changes (gridAttributes model) model.grid)
+        in
+        ( model, saveProducts sent )
+
+    Saved _ (Ok saved) ->
+        -- accept also forgets the server's problems of the rows it accepts
+        ( { model | products = Remote.settle model.products (Ok saved) }
+            |> (\m -> { m | grid = Grid.accept (gridAttributes m) m.grid })
+        , Cmd.none
+        )
+
+    Saved sent (Err found) ->
+        -- found (the 422 the server refused with) : List { field : String, message : String }, decoded from the 422
+        ( { model | grid = Grid.rejected (gridAttributes model) (List.filterMap (cellOf sent) found) model.grid }
+        , Cmd.none
+        )
+
+    cellOf : List Product -> { field : String, message : String } -> Maybe { row : Product, column : Grid.ColumnId, problem : String }
+    cellOf sent found =
+        case String.split "." found.field of
+            [ "lines", index, field ] ->
+                Maybe.map2 (\row column -> { row = row, column = column, problem = found.message })
+                    (String.toInt index |> Maybe.andThen (\i -> List.head (List.drop i sent)))
+                    (List.head (List.filter (\column -> Grid.columnName column == field) [ sku, price, stock ]))
+
+            _ ->
+                Nothing
+
+(`cellOf` is compiled and tested in the package's own tests.)
+
+### `rejected`
+
+```elm
+rejected :
+    List (Attribute id row msg)
+    -> List { row : row, column : ColumnId, problem : String }
+    -> State id
+    -> State id
+```
+
+The problems the server found in cells when it refused a save (a 422 that says
+`lines.2.price: "Price is locked"`). Each is the row **as it was sent** (the `after`
+of its `Change`, or whichever row the application sent; a row of the grid as it is, for
+problems found before anything was typed, see "An import"), the column and the server's
+message, shown as given (the application's own text, in the language it chose). Give
+it the same attributes as `view`, as `changes` and `accept`: the grid reads the row's
+id with `rowId` and the cell's text from the row sent. Without `rowId` it does nothing
+(no cell is editable, and `problems` is empty).
+
+A problem the server found is shown exactly as one of the column's rules: the cell is
+marked invalid (`aria-invalid`, described by the message), it is listed by
+`problems`, counted by the status line ("1 cell needs attention") and `canSave` is
+`False` while it shows. It shows while the cell holds the value that was sent: a
+cell the user changed while the request was on its way shows nothing, and so does a
+cell whose row the application refreshed with another value. Typing, a paste, a fill
+or emptying the cell hides it at once; an undo, or typing the same value again,
+shows it again (the server refused that value). Delete on a cell that is empty already
+answers its problem for good: the user wants it empty.
+
+The problems of the rows named replace what those rows had; other rows keep theirs,
+so rows saved one by one each keep their own answer. A `problem` of `""` marks nothing,
+so a row named with only that loses its marks and keeps its typed text: for a "Keep my
+values" after somebody else changed the row, with which the same values can be saved. They are forgotten by `accept`
+for every row whose typed text the save took (the row was saved) or that has no
+typed text left, by `revertRow` for its row and by `revertAll` for all. A row
+that is not in the grid's rows or a column that is not in the grid is skipped. One
+problem per cell is shown, the first given; a cell whose typed text breaks a rule
+shows the rule's problem. Unlike `Klar.Form.rejected` there is no `Cmd`: the grid has
+no summary to move the focus to (its status line says the count; `focus` with
+`cellId` moves it), and the message is in `problem`, as in `Problem`.
+
+### `unreadable`
+
+```elm
+unreadable :
+    List (Attribute id row msg)
+    -> List { id : id, column : ColumnId, text : String, problem : String }
+    -> State id
+    -> State id
+```
+
+Marks imported or pre-loaded cells as holding unreadable raw text alongside a
+validation message without modifying `typed` or the undo history (`past`). Clearing or
+editing such a cell overrides its unreadable entry until accepted.
+
+### An import
+
+A file the user uploaded, read by the server and shown for correction before it is
+saved: the rows that were read are the grid's rows (`remote`), not typed text. Do not fill
+an empty grid with `setCells`: that is the user's change, so the status line says
+"Changed 3 cells", every cell is marked and Mod+Z empties the grid.
+
+What the server found wrong is shown with `rejected` at once: it works on rows nobody
+has edited, with no save before it. A text that could not be read as the column's type
+("12 pcs" in a number column) is no value of the row: leave the cell empty and quote the
+text in the problem, so the user can see what the file said.
+
+    -- Preview = { lines : List Line, found : List { line : String, column : Grid.ColumnId, message : String } }
+    FileRead (Ok preview) ->
+        let
+            next =
+                { model | lines = Remote.Loaded preview.lines }
+
+            problemOf p =
+                -- message: "“12 pcs” is not a number"
+                List.filter (\line -> line.id == p.line) preview.lines
+                    |> List.head
+                    |> Maybe.map (\line -> { row = line, column = p.column, problem = p.message })
+        in
+        ( { next | grid = Grid.rejected (gridAttributes next) (List.filterMap problemOf preview.found) (Grid.init "import-grid") }
+        , Cmd.none
+        )
+
+A problem goes away when the user corrects its cell, or presses Delete on it to leave an
+optional value out (say so in the problem: "“12 pcs” is not a number. Delete leaves it
+empty"), and `canSave` is `False` until all are.
+A rule of the column that the cell breaks is shown before the server's problem, so an empty
+cell of a `required` column says that it is required: leave `required` off a column whose
+raw text you quote (the server's problem holds the cell back just as well). To save, send
+every row, with the edited ones in place of their originals (`changes` has only those):
+
+    ImportClicked ->
+        let
+            edited =
+                Dict.fromList (List.map (\change -> ( change.id, change.after )) (Grid.changes (gridAttributes model) model.grid))
+
+            corrected =
+                Remote.toMaybe model.lines
+                    |> Maybe.withDefault []
+                    |> List.map (\line -> Dict.get line.id edited |> Maybe.withDefault line)
+        in
+        ( model, importLines corrected )
+
+### Saving row by row
+
+An application that sends each edited row to the server on its own tells the grid how
+each save stands with `saves`: a [Klar.Remote](Klar.Remote.md) `()` per row id. The row's
+first cell shows it (a clock while saving, a check mark when saved, a warning mark
+when not saved, each with a word for screen readers), a polite status line counts the
+rows, and a row that was not saved is listed under the grid with the server's problem
+(the first cell's description) and a "Try again" button that sends `onRetrySave`.
+
+    -- model: { saves : Dict String (Remote ()) } (by SKU), beside grid and products
+    SaveClicked ->
+        let
+            -- a row whose save is on its way is not sent twice
+            onItsWay save =
+                Remote.isLoading save || Remote.isRefreshing save
+
+            edited =
+                Grid.changes (gridAttributes model) model.grid
+                    |> List.filter (\change -> not (Dict.get change.id model.saves |> Maybe.map onItsWay |> Maybe.withDefault False))
+        in
+        -- a new save starts afresh: only the saves on their way are kept
+        ( { model | saves = List.foldl (\change -> Dict.insert change.id Remote.Loading) (Dict.filter (\_ save -> onItsWay save) model.saves) edited }
+        , Cmd.batch (List.map (\change -> saveProduct change.after) edited)
+        )
+
+    RetrySave sku ->
+        -- the grid has moved the focus to the row's first cell
+        case List.filter (\change -> change.id == sku) (Grid.changes (gridAttributes model) model.grid) of
+            [] ->
+                -- the user typed the old values back: nothing is left to save
+                ( { model | saves = Dict.remove sku model.saves }, Cmd.none )
+
+            edited ->
+                ( { model | saves = Dict.update sku (Maybe.map Remote.refresh) model.saves }
+                , Cmd.batch (List.map (\change -> saveProduct change.after) edited)
+                )
+
+    ProductSaved sku (Ok saved) ->
+        -- the row now holds the saved values: forget its typed text
+        let
+            next =
+                { model
+                    | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Ok ()))) model.saves
+                    , products = Remote.map (List.map (\p -> if p.sku == sku then saved else p)) model.products
+                }
+        in
+        ( { next | grid = Grid.accept (gridAttributes next) next.grid }, Cmd.none )
+
+    ProductSaved sku (Err problem) ->
+        -- problem : Klar.Remote.Problem, with the server's message as its detail
+        ( { model | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )
+
+    -- in gridAttributes:
+    , Grid.saves (\sku -> Dict.get sku model.saves |> Maybe.withDefault Remote.NotAsked)
+    , Grid.onRetrySave RetrySave
+
+The typed text stays in the grid until `accept`, so a row that was not saved keeps
+what the user typed; editing it again and saving sends it again. A saved row that is
+edited again shows its "changed" marks and no longer "saved". Drop the saves of the
+last round (`Dict.remove`, or back to `NotAsked`) when a new save starts, as
+`SaveClicked` does, so "saved" and the count speak of the latest save. `accept`
+forgets the undo history, so with rows saved one by one each answer ends what can be
+undone.
+
+"Try again" moves the focus to the row's first cell and sends `onRetrySave`, so the
+focus is not lost when the line goes away after the save succeeds.
+
+### `saves`
+
+```elm
+saves : (id -> Remote.Remote ()) -> Attribute id row msg
+```
+
+The save of each row, for an application that saves rows one by one: the same
+[Klar.Remote](Klar.Remote.md) vocabulary as the rows themselves, with `()` for "the
+server took it". Give the grid a function from a row id to its save; a row whose save
+is `NotAsked` (the default for every row) shows nothing.
+
+  - `Loading`, or `Remote.refresh` of an earlier save: **saving**. The row's first cell
+    shows a clock and says "(saving)" to a screen reader.
+  - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)", while the
+    row has no typed text that differs from it (a saved row edited again shows only
+    its "changed" marks).
+  - `Failed problem` (and a `Kept` whose last save failed, as `Remote.settle` leaves an
+    `Err` after an earlier success): **not saved**. The first cell shows a warning mark
+    and is described (`aria-describedby`) by a line under the grid that names the row
+    and the problem's `Remote.title` and `Remote.detail` (the server's message, from
+    `Remote.withDetail`), with a "Try again" button (named "Try again: Hammer", the
+    row's first column) that moves the focus to the row's first cell and sends
+    `onRetrySave`. It is left out when `Remote.isRetryable` says the same request would
+    fail the same way, as a conflict or a validation problem. `Remote.refresh` of the
+    failure keeps the line, with its button busy, while the row is sent again.
+
+A polite status line under the grid counts the rows: "Saving 2 rows", "1 row not
+saved", "Saved 3 rows" (the saved rows only once nothing is saving, so a batch is
+announced as it starts and when it ends, not at each answer). The grid keeps no copy:
+start a save with `Remote.refresh` (or `Loading`), end it with `Remote.settle`, and
+call `accept` when a row's values come back, as for a save of the whole grid. Drop a
+row's save (`NotAsked`) when it no longer matters, at the latest when the next save
+starts.
+
+### `onRetrySave`
+
+```elm
+onRetrySave : (id -> msg) -> Attribute id row msg
+```
+
+The message of "Try again" on a row that was not saved (see `saves`), with the
+row's id. Without it a failed row shows its problem and no button.
+
+## Removing rows
+
+The rows are the application's: `onRemove` draws a Remove button in each row, the
+application takes the row out of its rows and moves the focus with `focusAfterRemoval`.
+
+### `onRemove`
+
+```elm
+onRemove : (id -> msg) -> Attribute id row msg
+```
+
+A Remove button at the end of each row, which sends this message with the row's
+id. The grid removes nothing: take the row out of your rows and give the focus back to
+the grid with `focusAfterRemoval`, in the same `update`.
+
+    RemoveLine id ->
+        ( { model | lines = List.filter (\line -> line.id /= id) model.lines }
+        , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (List.map .id model.lines) id)
+        )
+
+    -- in gridAttributes:
+    , Grid.onRemove RemoveLine
+
+The buttons are a last column of the grid, after the columns you give, with no header
+text (screen readers hear "Remove row"; "Fjern rad" in Norwegian). The column is pinned
+to the end, as an actions column is in AG Grid and MUI X: in a grid wider than its box
+the buttons stay in view while it scrolls sideways, and a cell of data focused beside
+them scrolls clear of them. Each is named for
+its row by the text of its first column as the user sees it, typed text included:
+"Remove row: Hammer"; a row whose first cell is empty is named by its number, "Remove
+row 4". The column is in the grid's arrow path: the button is focused as a cell is
+(the Tab stop when its cell has it), and Enter or Space on it removes the row, as a
+click does. A held Enter removes one row, not row after row, and Mod+Enter or a click
+with a modifier key removes nothing. Delete keeps its meaning everywhere: it empties a
+cell (Delete on the button's cell removes nothing, and the status line says "Enter
+removes the row").
+
+With a range of cells selected the column is a read-only column: Enter moves inside
+the range as on any cell, and copy, cut and paste work from its cells as from any
+other. It holds no data: a copy leaves it out, a paste or a fill skips it (a range
+that ends in it, after Shift+End, has its fill handle on its last column of data), and the
+cells counted ("6 cells selected", "Copied 6 cells") are cells of data only. After a
+removal `focusAfterRemoval` puts the focus on the Remove button of the next row (else
+the row before it), so pressing Enter again removes the next row, as in a list.
+
+Every row gets the same enabled button. A row that may not go yet (its save is on its
+way, the server owns it) is the application's to guard: ignore `RemoveLine` for it in
+`update` and say why next to the grid (a `Klar.Alert`, or the page's status line), so
+the press is not met with silence.
+
+What was typed in a removed row is no longer in `changes`, `problems` or `canSave`
+(they read the rows you give); keep the removed ids yourself when the server must
+hear of them. The grid has no undo for a removal. Without `rowId` the grid is read-only
+and draws no Remove buttons.
+
+## Focus
+
+### `cellId`
+
+```elm
+cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
+```
+
+The DOM id of a cell, for `Klar.focus` (after a save, or to bring the user to a
+problem): the row id and the column id.
+
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
+
+### `inputId`
+
+```elm
+inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
+```
+
+The DOM id of the text box of the cell being edited, for `Klar.focus`.
+
+### `focus`
+
+```elm
+focus : State id -> Cmd Msg
+```
+
+Moves keyboard focus to the grid: to the focused cell, else to whatever holds the
+Tab stop (the first cell when none was focused, or when the focused row is gone or not
+drawn in a `virtual` grid), else to the grid itself (the id given to `init`). Use it when whatever had focus is gone, as
+`Klar.Table.focus`: a bar of actions on the grid that went away, say.
+
+    ( model, Cmd.map GridMsg (Grid.focus model.grid) )
+
+### `focusCell`
+
+```elm
+focusCell : List (Attribute id row msg) -> id -> ColumnId -> State id -> ( State id, Cmd Msg )
+```
+
+Makes a cell the focused one and moves keyboard focus to it, also before the user
+has been in the grid: the row by its id (as in `rowId`), the column by its `ColumnId`.
+Use it to start the user on another cell than the first one (the code column, past a
+`pinned` name column) when the rows first come, or to bring them to a row the
+application just added. Give it the same attributes as `view`.
+
+It always moves the keyboard focus, wherever it is on the page: call it on a step
+the user took (the first load, "Add row"), never on a refresh or a late answer, which
+would pull the keyboard out of a search box mid-word. It changes the state, so it
+returns one, as `update` does: keep the state and map the command with the grid's
+message.
+
+    ProductsLoaded result ->
+        let
+            next =
+                { model | products = Remote.settle model.products result }
+
+            -- only when the rows come for the first time, not on a refresh
+            firstLoad =
+                Remote.toMaybe model.products == Nothing
+
+            ( grid, cmd ) =
+                case ( firstLoad, Remote.toMaybe next.products |> Maybe.andThen List.head ) of
+                    ( True, Just product ) ->
+                        Grid.focusCell (gridAttributes next) product.sku price next.grid
+
+                    _ ->
+                        ( next.grid, Cmd.none )
+        in
+        ( { next | grid = grid }, Cmd.map GridMsg cmd )
+
+The cell takes the grid's Tab stop, the range ends, and the focus moves there as Tab
+moves it: an edit still open on another cell ends as Tab ends it (its text kept, one
+undo step, a `serverChoice` cell keeping the option its text names), and the grid and
+the page scroll the cell into view, clear of the `pinned` columns. In a `virtual` grid
+the rows are scrolled to it first, so a row far below what is drawn is drawn and
+focused. On the cell being edited the edit stays open and the focus goes to its text
+box. A row that is not in the rows (or no rows yet, as while `Loading`), a column that
+is not in the grid and a grid without `rowId` change nothing and move no focus. To
+focus the cell the grid already has, use `focus`.
+
+### `focusAfterRemoval`
+
+```elm
+focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> Cmd Msg
+```
+
+Moves focus after your application removes a row, because the cell that had it is
+gone. Focus goes to the cell in the same column as the grid's focused cell, in the next
+row, else in the row before it. When there is no such cell, or it is not drawn (a `virtual`
+grid scrolled away from it), focus goes to the grid itself: its Tab stop, the cell that Tab
+would reach, else the grid's root (the id given to `init`). Give it
+the row ids as they were **before** you removed the row, and the id that goes. Use it
+after your update has taken the row out of the rows. It is a grid command, as `focus`
+and `Klar.Table.focus`: map it with the grid's message.
+
+    RemoveRow id ->
+        ( { model | products = Remote.map (List.filter (\p -> p.sku /= id)) model.products }
+        , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id)
+        )
+
+## Keys
+
+Keys on a cell: the arrows, Home and End (in the row), Mod+Arrow (to the edge of the
+grid in that direction), Mod+Home and Mod+End (the first and the last cell), PageUp
+and PageDown (ten rows). Enter (without a range) or F2 starts editing with the cell's text; a printable
+key starts editing with that key as the text; Backspace starts editing with an empty
+text; Delete empties the cell at once (as in a spreadsheet); a double click starts
+editing with the cell's text. Keys may come faster than the page is drawn (a barcode scanner,
+a numeric keypad, a slow machine): each does what it would have done with a pause before it, so
+19, Enter, 46, Enter (or 19, Tab, 46, Tab) fills two cells. There are two exceptions. Tab out of the grid (from a cell that is not being
+edited, or from the first or the last cell to edit) right after another key: the page as it was
+drawn then decides whether the focus leaves. And a cut or a paste does not wait for the keys
+before it: it is of the cell that was drawn as the focused one.
+Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
+with Shift selects the box of cells from where it started to the cell with the focus.
+Mod+A (or Mod+Shift+Space) selects every cell, Shift+Space the focused cell's row and
+Mod+Space its column; with each the focus stays on its cell (nothing scrolls) and the
+status line says "25 cells selected". Mod+Space is Ctrl+Space on a Mac too (Cmd+Space
+is the system's search), and where the system or an input method takes Ctrl+Space
+(switching the input language) it never reaches the grid.
+Escape, a move without Shift or a click ends the range (read it with `selection`);
+editing the focused cell keeps it.
+With a range, Tab and Shift+Tab move the focus inside it, along the rows, wrapping to
+the next row and from the last cell back to the first, and Enter and Shift+Enter move it
+down the columns, wrapping to the top of the next column (read-only cells are passed
+over by both); the range stays, so Tab leaves the grid only after Escape has ended the
+range (the clipboard box's description says so while there is a range). Without a
+range Tab leaves the grid (one Tab stop) and Enter edits. With the focus moved inside
+the range, a Shift move starts from the range's far corner: the box grows or shrinks at
+that corner and the focus stays (a box that would no longer hold the focused cell is
+made from the anchor to the new corner, with the focus there). In a range F2 or a
+printable key edits the focused cell, and the edit's own Enter and Tab move inside the
+range (see below), so typing, Enter, typing, Enter fills a range as in a spreadsheet.
+
+Pointer: a click focuses a cell; pressing a cell with the mouse and dragging to another
+cell selects the box between them, as Shift+click does (with Shift held, from where the
+range started); letting go or Escape ends the drag. Near the edge of the grid's scroll
+area (a `virtual` grid, or one the page gives a height) or of the window, each move of
+the mouse scrolls it a step, larger closer to the edge, so the range can grow past
+what is in view; holding the mouse still stops the scrolling. On a touch screen (or with a pen) a
+tap focuses a cell and opens no keyboard; a tap on the cell that already has the focus
+starts editing it, as Enter does (a read-only cell says why it does not).
+Delete or Backspace on a range empties every editable cell in it, as one undo step, and
+the status line says "Emptied 6 cells" (read-only cells are left as they are).
+Mod+D fills down: the top row of the range is written into the rows below it, and a
+range of one row (or a cell alone) takes the row above; Mod+R fills right the same way
+from the left column. The text written is what the source cells show, checked as typed
+(a paste's rules: read-only cells are skipped and counted), as one undo step, and the
+status line says "Filled 6 cells". The fill handle is their pointer form: a small square
+drawn in the corner of the range (or of the focused cell) while the grid has the focus,
+the box has an editable cell and no cell is being edited. Dragging it down, up, left or
+right (one way only, the one the pointer moved further) outlines the cells it will fill;
+letting go fills them, with the same rules and status line as the keys, and the range
+then covers the range and the filled cells. As in a spreadsheet, a line of the range
+along the drag (a column dragged down or up, a row dragged left or right) that holds two
+or more numbers, amounts or dates with one step between them goes on as a series: 1, 2
+fills 3, 4, 5; 10, 20 fills 30; two dates a week apart go on weekly; up or left it counts
+back. Every other line repeats its values (a range of two rows fills a, b, a, b ...), so a
+single value, text and choices are copied. Mod (Ctrl, or Cmd on a Mac) held when letting
+go repeats the values instead of extending a series. A dragged row reads its numbers
+with the column of its first cell. A value of a series is written as typed text and
+checked as typed: one the column's rules refuse (below the `range`, say) is kept with its
+problem, never moved into range. A double click on the handle fills down as far as the
+block beside the range goes (the column before it, else the one after it, read from the
+row below the range to its first blank cell), as one fill; with nothing beside the row
+below, nothing is filled. Escape during the drag cancels it, and so does a button
+let go outside the grid (seen when the pointer next enters a cell) or the focus leaving
+the grid. It works with a finger or a pen too (the handle does not scroll the page). The handle is hidden from assistive
+technology and is no Tab stop: Mod+D and Mod+R are the way from the keyboard. Read-only cells do not edit: Enter, F2, a printable key,
+Backspace or Delete on one leaves it as it is and the status line says "SKU is read-only"
+(the column's header). A key that goes nowhere does nothing. Keys with Alt alone are left
+to the browser (Alt+ArrowLeft goes back). Mod+Enter and Mod+Shift+Enter (and Enter with
+Alt) are never the grid's, on a cell or while editing: they are not prevented and reach
+the page, so a [Klar.Shortcut](Klar.Shortcut.md) on them (a save) fires from inside the grid;
+see `changes` for a save while a cell is being edited. Text that comes without a plain key (a dead key
+such as ´ then e, Option+key on a Mac, an input method for Japanese, Chinese or Korean)
+starts editing with the finished text; to see a composition as it is typed, start with
+Enter or F2.
+
+Keys while editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it
+and moves right (Shift+Tab left) past read-only cells, wrapping to the next row and leaving the grid at
+its first and last cell; at the top or bottom row Enter ends the edit on its own
+cell. With a range (the edit began in it), Enter keeps the text and moves down the
+range's column, wrapping to the top of its next column, Tab along the range's row,
+wrapping to its next row, both from the last cell back to the first and Shift going
+back; the range stays. Escape puts back the text the cell had when editing started
+and keeps the focus on the cell. Leaving the text box with the pointer keeps the text.
+The arrows belong to the text box. Switching to another
+application keeps the edit open.
+
+## Clipboard
+
+Copy, cut and paste are the browser's own (Mod+C, Mod+X, Mod+V, the Edit menu), with
+text that spreadsheets read and write: cells separated by tabs, rows by line breaks.
+Nothing needs wiring.
+
+  - **Copy** takes the range of cells, or the focused cell, as it is shown (the typed text
+    where there is one); the status line says "Copied 6 cells". A range of more than
+    100 000 cells is not copied, and the status line says so.
+  - **Cut** copies the same and empties the editable cells of it, as one undo step.
+  - **Paste** writes the cells from the focused cell, or from the top left cell of the
+    range, to the right and down. One value pasted on a range fills the range. Every
+    pasted cell is typed text, kept as pasted and checked as if typed, so a value that
+    cannot be read shows its problem on the cell and in `problems`; a cell copied from a
+    spreadsheet with line breaks in it becomes one line (each break a space), as every
+    cell edits on one line. Read-only cells and cells beyond the last row or column are
+    skipped (the grid never adds rows), and the status line says "Pasted 4 of 6 cells",
+    or "Nothing changed: the cells are read-only." A paste is one undo step.
+
+**Rows for a longer paste**: the rows of a paste below the last row are dropped, and the
+grid does not tell the application how many (the status line tells the user). A grid
+that grows, such as the lines of an order, keeps rows to paste into: an empty row last
+(the application adds the next one as soon as the last is used), or a button that adds
+rows. After rows are added, the user pastes again on the same cell: the cells the first
+paste wrote are written again with the same text, the rest go into the new rows.
+
+**Pasting in a browser test**: the grid reads a paste from the `input` event of the
+hidden text box (`inputType` `"insertFromPaste"`, the box's `value` then being the
+pasted text), never from the `paste` event, whose `clipboardData` Elm cannot read. A
+`ClipboardEvent` made by a script does not paste (the browser runs no default action
+for it). Paste either with a real key press that the browser runs as a paste (Mod+V
+through the DevTools protocol, with the `paste` command and the clipboard holding the
+text), or by doing what the browser does, on the focused cell's box:
+
+    // tabs between cells, line breaks between rows
+    const box = document.activeElement // the box: class klar-data-grid__clipboard
+    box.value = "12.50\tabc\n4\tdef"
+    box.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste", bubbles: true }))
+
+A paste while a cell is being edited goes into its text box as plain text. The
+clipboard works on the focused cell's hidden text box, which a screen reader announces
+as a text box named by the column header (with a range: "Price, 6 cells selected",
+described also by "Escape ends the range."), holding the focused cell's text. On a touch screen a tap on a cell opens no keyboard;
+a second tap on it edits it.

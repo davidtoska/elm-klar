@@ -1,0 +1,26 @@
+# Text files use LF everywhere, so diffs and `elm-format --validate` agree on every machine.
+* text=auto eol=lf
+
+# Generated files
+src/Klar/Internal/Css.elm linguist-generated=true
+package-lock.json linguist-generated=true
+ai/modules/*.md linguist-generated=true
+ai/klar-index.json linguist-generated=true
+
+# Exclude non-package files from Elm package zipballs (git archive).
+# Only elm.json, README.md, LICENSE, and src/ are exported.
+/css export-ignore
+/tests export-ignore
+/scripts export-ignore
+/website export-ignore
+/ai export-ignore
+/.github export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/AI.md export-ignore
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore
+/CHANGELOG.md export-ignore
+/ROADMAP.md export-ignore
+/package.json export-ignore
+/package-lock.json export-ignore

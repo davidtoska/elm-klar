@@ -1,0 +1,22 @@
+# Elm
+elm-stuff/
+/docs.json
+
+# Node tooling
+node_modules/
+
+# Generated website source and build output
+/website/src/Showcase/Options.elm
+/website/src/Page/Blocks/Source.elm
+/website/main.js
+/website/docs.json
+/website/reference/
+/website/AI.md
+/website/klar-index.json
+/website/ai/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

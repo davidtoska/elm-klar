@@ -1,0 +1,147 @@
+module Fixture exposing (..)
+
+-- Not compiled: read by scripts/check-live-regions.mjs --self-test.
+-- A comment with EXPECT, finding on a line: that region must be reported; EXPECT, badmarker: the marker above.
+
+
+alwaysDrawn state =
+    Html.div []
+        [ Html.span [ Attr.attribute "role" "status" ] [ Html.text state.message ]
+        , Html.text "klar-counter--over"
+        ]
+
+
+insertedByIf state =
+    Html.div []
+        [ if state.failed then
+            Html.p [ Attr.attribute "role" "alert" ] [ Html.text "Failed" ] -- EXPECT finding
+
+          else
+            Html.text ""
+        ]
+
+
+insertedByElse state =
+    Html.div []
+        [ if state.ok then
+            Html.text ""
+
+          else
+            Html.p
+                [ Attr.attribute "aria-live" "polite" -- EXPECT finding
+                ]
+                [ Html.text "Failed" ]
+        ]
+
+
+insertedByCase state =
+    case state.phase of
+        Idle ->
+            Html.text ""
+
+        Failed message ->
+            Html.div [ Attr.attribute "role" "status" ] [ Html.text message ] -- EXPECT finding
+
+
+insertedByMaybeMap state =
+    Html.div []
+        [ state.error
+            |> Maybe.map (\message -> Html.p [ Attr.attribute "role" "alert" ] [ Html.text message ]) -- EXPECT finding
+            |> Maybe.withDefault (Html.text "")
+        ]
+
+
+everyArmDraws state =
+    case state.phase of
+        Idle ->
+            Html.span [ Attr.attribute "role" "status" ] [ Html.text "Idle" ]
+
+        Busy ->
+            Html.span [ Attr.attribute "role" "status" ] [ Html.text "Busy" ]
+
+
+siblingIfsAreNotArms state =
+    Html.div []
+        [ if state.a then
+            Html.p [ Attr.attribute "role" "alert" ] [] -- EXPECT finding
+
+          else
+            Html.text ""
+        , if state.b then
+            Html.p [ Attr.attribute "role" "alert" ] [] -- EXPECT finding
+
+          else
+            Html.text ""
+        ]
+
+
+oneShot state =
+    Html.div []
+        [ if state.failed then
+            -- klar-live: one-shot the summary is inserted and then focused
+            Html.p [ Attr.attribute "role" "alert" ] [ Html.text "Failed" ]
+
+          else
+            Html.text ""
+        ]
+
+
+verifiedByHand state =
+    case state.phase of
+        Idle ->
+            Html.text ""
+
+        -- klar-live: verified the case is fixed by the configuration
+        Failed message ->
+            Html.div [ Attr.attribute "role" "status" ] [ Html.text message ]
+
+
+helperInBranch state =
+    Html.div []
+        [ if state.failed then
+            Alert.viewWith [ Alert.tone Danger ] [] -- EXPECT finding
+
+          else
+            Html.text ""
+        , if state.failed then
+            ErrorState.view [ ErrorStateSetup.silent ] state.problem
+
+          else
+            Html.text ""
+        , if state.loading then
+            Spinner.view []
+
+          else
+            Html.text ""
+        , if state.loading then
+            Spinner.view [ Spinner.label "Saving" ] -- EXPECT finding
+
+          else
+            Html.text ""
+        ]
+
+
+privateHelper state =
+    Html.div []
+        [ if state.failed then
+            viewNote state
+
+          else
+            Html.text ""
+        , viewNote state
+        ]
+
+
+viewNote state =
+    Html.p [ Attr.attribute "role" "status" ] [ Html.text state.note ] -- EXPECT finding
+
+
+markers state =
+    Html.div []
+        [ -- klar-live: one-shot
+          Html.p [ Attr.attribute "role" "status" ] [] -- EXPECT badmarker
+        , Html.text "x"
+
+        -- klar-live: verified nothing below is in a branch
+        , Html.p [ Attr.attribute "role" "status" ] [] -- EXPECT badmarker
+        ]

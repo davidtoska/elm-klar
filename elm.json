@@ -1,0 +1,229 @@
+{
+    "type": "package",
+    "name": "davidtoska/elm-klar",
+    "summary": "Precise, data-dense UI components for data-intensive Elm applications",
+    "license": "BSD-3-Clause",
+    "version": "1.0.0",
+    "exposed-modules": {
+        "Start here": [
+            "Klar"
+        ],
+        "Foundations": [
+            "Klar.Theme",
+            "Klar.Color",
+            "Klar.Settings",
+            "Klar.Locale",
+            "Klar.Layout",
+            "Klar.Card",
+            "Klar.Text",
+            "Klar.Icon"
+        ],
+        "Actions": [
+            "Klar.Button",
+            "Klar.Menu",
+            "Klar.Menubar",
+            "Klar.ButtonGroup",
+            "Klar.ToggleGroup",
+            "Klar.SplitButton",
+            "Klar.Link",
+            "Klar.Kbd"
+        ],
+        "Status and feedback": [
+            "Klar.Badge",
+            "Klar.Tag",
+            "Klar.Alert",
+            "Klar.Spinner",
+            "Klar.Skeleton",
+            "Klar.Progress",
+            "Klar.EmptyState",
+            "Klar.ErrorState",
+            "Klar.NotificationCenter"
+        ],
+        "Forms": [
+            "Klar.Form",
+            "Klar.Form.Spec",
+            "Klar.Form.Layout",
+            "Klar.Form.Submission",
+            "Klar.Form.Check",
+            "Klar.Field",
+            "Klar.Validate",
+            "Klar.Form.Dialog"
+        ],
+        "Inputs": [
+            "Klar.TextInput",
+            "Klar.TextArea",
+            "Klar.NumberInput",
+            "Klar.PasswordInput",
+            "Klar.CopyField",
+            "Klar.SearchInput",
+            "Klar.TagInput",
+            "Klar.FileDrop",
+            "Klar.InlineEdit",
+            "Klar.Checkbox",
+            "Klar.CheckboxGroup",
+            "Klar.Radio",
+            "Klar.Switch",
+            "Klar.Slider",
+            "Klar.SegmentedControl",
+            "Klar.MaskedInput",
+            "Klar.Money",
+            "Klar.MoneyInput",
+            "Klar.QuantityInput",
+            "Klar.PinInput"
+        ],
+        "Choosing": [
+            "Klar.Select",
+            "Klar.Ids",
+            "Klar.MultiSelect",
+            "Klar.Autocomplete",
+            "Klar.VirtualList",
+            "Klar.Picking",
+            "Klar.TreeSelect",
+            "Klar.Cascader",
+            "Klar.Transfer"
+        ],
+        "Date and time": [
+            "Klar.Date",
+            "Klar.DatePicker",
+            "Klar.DateRangePicker",
+            "Klar.TimePicker",
+            "Klar.DateTimePicker",
+            "Klar.Calendar",
+            "Klar.TimeGrid",
+            "Klar.Recurrence",
+            "Klar.RecurrencePicker"
+        ],
+        "Tables and lists": [
+            "Klar.Table",
+            "Klar.DataGrid",
+            "Klar.Budget",
+            "Klar.Pagination",
+            "Klar.ListItem",
+            "Klar.Tree",
+            "Klar.CardList",
+            "Klar.WorkQueue"
+        ],
+        "Overlays": [
+            "Klar.Overlay",
+            "Klar.Modal",
+            "Klar.ConfirmDialog",
+            "Klar.Drawer",
+            "Klar.Toast",
+            "Klar.Popover",
+            "Klar.Tooltip",
+            "Klar.ContextMenu",
+            "Klar.CommandPalette",
+            "Klar.ShortcutHelp"
+        ],
+        "Navigation": [
+            "Klar.AppShell",
+            "Klar.SideNav",
+            "Klar.PageHeader",
+            "Klar.Breadcrumbs",
+            "Klar.Tabs",
+            "Klar.Stepper"
+        ],
+        "Structure": [
+            "Klar.Accordion",
+            "Klar.Toolbar",
+            "Klar.DescriptionList"
+        ],
+        "Arranging": [
+            "Klar.Sortable",
+            "Klar.Splitter",
+            "Klar.Kanban"
+        ],
+        "Pages and flow": [
+            "Klar.StatusPage",
+            "Klar.BulkBar",
+            "Klar.LeaveGuard",
+            "Klar.History",
+            "Klar.Print"
+        ],
+        "Text and change": [
+            "Klar.Markdown",
+            "Klar.MarkdownEditor",
+            "Klar.Diff",
+            "Klar.Compare",
+            "Klar.AuditLog",
+            "Klar.ConflictResolver",
+            "Klar.CodeBlock",
+            "Klar.CommentThread"
+        ],
+        "Access and approval": [
+            "Klar.PermissionMatrix",
+            "Klar.ApprovalFlow"
+        ],
+        "Data display": [
+            "Klar.Stat",
+            "Klar.Chart",
+            "Klar.Timeline",
+            "Klar.Avatar",
+            "Klar.Indicator",
+            "Klar.ShowMore",
+            "Klar.JsonViewer"
+        ],
+        "Rules and filters": [
+            "Klar.Rule",
+            "Klar.RuleBuilder",
+            "Klar.FilterBar",
+            "Klar.SavedViews",
+            "Klar.ServerList"
+        ],
+        "Data and utilities": [
+            "Klar.Remote",
+            "Klar.RemoteView",
+            "Klar.Search",
+            "Klar.Format",
+            "Klar.Shortcut",
+            "Klar.Live"
+        ],
+        "Icon library": [
+            "Klar.Icon.Library",
+            "Klar.Icon.Arrows",
+            "Klar.Icon.Business",
+            "Klar.Icon.Calendar",
+            "Klar.Icon.Communication",
+            "Klar.Icon.Data",
+            "Klar.Icon.Developer",
+            "Klar.Icon.Devices",
+            "Klar.Icon.Documents",
+            "Klar.Icon.Editor",
+            "Klar.Icon.Interface",
+            "Klar.Icon.Logistics",
+            "Klar.Icon.Media",
+            "Klar.Icon.Nature",
+            "Klar.Icon.People",
+            "Klar.Icon.Science"
+        ],
+        "AI": [
+            "Klar.AiReview",
+            "Klar.AiChat"
+        ],
+        "Files and media": [
+            "Klar.UploadQueue"
+        ],
+        "Processes and state": [
+            "Klar.Workflow",
+            "Klar.Workflow.Engine",
+            "Klar.Workflow.Codec",
+            "Klar.WorkflowNode",
+            "Klar.WorkflowBuilder",
+            "Klar.WorkflowRun",
+            "Klar.StateMachine"
+        ]
+    },
+    "elm-version": "0.19.0 <= v < 0.20.0",
+    "dependencies": {
+        "elm/browser": "1.0.2 <= v < 2.0.0",
+        "elm/core": "1.0.1 <= v < 2.0.0",
+        "elm/file": "1.0.0 <= v < 2.0.0",
+        "elm/html": "1.0.0 <= v < 2.0.0",
+        "elm/json": "1.1.0 <= v < 2.0.0",
+        "elm/time": "1.0.0 <= v < 2.0.0",
+        "elm/url": "1.0.0 <= v < 2.0.0"
+    },
+    "test-dependencies": {
+        "elm-explorations/test": "2.2.1 <= v < 3.0.0"
+    }
+}

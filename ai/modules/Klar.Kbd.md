@@ -1,0 +1,163 @@
+# Klar.Kbd
+
+Keyboard keys as key caps, for hints and documentation: "Ctrl K", "Shift Enter", or a sequence such as "G then O".
+
+Import: `import Klar.Kbd as Kbd` | Group: Actions
+
+Types: `Attribute`
+
+## Signatures
+
+```elm
+-- Keys
+view : List Attribute -> Shortcut.Keys -> Html msg
+key : List Attribute -> String -> Html msg
+toString : List Attribute -> Shortcut.Keys -> String
+
+-- Attributes
+type Attribute  -- opaque: no constructors are exposed
+settings : Settings.Settings -> Attribute
+small : Attribute
+inline : Attribute
+```
+
+## Documentation
+
+Keyboard keys as key caps, for hints and documentation: "Ctrl K",
+"Shift Enter", or a sequence such as "G then O".
+
+Use when: a hint or help text must show a keyboard shortcut as key caps.
+Do not use when: you need to listen to the shortcut (as `Klar.Shortcut`) or list all shortcuts (as `Klar.ShortcutHelp`).
+
+    import Klar.Kbd as Kbd
+    import Klar.Shortcut as Shortcut
+
+    -- the same value that Shortcut.shortcut listens to
+    openPalette : Shortcut.Keys
+    openPalette =
+        Shortcut.mod (Shortcut.char 'k')
+
+    Kbd.view [] openPalette
+
+    Kbd.view [ Kbd.small ] (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'o' ])
+
+The keys are the typed [Klar.Shortcut](Klar.Shortcut.md) `Keys`, so the hint that
+the application shows and the shortcut that it listens to are one value, and a
+key is never written as a string. `Shortcut.mod` is Ctrl on most keyboards and
+Cmd on a Mac. Plain Elm cannot tell which keyboard the user has, so it comes from
+`settings`: a PC by default (Ctrl, Alt, Shift) or a Mac (the symbols for Cmd,
+Option and Shift, in the order a Mac writes them), as the application said with
+`Settings.withPlatform (Settings.platformFromUserAgent flags.userAgent)`.
+
+**Screen readers** do not read the key caps, which are decoration. They get one
+phrase instead, in the language of `settings`: "Control plus K", "Shift plus
+Enter", "G then O", "Command plus question mark". The symbols for Cmd and Option
+on a Mac are read by name.
+
+Use `view` next to a label ("Search Ctrl K"), in the text of a help page
+(`inline`). A [Klar.Menu](Klar.Menu.md) item (`Menu.withShortcut`) and a
+[Klar.Tooltip](Klar.Tooltip.md) (`Tooltip.shortcut`) take the same `Keys` and draw
+them with this module. `toString` writes the keys as a `String`, for a text of
+your own.
+
+    Html.text ("Duplicate (" ++ Kbd.toString [ Kbd.settings model.settings ] duplicateKeys ++ ")")
+
+This module only shows keys. The shortcut itself is made and listened to with
+[Klar.Shortcut](Klar.Shortcut.md), and [Klar.ShortcutHelp](Klar.ShortcutHelp.md) lists
+all of them.
+
+A key that [Klar.Shortcut](Klar.Shortcut.md) has no value for (`Fn`, `Insert`, a
+mouse "Click") is a plain text with `key`. It is shown and read exactly as it is
+written, never translated, and the keyboard of the settings does not change it.
+
+## Keys
+
+### `view`
+
+```elm
+view : List Attribute -> Shortcut.Keys -> Html msg
+```
+
+The key caps for these keys: one cap for each key, grouped as one
+combination for each step of a sequence, with the word "then" between the steps.
+Keys with no steps (an empty `sequence`) draw nothing.
+
+    Kbd.view [] (Shortcut.shift Shortcut.enter) -- Shift Enter
+
+    Kbd.view [ Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ] (Shortcut.mod (Shortcut.shift (Shortcut.char 'n'))) -- ⇧ ⌘ N
+
+### `key`
+
+```elm
+key : List Attribute -> String -> Html msg
+```
+
+One key cap with a text of your own, for a key that
+[Klar.Shortcut](Klar.Shortcut.md) does not know. The text is shown and read as it
+is written; an empty text draws nothing.
+
+    Kbd.key [] "Fn"
+
+    Kbd.key [ Kbd.inline ] "Click"
+
+### `toString`
+
+```elm
+toString : List Attribute -> Shortcut.Keys -> String
+```
+
+The same keys as plain text, for the places that take a `String`, such as a
+label. A PC writes the caps with a plus between them (`Ctrl+Shift+K`), a Mac with
+a space (`⇧ ⌘ K`), and the steps of a sequence are joined with "then" (`G then O`).
+A menu item and a tooltip take the `Shortcut.Keys` themselves
+([`Menu.withShortcut`](Klar.Menu.md#withshortcut), [`Tooltip.shortcut`](Klar.Tooltip.md#shortcut)).
+
+    Kbd.toString [] (Shortcut.mod (Shortcut.char 'k')) -- "Ctrl+K"
+
+    Kbd.toString [ Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ] (Shortcut.mod (Shortcut.char 'k')) -- "⌘ K"
+
+## Attributes
+
+### `Attribute`
+
+```elm
+type Attribute  -- opaque: no constructors are exposed
+```
+
+A setting of the key caps. Make them with the functions below and pass a list
+to `view`; later attributes win over earlier ones. Keys send no messages, so the
+type has no `msg` parameter.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute
+```
+
+The keyboard to write the keys for, from the settings of the application
+(`Settings.withPlatform`): a PC (Ctrl, Alt, Shift) by default, or a Mac (⌘, ⌥, ⇧,
+and Enter, Tab, Backspace and Delete as their symbols). The language of the text that
+screen readers get and of the word between the steps of a sequence ("then") is the
+language of the settings (English by default). The caps themselves (`Ctrl`, `K`) are
+the same in every language.
+
+    Kbd.view [ Kbd.settings model.settings ] (Shortcut.mod (Shortcut.char 'k'))
+
+### `small`
+
+```elm
+small : Attribute
+```
+
+Compact caps (16px) for a menu, a tooltip or a field that shows its shortcut
+at the end. The default is 20px.
+
+### `inline`
+
+```elm
+inline : Attribute
+```
+
+Caps that follow the size of the surrounding text, for a key in a sentence
+or a paragraph: they do not make the line taller. This replaces `small`, and the
+other way round.

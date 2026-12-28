@@ -1,0 +1,543 @@
+module NavigationTest exposing (suite)
+
+{-| Regression tests for navigation and structure modules that used to behave
+inconsistently: the strip and the panels of `Tabs`, the role of `Toolbar`, the ids
+of `SideNav` sections, the range of `Stepper.current`,
+the heading of `PageHeader`, and the toggles and the brand of `AppShell`.
+-}
+
+import Expect exposing (Expectation)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Klar.AppShell as AppShell
+import Klar.Ids as Ids exposing (Ids)
+import Klar.Locale as Locale
+import Klar.PageHeader as PageHeader
+import Klar.Settings as Settings
+import Klar.SideNav as SideNav
+import Klar.Stepper as Stepper
+import Klar.Tabs as Tabs
+import Klar.Toolbar as Toolbar
+import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector exposing (Selector)
+
+
+suite : Test
+suite =
+    describe "Navigation and structure fixes"
+        [ tabsTests
+        , toolbarTests
+        , sideNavTests
+        , stepperTests
+        , pageHeaderTests
+        , appShellTests
+        ]
+
+
+
+-- HELPERS
+
+
+attr : String -> String -> Selector
+attr name value =
+    Selector.attribute (Attr.attribute name value)
+
+
+{-| Draw the Html, find the one element the selectors name, and expect what the
+check says about it.
+-}
+expectOn : List Selector -> (Query.Single msg -> Expectation) -> Html msg -> Expectation
+expectOn selectors check html =
+    html
+        |> Query.fromHtml
+        |> Query.find selectors
+        |> check
+
+
+
+-- TABS
+
+
+type OrderTab
+    = Overview
+    | History
+    | Billing
+    | Settings
+
+
+orderTabs : List (Tabs.Tab OrderTab msg)
+orderTabs =
+    [ Tabs.tab Overview "Overview" |> Tabs.withPanel (\_ -> Html.text "Overview content")
+    , Tabs.tab History "History" |> Tabs.withPanel (\_ -> Html.text "History content")
+    , Tabs.tab Billing "Billing" |> Tabs.disabledTab |> Tabs.withPanel (\_ -> Html.text "Billing content")
+    ]
+
+
+{-| What an application draws: the strip and the panel of the active tab, from one call.
+-}
+page : Tabs.State OrderTab -> Html (Tabs.Msg OrderTab)
+page state =
+    Tabs.view identity [ Tabs.tabs orderTabs ] state
+
+
+{-| The active key is a tab that is disabled.
+-}
+disabledKey : Tabs.State OrderTab
+disabledKey =
+    Tabs.init "t" Billing
+
+
+{-| The active key belongs to no tab.
+-}
+unknownKey : Tabs.State OrderTab
+unknownKey =
+    Tabs.init "t" Settings
+
+
+tabsTests : Test
+tabsTests =
+    describe "Klar.Tabs: the strip and the panel agree"
+        [ test "the strip selects the first enabled tab when the active key is disabled" <|
+            \_ ->
+                page disabledKey
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ Selector.id "t-tab-0" ] >> Query.has [ attr "aria-selected" "true" ]
+                        , Query.find [ Selector.id "t-tab-1" ] >> Query.has [ attr "aria-selected" "false" ]
+                        , Query.find [ Selector.id "t-tab-2" ] >> Query.has [ attr "aria-selected" "false" ]
+                        ]
+        , test "the strip selects the first enabled tab when the active key is unknown" <|
+            \_ ->
+                page unknownKey
+                    |> expectOn [ Selector.id "t-tab-0" ] (Query.has [ attr "aria-selected" "true" ])
+        , test "active keeps the key the application gave, and the strip shows what it can" <|
+            \_ ->
+                Tabs.active disabledKey
+                    |> Expect.equal Billing
+        , test "only the panel of the tab that the strip selects is built" <|
+            \_ ->
+                page disabledKey
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Overview content" ]
+                        , Query.hasNot [ Selector.text "Billing content" ]
+                        , Query.hasNot [ Selector.text "History content" ]
+                        ]
+        , test "an unknown key shows the panel of the first enabled tab" <|
+            \_ ->
+                page unknownKey
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.text "Overview content" ]
+        , test "the selected tab and the panel point at each other" <|
+            \_ ->
+                page disabledKey
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ attr "aria-selected" "true" ]
+                            >> Query.has [ Selector.id "t-tab-0", attr "aria-controls" "t-panel-0" ]
+                        , Query.find [ attr "role" "tabpanel" ]
+                            >> Query.has [ Selector.id "t-panel-0", attr "aria-labelledby" "t-tab-0" ]
+                        ]
+        , test "no panel is built when no tab is enabled" <|
+            \_ ->
+                Tabs.view identity
+                    [ Tabs.tabs [ Tabs.tab Overview "Overview" |> Tabs.disabledTab |> Tabs.withPanel (\_ -> Html.text "Overview content") ] ]
+                    (Tabs.init "t" Overview)
+                    |> Query.fromHtml
+                    |> Query.hasNot [ attr "role" "tabpanel" ]
+        ]
+
+
+
+-- TOOLBAR
+
+
+tinyBar : List Toolbar.Attribute -> Html msg
+tinyBar attributes =
+    Toolbar.view attributes [ Html.text "x" ]
+
+
+toolbarTests : Test
+toolbarTests =
+    describe "Klar.Toolbar: a group, not a toolbar"
+        [ test "the bar is a named group" <|
+            \_ ->
+                tinyBar [ Toolbar.ariaLabel "Orders" ]
+                    |> Query.fromHtml
+                    |> Query.has [ attr "role" "group", attr "aria-label" "Orders" ]
+        , test "the bar does not claim the toolbar role" <|
+            \_ ->
+                tinyBar [ Toolbar.ariaLabel "Orders" ]
+                    |> Query.fromHtml
+                    |> Query.hasNot [ attr "role" "toolbar" ]
+        , test "the bar has no orientation, which a group does not support" <|
+            \_ ->
+                tinyBar []
+                    |> Query.fromHtml
+                    |> Query.hasNot [ attr "aria-orientation" "horizontal" ]
+        , test "the bar is a group also without a name" <|
+            \_ ->
+                tinyBar []
+                    |> Query.fromHtml
+                    |> Query.has [ attr "role" "group" ]
+        , test "a labelled group inside the bar is still a group with its name" <|
+            \_ ->
+                Toolbar.view [] [ Toolbar.groupLabelled "Layout" [ Html.text "x" ] ]
+                    |> Query.fromHtml
+                    |> Query.find [ attr "aria-label" "Layout" ]
+                    |> Query.has [ attr "role" "group" ]
+        ]
+
+
+
+-- SIDENAV
+
+
+link : String -> SideNav.Entry String msg
+link key =
+    SideNav.item Ids.string { key = key, label = key, href = "#/" ++ key }
+
+
+{-| Two sections with the same caption, and a third that holds one more with that
+caption.
+-}
+sameCaptions : List (SideNav.Entry String msg)
+sameCaptions =
+    [ SideNav.section "Workspace" [ link "orders" ]
+    , SideNav.section "Workspace" [ link "customers" ]
+    , SideNav.section "Admin"
+        [ SideNav.section "Workspace" [ link "users" ] ]
+    ]
+
+
+sideNav : List (SideNav.Entry String SideNav.Msg) -> SideNav.State String -> Html SideNav.Msg
+sideNav entries state =
+    SideNav.view identity [ SideNav.entries entries ] state
+
+
+sideNavTests : Test
+sideNavTests =
+    describe "Klar.SideNav: section headings have unique ids"
+        [ test "sections with the same caption get different heading ids" <|
+            \_ ->
+                sideNav sameCaptions (SideNav.init "main-nav")
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.tag "h2" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 4)
+                        , Query.index 0 >> Query.has [ Selector.id "main-nav-section-0", Selector.text "Workspace" ]
+                        , Query.index 1 >> Query.has [ Selector.id "main-nav-section-1", Selector.text "Workspace" ]
+                        , Query.index 2 >> Query.has [ Selector.id "main-nav-section-2", Selector.text "Admin" ]
+                        , Query.index 3 >> Query.has [ Selector.id "main-nav-section-2-0", Selector.text "Workspace" ]
+                        ]
+        , test "every id is on one element only" <|
+            \_ ->
+                let
+                    drawn =
+                        sideNav sameCaptions (SideNav.init "main-nav") |> Query.fromHtml
+                in
+                [ "main-nav-section-0", "main-nav-section-1", "main-nav-section-2", "main-nav-section-2-0" ]
+                    |> List.map
+                        (\id _ ->
+                            drawn
+                                |> Query.findAll [ Selector.id id ]
+                                |> Query.count (Expect.equal 1)
+                        )
+                    |> (\checks -> Expect.all checks ())
+        , test "each list is named by its own heading" <|
+            \_ ->
+                let
+                    drawn =
+                        sideNav sameCaptions (SideNav.init "main-nav") |> Query.fromHtml
+
+                    namedBy id _ =
+                        drawn
+                            |> Query.findAll [ attr "aria-labelledby" id ]
+                            |> Query.count (Expect.equal 1)
+                in
+                Expect.all
+                    (List.map namedBy [ "main-nav-section-0", "main-nav-section-1", "main-nav-section-2", "main-nav-section-2-0" ])
+                    ()
+        , test "sections inside a group are numbered by their place under the group" <|
+            \_ ->
+                let
+                    entries =
+                        [ SideNav.section "Top" [ link "home" ]
+                        , SideNav.group Ids.string
+                            { key = "reports", label = "Reports" }
+                            [ SideNav.section "Same" [ link "monthly" ]
+                            , SideNav.section "Same" [ link "yearly" ]
+                            ]
+                        ]
+                in
+                sideNav entries (SideNav.init "main-nav" |> SideNav.expandGroup Ids.string "reports")
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.tag "h2" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 3)
+                        , Query.index 0 >> Query.has [ Selector.id "main-nav-section-0" ]
+                        , Query.index 1 >> Query.has [ Selector.id "main-nav-section-1-0" ]
+                        , Query.index 2 >> Query.has [ Selector.id "main-nav-section-1-1" ]
+                        ]
+        , test "a section without a caption has no heading and no name" <|
+            \_ ->
+                sideNav [ SideNav.section "" [ link "orders" ] ] (SideNav.init "main-nav")
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.tag "h2" ]
+                        , Query.hasNot [ Selector.attribute (Attr.attribute "aria-labelledby" "main-nav-section-0") ]
+                        ]
+        ]
+
+
+
+-- STEPPER
+
+
+threeSteps : List Stepper.Step
+threeSteps =
+    [ Stepper.step "One", Stepper.step "Two", Stepper.step "Three" ]
+
+
+{-| The steps of the list as `li` elements, first to last.
+-}
+stepAt : Int -> Html msg -> Query.Single msg
+stepAt index html =
+    html
+        |> Query.fromHtml
+        |> Query.findAll [ Selector.tag "li" ]
+        |> Query.index index
+
+
+stepperTests : Test
+stepperTests =
+    describe "Klar.Stepper: current stays inside the list"
+        [ test "an index past the end makes the last step the current one" <|
+            \_ ->
+                Stepper.view [ Stepper.current 9 ] threeSteps
+                    |> expectAllSteps
+                        [ Selector.class "klar-stepper__step--complete"
+                        , Selector.class "klar-stepper__step--complete"
+                        , Selector.class "klar-stepper__step--current"
+                        ]
+        , test "an index before the start makes the first step the current one" <|
+            \_ ->
+                Stepper.view [ Stepper.current -4 ] threeSteps
+                    |> expectAllSteps
+                        [ Selector.class "klar-stepper__step--current"
+                        , Selector.class "klar-stepper__step--upcoming"
+                        , Selector.class "klar-stepper__step--upcoming"
+                        ]
+        , test "an index inside the list is used as it is" <|
+            \_ ->
+                Stepper.view [ Stepper.current 1 ] threeSteps
+                    |> expectAllSteps
+                        [ Selector.class "klar-stepper__step--complete"
+                        , Selector.class "klar-stepper__step--current"
+                        , Selector.class "klar-stepper__step--upcoming"
+                        ]
+        , test "the clamped current step is the one marked as current for assistive technology" <|
+            \_ ->
+                Stepper.view [ Stepper.current 9 ] threeSteps
+                    |> Query.fromHtml
+                    |> Query.findAll [ attr "aria-current" "step" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 1)
+                        , Query.first >> Query.has [ Selector.containing [ Selector.text "Three" ] ]
+                        ]
+        , test "the line before the clamped current step is marked as passed" <|
+            \_ ->
+                Stepper.view [ Stepper.current 9 ] threeSteps
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.class "klar-stepper__step--passed" ]
+                    |> Query.count (Expect.equal 2)
+        , test "view and progress agree about an index past the end" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> Stepper.progress [ Stepper.current 9 ] threeSteps |> Query.fromHtml |> Query.has [ Selector.text "Step 3 of 3" ]
+                    , \_ -> stepAt 2 (Stepper.view [ Stepper.current 9 ] threeSteps) |> Query.has [ Selector.class "klar-stepper__step--current" ]
+                    ]
+                    ()
+        , test "view and progress agree about an index before the start" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> Stepper.progress [ Stepper.current -1 ] threeSteps |> Query.fromHtml |> Query.has [ Selector.text "Step 1 of 3" ]
+                    , \_ -> stepAt 0 (Stepper.view [ Stepper.current -1 ] threeSteps) |> Query.has [ Selector.class "klar-stepper__step--current" ]
+                    ]
+                    ()
+        , test "a list without steps draws nothing and does not fail" <|
+            \_ ->
+                Stepper.view [ Stepper.current 3 ] []
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.tag "li" ]
+                    |> Query.count (Expect.equal 0)
+        ]
+
+
+{-| The three steps carry these selectors, first to last.
+-}
+expectAllSteps : List Selector -> Html msg -> Expectation
+expectAllSteps selectors html =
+    selectors
+        |> List.indexedMap (\index selector _ -> stepAt index html |> Query.has [ selector ])
+        |> (\checks -> Expect.all checks ())
+
+
+
+-- PAGEHEADER
+
+
+pageHeaderTests : Test
+pageHeaderTests =
+    describe "Klar.PageHeader: no title, no heading"
+        [ test "a header without a title has no h1" <|
+            \_ ->
+                PageHeader.view []
+                    |> Query.fromHtml
+                    |> Query.hasNot [ Selector.tag "h1" ]
+        , test "a blank title has no h1" <|
+            \_ ->
+                PageHeader.view [ PageHeader.title "   " ]
+                    |> Query.fromHtml
+                    |> Query.hasNot [ Selector.tag "h1" ]
+        , test "a title is the h1" <|
+            \_ ->
+                PageHeader.view [ PageHeader.title "Order 10482" ]
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "h1" ]
+                    |> Query.has [ Selector.text "Order 10482" ]
+        , test "the badges are still drawn when there is no title" <|
+            \_ ->
+                PageHeader.view [ PageHeader.badges [ Html.text "Shipped" ] ]
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.tag "h1" ]
+                        , Query.has [ Selector.text "Shipped" ]
+                        ]
+        , test "nothing is left of the title row when there is neither title nor badges" <|
+            \_ ->
+                PageHeader.view [ PageHeader.subtitle "Placed on 12 March" ]
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.class "klar-page-header__title-row" ] >> Query.count (Expect.equal 0)
+                        , Query.has [ Selector.text "Placed on 12 March" ]
+                        ]
+        , test "a title and badges share the title row" <|
+            \_ ->
+                PageHeader.view [ PageHeader.title "Order 10482", PageHeader.badges [ Html.text "Shipped" ] ]
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "klar-page-header__title-row" ]
+                    |> Query.has [ Selector.tag "h1", Selector.text "Shipped" ]
+        ]
+
+
+
+-- APPSHELL
+
+
+{-| A shell with a sidebar and both toggles. The messages are not looked at.
+-}
+shell : List (AppShell.Attribute ()) -> Html ()
+shell attributes =
+    AppShell.view
+        ([ AppShell.sidebar (Html.text "menu")
+         , AppShell.onToggleSidebar ()
+         , AppShell.onToggleDrawer ()
+         ]
+            ++ attributes
+        )
+        [ Html.text "page" ]
+
+
+wideToggle : List Selector
+wideToggle =
+    [ Selector.class "klar-app-shell__toggle--wide" ]
+
+
+narrowToggle : List Selector
+narrowToggle =
+    [ Selector.class "klar-app-shell__toggle--narrow" ]
+
+
+appShellTests : Test
+appShellTests =
+    describe "Klar.AppShell"
+        [ test "the sidebar toggle says that the sidebar is expanded" <|
+            \_ ->
+                shell []
+                    |> expectOn wideToggle (Query.has [ attr "aria-expanded" "true" ])
+        , test "the sidebar toggle says that the sidebar is collapsed" <|
+            \_ ->
+                shell [ AppShell.sidebarCollapsed True ]
+                    |> expectOn wideToggle (Query.has [ attr "aria-expanded" "false" ])
+        , test "the sidebar toggle points at the sidebar, which is there" <|
+            \_ ->
+                shell []
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find wideToggle >> Query.has [ attr "aria-controls" "klar-app-shell-sidebar" ]
+                        , Query.find [ Selector.id "klar-app-shell-sidebar" ] >> Query.has [ Selector.text "menu" ]
+                        ]
+        , test "the sidebar toggle points at the sidebar of a shell with its own id" <|
+            \_ ->
+                shell [ AppShell.id "app" ]
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find wideToggle >> Query.has [ attr "aria-controls" "app-sidebar" ]
+                        , Query.find [ Selector.id "app-sidebar" ] >> Query.has [ Selector.text "menu" ]
+                        ]
+        , test "the sidebar is an aside landmark with a name, in the language of the shell" <|
+            \_ ->
+                shell []
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ Selector.tag "aside" ] >> Query.has [ attr "aria-label" "Sidebar" ]
+                        , \_ ->
+                            shell [ AppShell.settings (Settings.withLocale Locale.nb Settings.default) ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.tag "aside" ]
+                                |> Query.has [ attr "aria-label" "Sidepanel" ]
+                        ]
+        , test "the menu button says that the drawer is closed" <|
+            \_ ->
+                shell []
+                    |> expectOn narrowToggle (Query.has [ attr "aria-expanded" "false" ])
+        , test "the menu button says that the drawer is open" <|
+            \_ ->
+                shell [ AppShell.drawerOpen True ]
+                    |> expectOn narrowToggle (Query.has [ attr "aria-expanded" "true" ])
+        , test "the toggles do not follow each other's state" <|
+            \_ ->
+                shell [ AppShell.drawerOpen True, AppShell.sidebarCollapsed True ]
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find wideToggle >> Query.has [ attr "aria-expanded" "false" ]
+                        , Query.find narrowToggle >> Query.has [ attr "aria-expanded" "true" ]
+                        ]
+        , test "a brand with a logo is marked, so that the name can give way to the logo" <|
+            \_ ->
+                AppShell.brandLink { name = "Acme Operations", href = "#/", logo = Just (Html.text "A") }
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.class "klar-app-shell__brand-link--logo" ]
+        , test "a brand without a logo is not marked, so that its name stays" <|
+            \_ ->
+                AppShell.brandLink { name = "Acme Operations", href = "#/", logo = Nothing }
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.class "klar-app-shell__brand-link--logo" ]
+                        , Query.has [ Selector.class "klar-app-shell__brand-link", Selector.text "Acme Operations" ]
+                        ]
+        , test "the brand name is in the link in both cases" <|
+            \_ ->
+                [ Just (Html.text "A"), Nothing ]
+                    |> List.map
+                        (\logo _ ->
+                            AppShell.brandLink { name = "Acme Operations", href = "#/", logo = logo }
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__brand-name" ]
+                                |> Query.has [ Selector.text "Acme Operations" ]
+                        )
+                    |> (\checks -> Expect.all checks ())
+        ]
