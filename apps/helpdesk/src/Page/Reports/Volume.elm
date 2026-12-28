@@ -13,6 +13,7 @@ import Copy
 import Copy.NewTicket
 import Fmt
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
@@ -35,7 +36,7 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Failure Report.Volume)
+    = Got (Result Remote.Problem Report.Volume)
     | ChannelsMsg Table.Msg
     | ReasonsMsg Table.Msg
     | GapsMsg Table.Msg
@@ -68,9 +69,9 @@ update context msg state =
             ( { state | report = Remote.settle state.report (Ok report) }, Cmd.none, Nothing )
 
         Got (Err failure) ->
-            ( { state | report = Remote.settle state.report (Err failure.problem) }
+            ( { state | report = Remote.settle state.report (Err failure) }
             , Cmd.none
-            , if Api.expired failure then
+            , if KlarApi.sessionEnded failure then
                 Just SessionEnded
 
               else

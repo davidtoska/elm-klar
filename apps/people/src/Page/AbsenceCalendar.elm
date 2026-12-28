@@ -8,7 +8,7 @@ the request, or only the name and the dates where the type or the request is not
 viewer's to see.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Calendar as Calendar exposing (Absence, Calendar, Person)
 import Context exposing (Context)
 import Copy.Leave as C
@@ -62,15 +62,15 @@ type alias Model =
 
 
 type Msg
-    = GotCalendar String (Result Failure Calendar)
-    | GotDepartments (Result Failure (List Api.Department))
+    = GotCalendar String (Result Remote.Problem Calendar)
+    | GotDepartments (Result Remote.Problem (List Api.Department))
     | ScopeMsg (Select.Msg String)
     | Previous
     | Next
     | SetView View
     | TableMsg Table.Msg
     | GridMsg TimeGrid.Msg
-    | GotGrid ( String, String ) (Result Failure Calendar)
+    | GotGrid ( String, String ) (Result Remote.Problem Calendar)
     | OpenPerson Row
     | OpenAbsence Int
     | DrawerMsg Drawer.Msg
@@ -193,10 +193,10 @@ update ctx msg model =
                             Err _ ->
                                 model.shown
                 in
-                ( { model | data = Ui.settle model.data result, shown = shown }, Cmd.none, Ui.expired result )
+                ( { model | data = Remote.settle model.data result, shown = shown }, Cmd.none, Ui.expired result )
 
         GotDepartments result ->
-            ( { model | departments = Ui.settle model.departments result }, Cmd.none, Ui.expired result )
+            ( { model | departments = Remote.settle model.departments result }, Cmd.none, Ui.expired result )
 
         ScopeMsg inner ->
             let
@@ -268,7 +268,7 @@ update ctx msg model =
 
         GotGrid range result ->
             if range == rangeOf model.grid then
-                ( { model | gridData = Ui.settle model.gridData result }, Cmd.none, Ui.expired result )
+                ( { model | gridData = Remote.settle model.gridData result }, Cmd.none, Ui.expired result )
 
             else
                 ( model, Cmd.none, False )

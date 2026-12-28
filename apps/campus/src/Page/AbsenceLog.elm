@@ -17,6 +17,7 @@ import Html.Attributes as Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -26,8 +27,6 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
-import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -37,6 +36,7 @@ import Klar.Table as Table
 import Page.AbsenceLogColumns as Columns
 import Page.AbsenceLogParts as Parts
 import Page.ListKit as ListKit
+import Page.ListViews as ListViews
 import Page.LogFilters as Filters exposing (Filters)
 import Page.LogSections as LogSections
 import Page.TimetableLesson exposing (text)
@@ -57,13 +57,13 @@ type alias Model =
     , sections : Remote (List (Select.Option Int))
     , sectionTyped : String
     , sectionName : String
-    , views : SavedViews.State
-    , viewsAsked : Bool
+    , views : ListViews.Model
     , reason : String
     , reasonMissing : Bool
     , pending : Maybe Pending
     , confirm : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
+    , confirmKeys : KlarApi.Keys
     }
 
 
@@ -81,9 +81,9 @@ type Target
 
 type Msg
     = ListMsg (ServerList.Msg LogRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer LogRow))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer LogRow))
     | RetrySections
-    | GotGroups (Result Api.Failure (List Group))
+    | GotGroups (Result Remote.Problem (List Group))
     | RetryGroups
     | RangeMsg DateRangePicker.Msg
     | StatusChosen String
@@ -91,25 +91,23 @@ type Msg
     | NoNoticeChosen Bool
     | GroupMsg (Select.Msg Int)
     | SectionMsg (Select.Msg Int)
-    | GotSections String (Result Api.Failure (List (Select.Option Int)))
-    | GotSectionName Int (Result Api.Failure (Select.Option Int))
+    | GotSections String (Result Remote.Problem (List (Select.Option Int)))
+    | GotSectionName Int (Result Remote.Problem (Select.Option Int))
     | ClearFilters
-    | ViewsMsg SavedViews.Msg
-    | GotViews (Result Api.Failure (Maybe (List SavedViews.SavedView)))
-    | ViewsSaved (Result Api.Failure (Maybe (List SavedViews.SavedView)))
+    | ViewsMsg ListViews.Msg
     | ReasonInput String
     | ReasonFocused
     | Ask
-    | GotCount Target (Result Api.Failure ( Int, Int ))
+    | GotCount Target (Result Remote.Problem ( Int, Int ))
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | CancelExcuse
-    | Excused (Result Api.Failure ( Int, Int ))
+    | Excused (KlarApi.Reply ( Int, Int ))
     | Refresh
 
 
-init : Model
-init =
+init : String -> Model
+init nonce =
     { list = (ServerList.init "absence-log" []).state |> ServerList.setParamNames Filters.names
     , filters = Filters.defaults "" ""
     , range = DateRangePicker.init "log-range"
@@ -119,13 +117,13 @@ init =
     , sections = Remote.Loaded []
     , sectionTyped = ""
     , sectionName = ""
-    , views = SavedViews.init "log-views"
-    , viewsAsked = False
+    , views = ListViews.init "log-views"
     , reason = ""
     , reasonMissing = False
     , pending = Nothing
     , confirm = ConfirmDialog.init "log-excuse-dialog"
-    , counter = 0
+    , keys = KlarApi.keys nonce
+    , confirmKeys = KlarApi.keys (nonce ++ "-confirm")
     }
 
 
@@ -157,9 +155,12 @@ loadGroups context =
 
 {-| The route was entered, or its address changed.
 -}
-enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
-enter context query model =
+enter : Context -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter context nonce query model =
     let
+        first =
+            model.views.stored == Remote.NotAsked
+
         wanted =
             Filters.fromQuery (defaultRange context) query
 
@@ -198,8 +199,11 @@ enter context query model =
 
         ( next, cmd, effect ) =
             follow context synced (ListKit.enter Filters.names (Filters.params wanted) query model.list)
+
+        ( views, viewsCmd ) =
+            ListViews.open source context.settings nonce model.views
     in
-    ( { next | viewsAsked = True }
+    ( { next | views = views }
     , Cmd.batch
         [ cmd
         , loadGroups context
@@ -212,19 +216,20 @@ enter context query model =
                     LogSections.lookup context id (GotSectionName id)
 
             Nothing ->
-                if model.viewsAsked then
-                    Cmd.none
+                if first then
+                    LogSections.search context "" (GotSections "")
 
                 else
-                    LogSections.search context "" (GotSections "")
-        , if model.viewsAsked then
-            Cmd.none
-
-          else
-            Api.Views.getViews (Context.language context.settings) "absence-log" GotViews
+                    Cmd.none
+        , Cmd.map ViewsMsg viewsCmd
         ]
     , effect
     )
+
+
+source : ListViews.Source
+source =
+    { list = "absence-log", builtIn = Filters.seededViews, usable = always True }
 
 
 {-| The message that reads the page again, when a bulk change was undone from its toast.
@@ -380,7 +385,7 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
         GotSectionName _ (Err failure) ->
-            ( model, Cmd.none, unauthorizedOn failure )
+            ( model, Cmd.none, Ui.ended (Err failure) )
 
         ClearFilters ->
             let
@@ -391,49 +396,32 @@ update context msg model =
 
         ViewsMsg inner ->
             let
-                ( views, cmd ) =
-                    SavedViews.update inner model.views
+                step =
+                    ListViews.update source inner model.views
 
                 moved =
-                    { model | views = views }
-
-                save =
-                    if SavedViews.views views /= SavedViews.views model.views then
-                        saveViews context moved
-
-                    else
-                        Cmd.none
+                    { model | views = step.views }
             in
-            if SavedViews.revision views /= SavedViews.revision model.views then
-                let
-                    filters =
-                        SavedViews.active views
-                            |> Maybe.map .rule
-                            |> Maybe.withDefault Rule.emptyGroup
-                            |> (\rule -> Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups) rule model.filters)
+            case step.applied of
+                Just rule ->
+                    let
+                        filters =
+                            Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups) rule model.filters
 
-                    ( next, _, effect ) =
-                        toAddress { moved | filters = filters, groupSelect = Select.setValue (String.toInt filters.group) model.groupSelect }
-                in
-                ( next, Cmd.batch [ Cmd.map ViewsMsg cmd, save ], effect )
+                        ( next, _, effect ) =
+                            toAddress { moved | filters = filters, groupSelect = Select.setValue (String.toInt filters.group) model.groupSelect }
+                    in
+                    ( next, Cmd.map ViewsMsg step.cmd, effect )
 
-            else
-                ( moved, Cmd.batch [ Cmd.map ViewsMsg cmd, save ], NoEffect )
+                Nothing ->
+                    ( moved
+                    , Cmd.map ViewsMsg step.cmd
+                    , if step.ended then
+                        Unauthorized
 
-        GotViews result ->
-            let
-                stored =
-                    case result of
-                        Ok (Just views) ->
-                            views
-
-                        _ ->
-                            Filters.seededViews (Settings.locale context.settings)
-            in
-            ( { model | views = SavedViews.setViews stored model.views }, Cmd.none, resultEffect result )
-
-        ViewsSaved result ->
-            ( model, Cmd.none, resultEffect result )
+                      else
+                        NoEffect
+                    )
 
         ReasonInput reason ->
             ( { model | reason = reason, reasonMissing = False }, Cmd.none, NoEffect )
@@ -483,8 +471,13 @@ update context msg model =
 
                     ( confirm, cmd ) =
                         ConfirmDialog.open "log-excuse" model.confirm
+
+                    -- the count says that there is something to change now, so this is a new wish, also when it reads as
+                    -- one whose answer was lost: that one may have been undone since
+                    ( keys, confirmKeys ) =
+                        KlarApi.newKeys model.keys
                 in
-                ( { model | confirm = confirm, pending = Just { count = count, target = target, note = note } }, Cmd.map ConfirmMsg cmd, NoEffect )
+                ( { model | confirm = confirm, keys = keys, confirmKeys = confirmKeys, pending = Just { count = count, target = target, note = note } }, Cmd.map ConfirmMsg cmd, NoEffect )
 
         GotCount _ (Err failure) ->
             ( model, Cmd.none, failed context failure )
@@ -499,18 +492,20 @@ update context msg model =
         Confirmed ->
             case model.pending of
                 Just pending ->
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/attendance/log/excuse"
-                        , key = "campus-" ++ context.keySeed ++ "-excuse" ++ String.fromInt model.counter
-                        , body = Just (Encode.object (( "reason", Encode.string (String.trim model.reason) ) :: targetFields pending.target))
-                        , decoder = Decode.map2 Tuple.pair Api.Views.countDecoder (Decode.field "batchId" Decode.int)
-                        , toMsg = Excused
-                        }
-                    , NoEffect
-                    )
+                    let
+                        -- it makes the batch that Undo takes back, so a retry must be told of the first one
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "POST"
+                                , path = "/api/attendance/log/excuse"
+                                , body = Just (Encode.object (( "reason", Encode.string (String.trim model.reason) ) :: targetFields pending.target))
+                                , decoder = Decode.map2 Tuple.pair Api.Views.countDecoder (Decode.field "batchId" Decode.int)
+                                , toMsg = Excused
+                                }
+                                model.confirmKeys
+                    in
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, confirmKeys = keys }, sending, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
@@ -525,40 +520,44 @@ update context msg model =
         Refresh ->
             follow context model (ServerList.refresh model.list)
 
-        Excused (Ok ( count, batch )) ->
+        Excused reply ->
             let
-                ( closed, closeCmd, _ ) =
-                    closeConfirm model
-
-                cleared =
-                    ServerList.mapTable Table.clearSelection closed.list
-
-                ( next, cmd, _ ) =
-                    follow context { closed | reason = "" } (ServerList.refresh cleared.state)
-
-                locale =
-                    Settings.locale context.settings
+                ( keys, result ) =
+                    KlarApi.settle reply model.confirmKeys
             in
-            ( next
-            , Cmd.batch [ closeCmd, cmd ]
-            , UndoNotice (text locale "Endringen er lagret" "Change saved")
-                (Plural.count locale count { nb = ( "fravær markert som dokumentert.", "fravær markert som dokumentert." ), en = ( "absence marked as excused.", "absences marked as excused." ) })
-                batch
-            )
+            case result of
+                Ok ( count, batch ) ->
+                    let
+                        ( closed, closeCmd, _ ) =
+                            closeConfirm { model | confirmKeys = keys }
 
-        Excused (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, unauthorizedOn failure )
+                        cleared =
+                            ServerList.mapTable Table.clearSelection closed.list
+
+                        ( next, cmd, _ ) =
+                            follow context { closed | reason = "" } (ServerList.refresh cleared.state)
+
+                        locale =
+                            Settings.locale context.settings
+                    in
+                    ( next
+                    , Cmd.batch [ closeCmd, cmd ]
+                    , UndoNotice (text locale "Endringen er lagret" "Change saved")
+                        (Plural.count locale count { nb = ( "fravær markert som dokumentert.", "fravær markert som dokumentert." ), en = ( "absence marked as excused.", "absences marked as excused." ) })
+                        batch
+                    )
+
+                Err failure ->
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, confirmKeys = keys }, Cmd.none, Ui.ended result )
 
 
 askCount : Context -> Target -> Model -> ( Model, Cmd Msg, Effect )
 askCount context target model =
     ( model
-    , Api.request
+    , Api.query
         { language = Context.language context.settings
-        , method = "POST"
         , path = "/api/attendance/log/excuse/count"
-        , key = ""
-        , body = Just (Encode.object (targetFields target))
+        , body = Encode.object (targetFields target)
         , decoder = Log.countDecoder
         , toMsg = GotCount target
         }
@@ -590,41 +589,13 @@ closeConfirm model =
     ( { model | confirm = confirm, pending = Nothing }, Cmd.map ConfirmMsg cmd, NoEffect )
 
 
-unauthorizedOn : Api.Failure -> Effect
-unauthorizedOn failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
-
-
-resultEffect : Result Api.Failure a -> Effect
-resultEffect result =
-    case result of
-        Err failure ->
-            unauthorizedOn failure
-
-        Ok _ ->
-            NoEffect
-
-
-failed : Context -> Api.Failure -> Effect
+failed : Context -> Remote.Problem -> Effect
 failed context failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         Unauthorized
 
     else
         Caution (text (Settings.locale context.settings) "Kunne ikke telle" "Could not count") (Api.reason (Settings.locale context.settings) failure)
-
-
-saveViews : Context -> Model -> Cmd Msg
-saveViews context model =
-    Api.Views.putViews (Context.language context.settings)
-        ("campus-" ++ context.keySeed ++ "-logviews" ++ String.fromInt model.counter)
-        "absence-log"
-        (SavedViews.views model.views)
-        ViewsSaved
 
 
 toAddress : Model -> ( Model, Cmd Msg, Effect )
@@ -752,12 +723,7 @@ view context model =
                     , Switch.onCheck NoNoticeChosen
                     , Switch.settings settings
                     ]
-                , SavedViews.view ViewsMsg
-                    [ SavedViews.currentRule (Filters.ruleOf f)
-                    , SavedViews.label (tx "Lagrede visninger" "Saved views")
-                    , SavedViews.settings settings
-                    ]
-                    model.views
+                , ListViews.view ViewsMsg { label = tx "Lagrede visninger" "Saved views", rule = Filters.ruleOf f } settings model.views
                 , if narrowed then
                     Button.view [ Button.secondary, Button.small, Button.id "log-clear", Button.onClick ClearFilters, Button.settings settings ] (tx "Nullstill filtre" "Clear filters")
 

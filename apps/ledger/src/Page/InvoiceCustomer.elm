@@ -11,6 +11,7 @@ import Copy.InvoiceCustomer as W
 import Copy.Lists as Lists
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -64,7 +65,8 @@ fields =
 type alias Model =
     { dialog : Modal.State
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -79,12 +81,16 @@ type Msg
     | Close
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Customers.Customer)
+    | Saved Submission.Ticket (KlarApi.Reply Api.Customers.Customer)
 
 
 init : String -> Model
 init seed =
-    { dialog = Modal.init "new-customer-dialog", form = Form.init form |> Form.markClean, keys = Api.initKeys (seed ++ "-customer") }
+    { dialog = Modal.init "new-customer-dialog"
+    , form = Form.init form |> Form.markClean
+    , keys = KlarApi.keys (seed ++ "-customer")
+    , openings = KlarApi.keys (seed ++ "-customer")
+    }
 
 
 {-| Open for a name with the company's payment terms, returning focus to the element `opener`.
@@ -92,10 +98,13 @@ init seed =
 open : String -> String -> Int -> Model -> ( Model, Cmd Msg )
 open opener name terms model =
     let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         ( dialog, cmd ) =
             Modal.open opener model.dialog
     in
-    ( { model | dialog = dialog, form = Form.init form |> Form.set fields.name name |> Form.set fields.paymentDays (Just (toFloat terms)) |> Form.markClean }
+    ( { model | dialog = dialog, keys = keys, openings = openings, form = Form.init form |> Form.set fields.name name |> Form.set fields.paymentDays (Just (toFloat terms)) |> Form.markClean }
     , Cmd.map DialogMsg cmd
     )
 
@@ -139,34 +148,31 @@ update settings msg model =
                     attempt =
                         Form.submit locale form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     send r =
-                        Api.requestIn locale
-                            { method = "POST"
-                            , path = "/api/customers"
-                            , key = key
-                            , body = Just (body r.values)
-                            , decoder = Api.Customers.customerDecoder
-                            , toMsg = Saved r.ticket
-                            }
+                        Ui.write locale
+                            { method = "POST", url = "/api/customers", body = Just (body r.values) }
+                            Api.Customers.customerDecoder
+                            (Saved r.ticket)
+                            model.keys
+
+                    ( keys, sent ) =
+                        Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
                 in
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                 , Stay
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> W.save locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> W.save locale) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
-
-                keys =
-                    Api.settleKey result model.keys
             in
             case result of
                 Ok customer ->
@@ -182,7 +188,7 @@ update settings msg model =
                 Err failure ->
                     ( { model | form = state, keys = keys }
                     , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         SignedOut
 
                       else

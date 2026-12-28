@@ -14,9 +14,9 @@ import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -48,7 +48,7 @@ type alias Model =
     , verdict : Maybe Verdict
     , error : Maybe String
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -67,9 +67,9 @@ type Msg
     | Submit
     | Restore
     | Use Suggestion
-    | GotCheck (Result Api.Failure Verdict)
-    | GotSaved (Result Api.Failure Lesson)
-    | GotFree (Result Api.Failure (List Free))
+    | GotCheck (Result Remote.Problem Verdict)
+    | GotSaved (KlarApi.Reply Lesson)
+    | GotFree (Result Remote.Problem (List Free))
     | RetryFree
 
 
@@ -87,7 +87,7 @@ init seed =
     , verdict = Nothing
     , error = Nothing
     , busy = False
-    , keys = Api.initKeys ("tt" ++ seed)
+    , keys = KlarApi.keys (seed ++ "-change")
     }
 
 
@@ -122,41 +122,33 @@ encodeFields model =
 save : Context -> Model -> Lesson -> List ( String, Encode.Value ) -> ( Model, Cmd Msg )
 save context model lesson fields =
     let
-        ( key, keys ) =
-            Api.takeKey model.keys
-
         reason =
             if String.isEmpty (String.trim model.reason) then
                 []
 
             else
                 [ ( "reason", Encode.string model.reason ) ]
+
+        ( keys, sending ) =
+            Api.write
+                { language = Context.language context.settings
+                , method = "PATCH"
+                , path = "/api/lessons/" ++ String.fromInt lesson.id
+                , body = Just (Encode.object (( "version", Encode.int lesson.version ) :: reason ++ fields))
+                , decoder = Api.Timetable.lessonDecoder
+                , toMsg = GotSaved
+                }
+                model.keys
     in
-    ( { model | keys = keys, busy = True, error = Nothing }
-    , Api.request
-        { language = Context.language context.settings
-        , method = "PATCH"
-        , path = "/api/lessons/" ++ String.fromInt lesson.id
-        , key = key
-        , body = Just (Encode.object (( "version", Encode.int lesson.version ) :: reason ++ fields))
-        , decoder = Api.Timetable.lessonDecoder
-        , toMsg = GotSaved
-        }
-    )
+    ( { model | keys = keys, busy = True, error = Nothing }, sending )
 
 
 check : Context -> Model -> Lesson -> Cmd Msg
 check context model lesson =
-    let
-        ( key, _ ) =
-            Api.takeKey model.keys
-    in
-    Api.request
+    Api.query
         { language = Context.language context.settings
-        , method = "POST"
         , path = "/api/timetable/check"
-        , key = key
-        , body = Just (Encode.object (( "lessonId", Encode.int lesson.id ) :: encodeFields model))
+        , body = Encode.object (( "lessonId", Encode.int lesson.id ) :: encodeFields model)
         , decoder = Api.Timetable.verdictDecoder
         , toMsg = GotCheck
         }
@@ -181,6 +173,10 @@ allowed model verdict =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Lesson )
 update context msg model =
     case ( msg, model.lesson ) of
+        ( GotSaved reply, Nothing ) ->
+            -- the drawer was closed meanwhile: only the key is done with
+            ( { model | busy = False, keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none, Nothing )
+
         ( _, Nothing ) ->
             ( model, Cmd.none, Nothing )
 
@@ -269,7 +265,7 @@ update context msg model =
                 ( { model | busy = False, verdict = Just verdict }, Cmd.none, Nothing )
 
         ( GotCheck (Err failure), _ ) ->
-            ( { model | busy = False, error = Just (failureText (Settings.locale context.settings) failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+            ( { model | busy = False, error = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, Nothing )
 
         ( Use s, Just l ) ->
             let
@@ -285,17 +281,28 @@ update context msg model =
             in
             ( next, cmd, Nothing )
 
-        ( GotSaved (Ok lesson), _ ) ->
-            ( { model | lesson = Just lesson, action = Menu, verdict = Nothing, busy = False, reason = "", note = "", keys = Api.settleKey (Ok ()) model.keys }
+        ( GotSaved reply, _ ) ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            saved context result { model | busy = False, keys = keys }
+
+
+saved : Context -> Result Remote.Problem Lesson -> Model -> ( Model, Cmd Msg, Maybe Lesson )
+saved context result model =
+    case result of
+        Ok lesson ->
+            ( { model | lesson = Just lesson, action = Menu, verdict = Nothing, reason = "", note = "" }
             , Cmd.none
             , Just lesson
             )
 
-        ( GotSaved (Err failure), _ ) ->
+        Err failure ->
             -- The 409 of a clash carries the clashes and the suggestions in its body (member "current").
             case clashOf failure of
                 Just verdict ->
-                    ( { model | busy = False, verdict = Just verdict, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+                    ( { model | verdict = Just verdict }, Cmd.none, Nothing )
 
                 Nothing ->
                     let
@@ -304,10 +311,8 @@ update context msg model =
                             Api.current Api.Timetable.lessonDecoder failure
                     in
                     ( { model
-                        | busy = False
-                        , error = Just (failureText (Settings.locale context.settings) failure)
+                        | error = Just (Api.reason (Settings.locale context.settings) failure)
                         , lesson = Maybe.map Just theirs |> Maybe.withDefault model.lesson
-                        , keys = Api.settleKey (Err failure) model.keys
                       }
                     , Cmd.none
                     , theirs
@@ -316,22 +321,13 @@ update context msg model =
 
 {-| The clashes and suggestions of a 409 `clash`, read from the member `current` of its body.
 -}
-clashOf : Api.Failure -> Maybe Verdict
+clashOf : Remote.Problem -> Maybe Verdict
 clashOf failure =
-    if failure.status == 409 && failure.code == "clash" then
-        Api.toProblem failure |> Remote.extension "current" Api.Timetable.verdictDecoder
+    if Remote.kind failure == Remote.conflict && KlarApi.code failure == "clash" then
+        Remote.extension "current" Api.Timetable.verdictDecoder failure
 
     else
         Nothing
-
-
-failureText : Locale -> Api.Failure -> String
-failureText locale failure =
-    if String.isEmpty failure.message then
-        text locale "Kunne ikke lagre." "Could not save."
-
-    else
-        Api.reason locale failure
 
 
 view : Context -> List Room -> Model -> Html Msg

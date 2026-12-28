@@ -1,6 +1,7 @@
 module Copy.Exceptions exposing
     ( ackAll
     , ackAllDone
+    , ackAllGone
     , ackAllNone
     , clock
     , freeRoom
@@ -205,6 +206,13 @@ ackAllDone locale { done, high, gone } =
         ++ pick locale " kvittert" " acknowledged"
         ++ skipped high "høy alvorlighet" "high severity"
         ++ skipped gone "ikke lenger åpne" "no longer open"
+
+
+{-| All that were asked for were acknowledged or resolved already.
+-}
+ackAllGone : Locale -> String
+ackAllGone locale =
+    pick locale "Ingen kvittert: avvikene var ikke lenger åpne." "None acknowledged: the exceptions were no longer open."
 
 
 {-| Nothing in the list could be acknowledged together; `high` are open and of high severity.

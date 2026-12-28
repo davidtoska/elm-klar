@@ -12,6 +12,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.ConfirmDialog as ConfirmDialog
@@ -59,7 +60,10 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , latest : Remote Event
     , conflict : Conflict.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+
+    -- new at every opening of the dialog: the same event twice is two events, not a retry
+    , formKeys : KlarApi.Keys
     }
 
 
@@ -70,7 +74,7 @@ type alias Question =
 
 
 type Msg
-    = GotEvents Range (Result Api.Failure (List Event))
+    = GotEvents Range (Result Remote.Problem (List Event))
     | Reload
     | GridMsg TimeGrid.Msg
     | CalendarMsg Calendar.Msg
@@ -83,13 +87,13 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | AskRemove
-    | GotTouched (Result Api.Failure Touched)
+    | GotTouched (Result Remote.Problem Touched)
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | Cancelled
-    | Saved Submission.Ticket (Result Api.Failure ())
-    | Removed (Result Api.Failure ())
-    | GotLatest (Result Api.Failure (List Event))
+    | Saved Submission.Ticket (KlarApi.Reply ())
+    | Removed (KlarApi.Reply ())
+    | GotLatest (Result Remote.Problem (List Event))
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
 
@@ -113,7 +117,8 @@ init context nonce =
             , confirm = ConfirmDialog.init "event-confirm"
             , latest = Remote.NotAsked
             , conflict = Conflict.init "event-conflict"
-            , keys = Api.initKeys nonce
+            , keys = KlarApi.keys nonce
+            , formKeys = KlarApi.keys (nonce ++ "-form")
             }
     in
     fetchIfMoved context model Cmd.none
@@ -171,15 +176,6 @@ load context range =
 saving : Model -> Bool
 saving model =
     model.checking || Submission.status (Form.submission model.form) == FormLayout.Submitting
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -374,21 +370,18 @@ update context msg model =
             case ( model.asking |> Maybe.map .removes, model.editing ) of
                 ( Just True, Just event ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "DELETE"
+                                , path = "/api/calendar/" ++ String.fromInt event.id
+                                , body = Just (Encode.object [ ( "version", Encode.int event.version ) ])
+                                , decoder = Decode.succeed ()
+                                , toMsg = Removed
+                                }
+                                model.keys
                     in
-                    quiet
-                        ( { model | keys = keys, confirm = ConfirmDialog.setBusy model.confirm }
-                        , Api.request
-                            { language = Context.language context.settings
-                            , method = "DELETE"
-                            , path = "/api/calendar/" ++ String.fromInt event.id
-                            , key = key
-                            , body = Just (Encode.object [ ( "version", Encode.int event.version ) ])
-                            , decoder = Decode.succeed ()
-                            , toMsg = Removed
-                            }
-                        )
+                    quiet ( { model | keys = keys, confirm = ConfirmDialog.setBusy model.confirm }, sending )
 
                 _ ->
                     let
@@ -400,10 +393,13 @@ update context msg model =
                     in
                     quiet ( sent, Cmd.batch [ closeCmd, cmd ] )
 
-        Removed result ->
+        Removed reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok () ->
@@ -426,17 +422,20 @@ update context msg model =
                             Api.current Data.eventDecoder failure
 
                         ( next, cmd ) =
-                            reload context { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }
+                            reload context { settled | confirm = ConfirmDialog.setFailed failure model.confirm }
                     in
-                    ( { next | editing = Maybe.map Just theirs |> Maybe.withDefault model.editing, form = Maybe.map Spec.fill theirs |> Maybe.withDefault model.form }, cmd, unauthorized failure )
+                    ( { next | editing = Maybe.map Just theirs |> Maybe.withDefault model.editing, form = Maybe.map Spec.fill theirs |> Maybe.withDefault model.form }, cmd, Ui.ended (Err failure) )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = form, keys = Api.settleKey result model.keys }
+                    { model | form = form, formKeys = formKeys }
             in
             case ( result, model.editing ) of
                 ( Ok (), _ ) ->
@@ -450,17 +449,17 @@ update context msg model =
                     ( next, Cmd.batch [ Cmd.map FormMsg cmd, closeCmd, reloadCmd ], Notice (text locale "Kalenderen er lagret" "Calendar saved") (Form.get Spec.fields.title model.form) )
 
                 ( Err failure, Just event ) ->
-                    if failure.code == "conflict" then
+                    if KlarApi.code failure == "conflict" then
                         ( { settled | latest = Remote.Loading, conflict = Conflict.reset model.conflict }
                         , Cmd.batch [ Cmd.map FormMsg cmd, latestOf context event ]
                         , NoEffect
                         )
 
                     else
-                        ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                        ( settled, Cmd.map FormMsg cmd, Ui.ended (Err failure) )
 
                 ( Err failure, Nothing ) ->
-                    ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                    ( settled, Cmd.map FormMsg cmd, Ui.ended (Err failure) )
 
         GotLatest result ->
             let
@@ -486,7 +485,7 @@ update context msg model =
                     ( next, Cmd.batch [ cmd, reloadCmd ], Caution (text locale "Hendelsen er flyttet eller slettet av noen andre" "Someone else moved or removed this event") "" )
 
                 Err failure ->
-                    ( { model | latest = Remote.settle model.latest (Err (Api.toProblem failure)) }, Cmd.none, unauthorized failure )
+                    ( { model | latest = Remote.settle model.latest (Err failure) }, Cmd.none, Ui.ended (Err failure) )
 
         ConflictMsg inner ->
             let
@@ -561,8 +560,11 @@ openWith editing form model =
                     ""
                 )
                 model.modal
+
+        ( keys, formKeys ) =
+            KlarApi.newKeys model.keys
     in
-    ( { model | modal = modal, editing = editing, form = form, asking = Nothing, latest = Remote.NotAsked, conflict = Conflict.reset model.conflict }, Cmd.map ModalMsg cmd )
+    ( { model | modal = modal, keys = keys, formKeys = formKeys, editing = editing, form = form, asking = Nothing, latest = Remote.NotAsked, conflict = Conflict.reset model.conflict }, Cmd.map ModalMsg cmd )
 
 
 {-| The dialog closes and a move is over: the grid starts anew on the same month, or its live region would still
@@ -590,17 +592,11 @@ closeConfirm model =
 -}
 ask : Context -> Bool -> Encode.Value -> Model -> ( Model, Cmd Msg )
 ask context removes body model =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    ( { model | keys = keys, checking = True, asking = Just { removes = removes, touched = Remote.Loading } }
-    , Api.request
+    ( { model | checking = True, asking = Just { removes = removes, touched = Remote.Loading } }
+    , Api.query
         { language = Context.language context.settings
-        , method = "POST"
         , path = "/api/calendar/preview"
-        , key = key
-        , body = Just body
+        , body = body
         , decoder = Data.touchedDecoder
         , toMsg = GotTouched
         }
@@ -613,9 +609,6 @@ submit context model =
         attempt =
             Form.submit (Settings.locale context.settings) Spec.form model.form
 
-        ( key, keys ) =
-            Api.takeKey model.keys
-
         ( method, path ) =
             case model.editing of
                 Just event ->
@@ -624,19 +617,21 @@ submit context model =
                 Nothing ->
                     ( "POST", "/api/calendar" )
 
-        send r =
-            Api.request
-                { language = Context.language context.settings
-                , method = method
-                , path = path
-                , key = key
-                , body = Just (Spec.encode model.editing r.values)
-                , decoder = Decode.succeed ()
-                , toMsg = Saved r.ticket
-                }
+        ( formKeys, sending ) =
+            Api.whenValid attempt.request
+                (\r ->
+                    { language = Context.language context.settings
+                    , method = method
+                    , path = path
+                    , body = Just (Spec.encode model.editing r.values)
+                    , decoder = Decode.succeed ()
+                    , toMsg = Saved r.ticket
+                    }
+                )
+                model.formKeys
     in
-    ( { model | form = attempt.state, keys = keys }
-    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ]
+    ( { model | form = attempt.state, formKeys = formKeys }
+    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
     )
 
 

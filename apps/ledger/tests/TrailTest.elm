@@ -24,6 +24,30 @@ suite =
             \_ ->
                 List.map (Trail.detail Locale.nb) [ "Language: Norwegian, Appearance: Dark, Density: Normal", "Appearance: Follow the system", "header row 3", "Language: Klingon" ]
                     |> Expect.equal [ "Språk: Norsk, Utseende: Mørk, Tetthet: Normal", "Utseende: Følg systemet", "overskriftsrad 3", "Language: Klingon" ]
+        , test "the lines klar-go writes about the preferences and the saved views are Norwegian too" <|
+            \_ ->
+                List.map (Trail.detail Locale.nb) [ "Preferences changed", "Saved views changed: customers" ]
+                    |> Expect.equal [ "Innstillingene er endret", "Lagrede visninger endret: customers" ]
+        , test "their actions and entities have names, and the log can be filtered by the entities" <|
+            \_ ->
+                ( List.map (Trail.action Locale.nb) [ "preferences.update", "savedViews.update" ]
+                , List.map (Trail.entity Locale.nb) [ "preferences", "savedViews" ]
+                , List.all (\code -> List.member code Trail.entities) [ "preferences", "savedViews" ]
+                )
+                    |> Expect.equal ( [ "Endret", "Endret" ], [ "Innstillinger", "Lagrede visninger" ], True )
+        , test "the drawer tells changed preferences in the words of the settings page, one not set before has no before" <|
+            \_ ->
+                [ { field = "locale", from = Just "en", to = Just "nb" }, { field = "mode", from = Just "", to = Just "dark" }, { field = "density", from = Just "compact", to = Just "odd" } ]
+                    |> List.map (Trail.change Locale.nb "preferences")
+                    |> Expect.equal
+                        [ { label = "Språk", before = Just "Engelsk", after = Just "Norsk" }
+                        , { label = "Utseende", before = Nothing, after = Just "Mørk" }
+                        , { label = "Tetthet", before = Just "Kompakt", after = Just "odd" }
+                        ]
+        , test "a field of another object keeps its name and its values" <|
+            \_ ->
+                Trail.change Locale.nb "customer" { field = "locale", from = Just "en", to = Nothing }
+                    |> Expect.equal { label = "locale", before = Just "en", after = Nothing }
         , test "in English only the amounts change" <|
             \_ ->
                 Trail.detail Locale.en "INV-000001 credited by CN-000002: 1000.50" |> Expect.equal "INV-000001 credited by CN-000002: 1,000.50"

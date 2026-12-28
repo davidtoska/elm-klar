@@ -11,6 +11,7 @@ import Copy.Settings as Texts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -23,6 +24,7 @@ import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.PasswordCard
+import Transport
 import Ui
 
 
@@ -30,7 +32,7 @@ type alias Model =
     { name : Maybe String
     , nameError : Maybe String
     , saving : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , sessions : Remote (List OwnSession)
     , table : Table.State String
     , password : Page.PasswordCard.Model
@@ -40,11 +42,11 @@ type alias Model =
 type Msg
     = NameInput String
     | SaveClicked
-    | Saved (Result Api.Failure String)
-    | GotSessions (Result Api.Failure (List OwnSession))
+    | Saved (KlarApi.Reply String)
+    | GotSessions (Result Remote.Problem (List OwnSession))
     | RetrySessions
     | RevokeClicked String
-    | Revoked (Result Api.Failure ())
+    | Revoked (KlarApi.Reply ())
     | TableMsg Table.Msg
     | PasswordMsg Page.PasswordCard.Msg
 
@@ -54,7 +56,7 @@ init =
     { name = Nothing
     , nameError = Nothing
     , saving = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , sessions = Remote.NotAsked
     , table = Table.init "own-sessions"
     , password = Page.PasswordCard.init
@@ -63,20 +65,12 @@ init =
 
 fetchSessions : Context -> Cmd Msg
 fetchSessions context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/profile/sessions"
-        , key = ""
-        , body = Nothing
-        , decoder = Profile.sessionsDecoder
-        , toMsg = GotSessions
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/profile/sessions" Profile.sessionsDecoder) GotSessions
 
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
 enter context model =
-    ( { model | keys = Api.initKeys, name = Nothing, nameError = Nothing, sessions = Remote.refresh model.sessions }
+    ( { model | keys = KlarApi.keys "", name = Nothing, nameError = Nothing, sessions = Remote.refresh model.sessions }
     , fetchSessions context
     , []
     )
@@ -94,26 +88,24 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "PUT"
+                            , url = "/api/profile"
+                            , body = Just (Encode.object [ ( "name", Encode.string (Maybe.withDefault context.user.name model.name) ) ])
+                            }
+                            (Decode.at [ "user", "name" ] Decode.string)
+                            model.keys
                 in
                 ( { model | saving = True, keys = keys, nameError = Nothing }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "PUT"
-                    , path = "/api/profile"
-                    , key = key
-                    , body = Just (Encode.object [ ( "name", Encode.string (Maybe.withDefault context.user.name model.name) ) ])
-                    , decoder = Decode.at [ "user", "name" ] Decode.string
-                    , toMsg = Saved
-                    }
+                , Transport.send (Settings.locale context.settings) request Saved
                 , []
                 )
 
-        Saved result ->
+        Saved reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok name ->
@@ -123,11 +115,11 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( { model | saving = False, keys = keys }, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { model | saving = False, keys = keys, nameError = Just (Maybe.withDefault failure.message (Api.fieldMessage "name" failure)) }
+                        ( { model | saving = False, keys = keys, nameError = Just (Api.fieldMessage "name" failure |> Maybe.withDefault (Api.message (Settings.locale context.settings) failure)) }
                         , Cmd.none
                         , [ FocusOn "profile-name" ]
                         )
@@ -136,40 +128,35 @@ update context msg model =
             ( { model | sessions = Remote.settle model.sessions (Ok sessions) }, Cmd.none, [] )
 
         GotSessions (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | sessions = Remote.settle model.sessions (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                ( { model | sessions = Remote.settle model.sessions (Err failure) }, Cmd.none, [] )
 
         RetrySessions ->
             ( { model | sessions = Remote.refresh model.sessions }, fetchSessions context, [] )
 
         RevokeClicked id ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    Context.write context
+                        { method = "DELETE", url = "/api/profile/sessions/" ++ id, body = Nothing }
+                        (Decode.succeed ())
+                        model.keys
             in
             ( { model | keys = keys }
-            , Api.request
-                { locale = Settings.locale context.settings
-                , method = "DELETE"
-                , path = "/api/profile/sessions/" ++ id
-                , key = key
-                , body = Nothing
-                , decoder = Decode.succeed ()
-                , toMsg = Revoked
-                }
+            , Transport.send (Settings.locale context.settings) request Revoked
             , []
             )
 
-        Revoked result ->
+        Revoked reply ->
             let
                 locale =
                     Settings.locale context.settings
 
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
@@ -180,7 +167,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( { model | keys = keys }, Cmd.none, [ SessionEnded ] )
 
                     else

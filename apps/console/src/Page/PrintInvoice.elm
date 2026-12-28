@@ -6,12 +6,12 @@ the organisation's route, so a member and a staff member see the same document. 
 asks the browser to print; `print.css` hides everything else.
 -}
 
-import Api
 import Api.Billing as Billing exposing (Detail, Line)
 import Context exposing (Context, Out(..))
 import Copy.Invoices as Texts
 import Html exposing (Html)
 import Html.Attributes
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date exposing (Date)
 import Klar.Format as Format
@@ -27,6 +27,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Page.NotFound
 import Ports
+import Transport
 
 
 type alias Model =
@@ -39,7 +40,7 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Api.Failure Detail)
+    = Got Int (Result Remote.Problem Detail)
     | Retry
     | PrintClicked
     | LinesMsg Table.Msg
@@ -61,15 +62,7 @@ enter context tenant id model =
 
 fetch : Context -> Int -> Int -> Cmd Msg
 fetch context tenant id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Billing.detailPath (Just tenant) id
-        , key = ""
-        , body = Nothing
-        , decoder = Billing.detailDecoder
-        , toMsg = Got id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (Billing.detailPath (Just tenant) id) Billing.detailDecoder) (Got id)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -85,14 +78,14 @@ update context msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
-                        else if failure.status == 404 then
+                        else if Remote.kind failure == Remote.notFound then
                             ( { model | missing = True }, Cmd.none, [] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | detail = Remote.Loading }, fetch context model.tenant model.id, [] )

@@ -17,18 +17,18 @@ module Page.LeaveForm exposing (Model, Msg, init, isDirty, update, view)
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (Detail, LeaveType, Preview)
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy.Employee
 import Copy.Leave as C
-import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -107,7 +107,7 @@ type alias Model =
     , preview : Remote Preview
     , asked : Maybe String
     , ticket : Int
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , conflict : Maybe Conflict
     , resolver : ConflictResolver.State
     }
@@ -122,18 +122,18 @@ type alias Conflict =
 
 type Msg
     = FormMsg Form.Msg
-    | GotTheirs (Result Failure Detail)
+    | GotTheirs (Result Remote.Problem Detail)
     | ResolverMsg ConflictResolver.Msg
     | ApplyMerge (List ( String, Maybe String ))
     | CancelMerge
     | NoOp
     | RetryTheirs
-    | GotTypes (Result Failure (List LeaveType))
-    | GotSource (Result Failure Detail)
-    | GotPreview Int (Result Failure Preview)
+    | GotTypes (Result Remote.Problem (List LeaveType))
+    | GotSource (Result Remote.Problem Detail)
+    | GotPreview Int (Result Remote.Problem Preview)
     | Reload
     | Save
-    | Replied Submission.Ticket (Result Failure Int)
+    | Replied Submission.Ticket (KlarApi.Reply Int)
 
 
 init : Context -> Maybe Int -> ( Model, Cmd Msg )
@@ -151,7 +151,7 @@ init ctx editing =
       , preview = Remote.NotAsked
       , asked = Nothing
       , ticket = 0
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "leave"
       , conflict = Nothing
       , resolver = ConflictResolver.init "leave-conflict"
       }
@@ -284,7 +284,7 @@ update ctx msg model =
         GotTypes result ->
             let
                 loaded =
-                    { model | types = Ui.settle model.types result }
+                    { model | types = Remote.settle model.types result }
 
                 start =
                     case ( result, model.editing ) of
@@ -313,7 +313,7 @@ update ctx msg model =
                     ( next, cmd, False )
 
                 Err _ ->
-                    ( { model | source = Ui.settle model.source result }, Cmd.none, Ui.expired result )
+                    ( { model | source = Remote.settle model.source result }, Cmd.none, Ui.expired result )
 
         GotPreview ticket result ->
             if ticket /= model.ticket then
@@ -321,7 +321,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | preview = Ui.settle model.preview result }, Cmd.none, Ui.expired result )
+                ( { model | preview = Remote.settle model.preview result }, Cmd.none, Ui.expired result )
 
         Reload ->
             ( { model | types = Remote.Loading, source = Remote.toMaybe model.source |> Maybe.map (\_ -> Remote.Loading) |> Maybe.withDefault model.source, asked = Nothing }
@@ -332,28 +332,28 @@ update ctx msg model =
         Save ->
             save ctx model
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError (fromServer >> chooseAbove ctx >> Api.toSubmission)) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError (chooseAbove ctx >> KlarApi.submissionError >> onTheForm)) form model.form
             in
             case result of
                 Ok id ->
-                    ( { model | form = Form.markClean state, writes = writes }
+                    ( { model | form = Form.markClean state, keys = keys }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Nav.pushUrl ctx.key (Route.href (Route.LeaveRequest id)) ]
                     , False
                     )
 
                 Err failure ->
-                    case ( failure.code == "conflict", model.editing, Remote.toMaybe model.source ) of
+                    case ( KlarApi.code failure == "conflict", model.editing, Remote.toMaybe model.source ) of
                         ( True, Just id, Just _ ) ->
                             -- the card stands above the form, and on a phone the button is far below it
                             ( { model
                                 | form = state
-                                , writes = writes
+                                , keys = keys
                                 , conflict = Just { yours = plainOf model.form, theirs = Remote.Loading }
                                 , resolver = ConflictResolver.reset model.resolver
                               }
@@ -365,12 +365,12 @@ update ctx msg model =
                             )
 
                         _ ->
-                            ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
+                            ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Ui.expired result )
 
         GotTheirs result ->
             case model.conflict of
                 Just conflict ->
-                    ( { model | conflict = Just { conflict | theirs = Ui.settle conflict.theirs result } }, Cmd.none, Ui.expired result )
+                    ( { model | conflict = Just { conflict | theirs = Remote.settle conflict.theirs result } }, Cmd.none, Ui.expired result )
 
                 Nothing ->
                     ( model, Cmd.none, False )
@@ -471,31 +471,43 @@ conflictView ctx model base =
 
 {-| By the button of a refused save: where the choice between the two versions is.
 -}
-chooseAbove : Context -> Failure -> Failure
+chooseAbove : Context -> Remote.Problem -> Remote.Problem
 chooseAbove ctx failure =
-    if failure.code == "conflict" then
-        { failure | message = Copy.Employee.conflictAbove (Ui.lang ctx) }
+    if KlarApi.code failure == "conflict" then
+        Remote.withDetail (Copy.Employee.conflictAbove (Ui.lang ctx)) failure
 
     else
         failure
 
 
-{-| Both date rules of the server land on the one period field.
+{-| Both date rules of the server land on the one period field; with both, it says the one for the
+first day.
 -}
-fromServer : Failure -> Failure
-fromServer failure =
-    let
-        rename key =
-            if key == "startDate" || key == "endDate" then
-                "dates"
+onTheForm : Submission.Error -> Submission.Error
+onTheForm error =
+    case error of
+        Submission.Rejected named ->
+            let
+                first =
+                    List.any (\p -> p.field == "startDate") named
+            in
+            Submission.Rejected
+                (List.filterMap
+                    (\p ->
+                        if p.field == "startDate" || (p.field == "endDate" && not first) then
+                            Just { p | field = "dates" }
 
-            else
-                key
+                        else if p.field == "endDate" then
+                            Nothing
 
-        keep ( key, message ) fields_ =
-            Dict.update (rename key) (\old -> Just (Maybe.withDefault message old)) fields_
-    in
-    { failure | fields = List.foldl keep Dict.empty (Dict.toList failure.fields |> List.sortBy Tuple.first |> List.reverse) }
+                        else
+                            Just p
+                    )
+                    named
+                )
+
+        Submission.Failed _ ->
+            error
 
 
 save : Context -> Model -> ( Model, Cmd Msg, Bool )
@@ -514,9 +526,6 @@ save ctx model =
                     payload =
                         body model request.values
 
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed "leave" payload model.writes
-
                     ( method, url ) =
                         case model.editing of
                             Just id ->
@@ -524,14 +533,11 @@ save ctx model =
 
                             Nothing ->
                                 ( "POST", "/api/leave/requests" )
+
+                    ( keys, cmd ) =
+                        Api.write (Ui.lang ctx) { method = method, url = url, body = Just payload } (D.field "id" D.int) (Replied request.ticket) model.keys
                 in
-                ( { model | form = attempt.state, writes = writes }
-                , Cmd.batch
-                    [ Cmd.map FormMsg attempt.cmd
-                    , Api.send (Ui.lang ctx) method url key payload (D.field "id" D.int) (Replied request.ticket)
-                    ]
-                , False
-                )
+                ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
             Nothing ->
                 ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, False )

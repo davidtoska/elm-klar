@@ -4,13 +4,14 @@ module Page.Issue.Settle exposing (conflicted, failed, saved)
 under the control, and a 409 that opens the conflict view (or marks the field).
 -}
 
-import Api exposing (Failure, IssueDetail)
+import Api exposing (IssueDetail)
 import Context exposing (Context, Out)
 import Copy
 import Copy.Failure
 import Copy.IssuePage as IP
 import Dict
 import Klar
+import Klar.Api as KlarApi
 import Klar.InlineEdit as InlineEdit
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
@@ -91,7 +92,7 @@ saved ctx generation change detail model =
             -- The list stays open while it saves; what was chosen meanwhile is sent now.
             let
                 ( again, sent ) =
-                    send ctx (labelsChange chosen) { withToast | labels = model.labels } |> addCmd cmd
+                    send (labelsChange chosen) { withToast | labels = model.labels } |> addCmd cmd
             in
             ( again, sent, [] )
 
@@ -99,46 +100,46 @@ saved ctx generation change detail model =
             ( withToast, cmd, [] )
 
 
-failed : Context -> Int -> Change -> Failure -> Model -> ( Model, Cmd Msg, List Out )
-failed ctx generation change failure model =
+failed : Context -> Int -> Change -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+failed ctx generation change problem model =
     if generation /= model.generation then
         ( model, Cmd.none, [] )
 
-    else if failure.code == "wipLimitReached" && change.field == "status" && ctx.can "board.override" then
-        Override.ask ctx change failure model
+    else if KlarApi.code problem == "wipLimitReached" && change.field == "status" && ctx.can "board.override" then
+        Override.ask ctx change problem model
 
-    else if failure.code == "conflict" then
+    else if KlarApi.code problem == "conflict" then
         -- The 409 carries the issue as it is now (Remote.extension "current"): no second GET.
-        case Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure) of
+        case Remote.extension "current" Api.issueDetailDecoder problem of
             Just current ->
                 conflicted ctx generation change current model
 
             Nothing ->
-                ( { model | saves = Dict.insert change.field (Failed (Copy.Failure.message (Settings.locale ctx.settings) failure)) model.saves }, Cmd.none, [] )
+                ( { model | saves = Dict.insert change.field (Failed (Copy.Failure.message (Settings.locale ctx.settings) problem)) model.saves }, Cmd.none, [] )
 
     else
         let
             message =
-                Dict.get change.field failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)
+                Dict.get change.field (KlarApi.fields problem) |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) problem)
 
             moved =
                 { model
                     | saves = Dict.insert change.field (Failed message) model.saves
                     , title =
                         if change.field == "title" then
-                            InlineEdit.failed (Api.toProblem failure) model.title
+                            InlineEdit.failed problem model.title
 
                         else
                             model.title
                     , due =
                         if change.field == "dueDate" then
-                            InlineEdit.failed (Api.toProblem failure) model.due
+                            InlineEdit.failed problem model.due
 
                         else
                             model.due
                 }
         in
-        ( moved, Cmd.none, endedBy failure )
+        ( moved, Cmd.none, endedBy problem )
 
 
 conflicted : Context -> Int -> Change -> IssueDetail -> Model -> ( Model, Cmd Msg, List Out )

@@ -1,8 +1,5 @@
 module Ui exposing
-    ( Attempt
-    , attemptAnswered
-    , attemptKey
-    , dateText
+    ( dateText
     , dateTimeText
     , days
     , driverTone
@@ -28,10 +25,9 @@ module Ui exposing
     , windowText
     )
 
-{-| Helpers every page shares: the Idempotency-Key of a write, the colour of a status and the way a server timestamp is shown.
+{-| Helpers every page shares: the colour of a status and the way a server timestamp is shown.
 -}
 
-import Api exposing (Failure)
 import Clock
 import Context exposing (Context)
 import Copy
@@ -44,54 +40,11 @@ import Klar.Format as Format
 import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.Money as Money
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Time
-
-
-
--- IDEMPOTENCY
-
-
-{-| The key and body of the last write that has no answer yet.
--}
-type alias Attempt =
-    Maybe { key : String, body : String }
-
-
-{-| A retry of the same body reuses the key of the attempt that got no answer, so the
-server cannot apply it twice; anything else gets the fresh key.
--}
-attemptKey : String -> Attempt -> String -> ( String, Attempt )
-attemptKey fresh attempt body =
-    case attempt of
-        Just previous ->
-            if previous.body == body then
-                ( previous.key, attempt )
-
-            else
-                ( fresh, Just { key = fresh, body = body } )
-
-        Nothing ->
-            ( fresh, Just { key = fresh, body = body } )
-
-
-{-| After a reply the key is spent, except when the server never answered (network,
-timeout, 5xx): then the user's retry must be the same write.
--}
-attemptAnswered : Maybe Failure -> Attempt -> Attempt
-attemptAnswered failure attempt =
-    case failure of
-        Just f ->
-            if f.status == 0 || f.status >= 500 then
-                attempt
-
-            else
-                Nothing
-
-        Nothing ->
-            Nothing
 
 
 
@@ -207,7 +160,7 @@ link settings path label =
     Link.view [ Link.settings settings ] (Link.internal path) label
 
 
-failureAlert : Settings.Settings -> Failure -> Html msg
+failureAlert : Settings.Settings -> Remote.Problem -> Html msg
 failureAlert settings failure =
     Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.settings settings ] (Failure.text (Settings.locale settings) failure)
 

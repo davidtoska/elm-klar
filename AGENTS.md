@@ -13,7 +13,7 @@ application with it; `README.md` is the front page of the package.
 
 - Vanilla Elm (0.19.1 to 0.19.3, built with 0.19.3). The library depends only on the
   official `elm/*` packages from the Elm team: core, html, browser, json, time, url (for
-  `AppShell` and `LeaveGuard`) and file (for `FileDrop` and the file fields of `Klar.Form`,
+  `AppShell`, `LeaveGuard` and `Klar.Api`) and file (for `FileDrop` and the file fields of `Klar.Form`,
   which hand the application the `File` values, and for the CSV export of `Klar.Table`,
   which saves its file with `File.Download.string`; the library never reads or sends a file).
   `svg`, `bytes`, `parser`, `regex` and `random` are allowed, added only when a component
@@ -66,7 +66,7 @@ npm test             # elm-test (do not run two at once in one directory)
 npm run format       # elm-format, then LF line endings and no byte order mark
 npm run gen:ai-docs  # rewrites ai/ from the doc comments (commit the result)
 npm run check:compat # Elm 0.19.1 and the oldest allowed dependencies (needs the network)
-npm start            # builds the website and all four Go apps on http://localhost:8000
+npm start            # builds the website and four of the Go apps on http://localhost:8000
 ```
 
 `package.json` owns the check sequence and individual commands. `npm run check`

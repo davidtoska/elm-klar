@@ -6,7 +6,6 @@ round number, so that an answer to an older request changes nothing. Both boards
 with whole-number ids and columns named by text.
 -}
 
-import Api exposing (Failure)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Kanban as Kanban
 import Klar.Locale exposing (Locale)
@@ -86,7 +85,7 @@ retry columnIds cardKey lane =
 {-| The answer to a request of a round. An older round changes nothing. On success the server's copy
 of the card (when there is one) replaces ours; on a refusal the card goes back and focus returns to it.
 -}
-answer : Ids String -> (card -> Int) -> Int -> Result Failure (Maybe card) -> Lane card -> ( Lane card, Cmd Kanban.Msg )
+answer : Ids String -> (card -> Int) -> Int -> Result Remote.Problem (Maybe card) -> Lane card -> ( Lane card, Cmd Kanban.Msg )
 answer columnIds cardKey round result lane =
     if round /= lane.round then
         ( lane, Cmd.none )
@@ -112,7 +111,7 @@ answer columnIds cardKey round result lane =
             Err failure ->
                 let
                     back =
-                        { lane | columns = lane.before, save = Remote.settle lane.save (Err (Api.failureProblem failure)) }
+                        { lane | columns = lane.before, save = Remote.settle lane.save (Err failure) }
                 in
                 ( back
                 , case lane.pending of

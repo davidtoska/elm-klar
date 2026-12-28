@@ -6,7 +6,7 @@ open and, once shared, the final rating
 tab then fails alone).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Review as Review exposing (EmployeeReview)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -30,14 +30,14 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure (List EmployeeReview))
+    = Got (Result Remote.Problem (List EmployeeReview))
     | Retry
     | GoalsMsg Goals.Msg
 
 
-init : Int -> Model
-init employeeId =
-    { reviews = Remote.NotAsked, goals = Goals.init employeeId }
+init : Context -> Int -> Model
+init ctx employeeId =
+    { reviews = Remote.NotAsked, goals = Goals.init ctx employeeId }
 
 
 load : Context -> Int -> Model -> ( Model, Cmd Msg )
@@ -57,7 +57,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | reviews = Ui.settle model.reviews result }, Cmd.none, Ui.expired result )
+            ( { model | reviews = Remote.settle model.reviews result }, Cmd.none, Ui.expired result )
 
         Retry ->
             ( { model | reviews = Remote.NotAsked }, Cmd.none, False )

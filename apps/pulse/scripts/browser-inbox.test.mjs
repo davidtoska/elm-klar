@@ -99,6 +99,39 @@ test('J12b all alerts of a service in one press, and Undo takes all back; silenc
   s.clean();
 });
 
+test('J12b Undo after a lost answer: the same alert acknowledged and taken back once more is carried out', { timeout: 150000 }, async () => {
+  await s.signIn('lead');
+  await rule('J12b undone', 'checkout');
+  await step(1);
+  await s.open('/alerts');
+  const waiting = async () => (await inbox()).some((r) => r.title === 'J12b undone');
+  // the server takes the first Undo back, and the page never hears it
+  await page.evaluate(`(() => {
+    const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener;
+    let first;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { if (url.endsWith('/api/alerts/unack')) first ??= this; return open.call(this, method, url, ...rest); };
+    XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+      if (type === 'error') this.lost = heard;
+      return listen.call(this, type, event => (this === first && type === 'load' ? this.lost : heard).call(this, event), ...rest);
+    };
+  })()`);
+  for (const heard of [false, true]) {
+    await pick('J12b undone');
+    await page.key('e');
+    await s.see('Acknowledged: J12b undone');
+    assert.equal(await waiting(), false);
+    await s.press('button', 'Undo');
+    await page.wait(`fetch('/api/alerts/inbox').then(r => r.json()).then(l => l.some(r => r.title === 'J12b undone'))`, heard ? 'the second Undo reached the server' : 'the first Undo reached the server');
+    if (!heard) {
+      await page.click(await s.mark(`document.querySelector('a[href="/services"]')`, 'the services'));
+      await page.wait(`location.pathname === '/services'`, 'another page');
+      await page.click(await s.mark(`document.querySelector('a[href="/alerts"]')`, 'the alert inbox'));
+      await s.see('J12b undone');
+    }
+  }
+  s.clean();
+});
+
 test('J12c declare from a row fills the first step; Merge into folds the incident into another', { timeout: 150000 }, async () => {
   await s.signIn('lead');
   await s.open('/alerts');

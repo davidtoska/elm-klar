@@ -13,7 +13,7 @@ the notes from the finished issues, and "Mark released", which asks where the op
 model draws the notes as a printed document.
 -}
 
-import Api exposing (Failure, Issue)
+import Api exposing (Issue)
 import Api.Releases as Api exposing (Detail, Release)
 import Context exposing (Context)
 import Copy
@@ -26,6 +26,7 @@ import Html.Attributes as Attr
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -71,8 +72,9 @@ type alias Model =
     , moveTo : Select.State Int
     , moveProblem : Bool
     , marking : Bool
-    , markFailure : Maybe Failure
-    , keys : Api.KeyBook
+    , markFailure : Maybe Remote.Problem
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -80,12 +82,12 @@ type Draft
     = NoDraft
     | Drafting
     | DraftEmpty
-    | DraftFailed Failure
+    | DraftFailed Remote.Problem
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
-    | GotOthers (Result Failure (List Release))
+    = GotDetail (Result Remote.Problem Detail)
+    | GotOthers (Result Remote.Problem (List Release))
     | TableMsg Table.Msg
     | OpenForm
     | ModalMsg Modal.Msg
@@ -94,14 +96,14 @@ type Msg
     | DropForm
     | FormMsg Form.Msg
     | AskDraft
-    | GotDraft (Result Failure String)
+    | GotDraft (Result Remote.Problem String)
     | Save
-    | Replied Submission.Ticket (Result Failure Detail)
+    | Replied Submission.Ticket (KlarApi.Reply Detail)
     | OpenMark
     | MarkMsg Modal.Msg
     | MoveToMsg (Select.Msg Int)
     | Mark
-    | Marked (Result Failure Detail)
+    | Marked (KlarApi.Reply Detail)
     | Reload
     | PrintNow
     | NoOp
@@ -124,7 +126,8 @@ init ctx id =
         , moveProblem = False
         , marking = False
         , markFailure = Nothing
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = KlarApi.keys (ctx.keySeed ++ "release")
+        , forms = KlarApi.keys (ctx.keySeed ++ "release-form")
         }
 
 
@@ -138,16 +141,11 @@ load model =
     ( { model | detail = Remote.refresh model.detail }, Api.get (path model) Api.detailDecoder GotDetail )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expired : Result Failure a -> Maybe Event
+expired : Result Remote.Problem a -> Maybe Event
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Event.Expired
 
             else
@@ -168,13 +166,13 @@ update ctx msg model =
             ( case ( model.behind, Remote.toMaybe model.detail, result ) of
                 ( Just _, Just before, Ok now ) ->
                     { model
-                        | detail = settle model.detail result
+                        | detail = Remote.settle model.detail result
                         , form = ReleaseForm.rebase before.release now.release model.form
                         , behind = Just (ReleaseForm.clashes l before.release now.release model.form)
                     }
 
                 _ ->
-                    { model | detail = settle model.detail result }
+                    { model | detail = Remote.settle model.detail result }
             , case result of
                 Ok d ->
                     if Api.planned d.release then
@@ -212,7 +210,7 @@ update ctx msg model =
                         ( modal, cmd ) =
                             Modal.open "release-edit" model.modal
                     in
-                    ( { model | modal = modal, form = ReleaseForm.fill d.release, behind = Nothing, draft = NoDraft }, Cmd.map ModalMsg cmd, Nothing )
+                    ( Api.newKeys { model | modal = modal, form = ReleaseForm.fill d.release, behind = Nothing, draft = NoDraft }, Cmd.map ModalMsg cmd, Nothing )
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
@@ -255,8 +253,8 @@ update ctx msg model =
             , Nothing
             )
 
-        GotDraft (Err failure) ->
-            ( { model | draft = DraftFailed failure }, Cmd.none, expired (Err failure) )
+        GotDraft (Err problem) ->
+            ( { model | draft = DraftFailed problem }, Cmd.none, expired (Err problem) )
 
         Save ->
             let
@@ -269,27 +267,24 @@ update ctx msg model =
                         body =
                             E.object (( "version", E.int d.release.version ) :: ReleaseForm.body request.values)
 
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                        ( sent, write ) =
+                            Api.write { method = "PUT", path = path model, body = Just body } Api.detailDecoder (Replied request.ticket) { model | form = attempt.state, behind = Nothing }
                     in
-                    ( { model | form = attempt.state, behind = Nothing, keys = keys }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.send { method = "PUT", path = path model, body = Just body, key = Just key } Api.detailDecoder (Replied request.ticket)
-                        ]
-                    , Nothing
-                    )
+                    ( sent, Cmd.batch [ Cmd.map FormMsg attempt.cmd, write ], Nothing )
 
                 _ ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply model
+
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (always (Copy.saved l)) result |> Result.mapError ReleaseForm.problem) ReleaseForm.form model.form
+                    Form.finish ticket (Result.map (always (Copy.saved l)) result |> Result.mapError KlarApi.submissionError) ReleaseForm.form settled.form
 
                 next =
-                    { model | form = form }
+                    { settled | form = form }
             in
             case result of
                 Ok d ->
@@ -297,20 +292,20 @@ update ctx msg model =
                         ( modal, close ) =
                             Modal.close model.modal
                     in
-                    ( { next | detail = Remote.Loaded d, modal = modal, keys = Api.keyDone model.keys }
+                    ( { next | detail = Remote.Loaded d, modal = modal }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg close ]
                     , Just (Event.Told (T.saved l))
                     )
 
-                Err failure ->
-                    if failure.status == 409 then
+                Err problem ->
+                    if Remote.kind problem == Remote.conflict then
                         -- Someone saved first: the page shows their version under the open form.
                         let
                             ( loaded, reload ) =
                                 load
                                     { next
                                         | behind =
-                                            if failure.code == "conflict" then
+                                            if KlarApi.code problem == "conflict" then
                                                 Just []
 
                                             else
@@ -338,7 +333,7 @@ update ctx msg model =
                 ( mark, cmd ) =
                     Modal.open "release-mark" model.mark
             in
-            ( { model | mark = mark, moveTo = Select.init "release-move-to", moveProblem = False, markFailure = Nothing, marking = False }, Cmd.map MarkMsg cmd, Nothing )
+            ( Api.newKeys { model | mark = mark, moveTo = Select.init "release-move-to", moveProblem = False, markFailure = Nothing, marking = False }, Cmd.map MarkMsg cmd, Nothing )
 
         MarkMsg inner ->
             let
@@ -367,39 +362,37 @@ update ctx msg model =
                                     [ ( "version", E.int d.release.version )
                                     , ( "moveOpenTo", Select.value model.moveTo |> Maybe.map E.int |> Maybe.withDefault E.null )
                                     ]
-
-                            ( key, keys ) =
-                                Api.keyFor body model.keys
                         in
-                        ( { model | marking = True, markFailure = Nothing, keys = keys }
-                        , Api.send { method = "POST", path = path model ++ "/release", body = Just body, key = Just key } Api.detailDecoder Marked
-                        , Nothing
-                        )
+                        { model | marking = True, markFailure = Nothing }
+                            |> Api.write { method = "POST", path = path model ++ "/release", body = Just body } Api.detailDecoder Marked
+                            |> (\( sent, cmd ) -> ( sent, cmd, Nothing ))
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        Marked (Ok d) ->
-            let
-                ( mark, cmd ) =
-                    Modal.close model.mark
-            in
-            ( { model | detail = Remote.Loaded d, mark = mark, marking = False, keys = Api.keyDone model.keys }
-            , Cmd.map MarkMsg cmd
-            , Just (Event.Told (T.released l d.release.name))
-            )
+        Marked reply ->
+            case Api.settle reply model of
+                ( settled, Ok d ) ->
+                    let
+                        ( mark, cmd ) =
+                            Modal.close settled.mark
+                    in
+                    ( { settled | detail = Remote.Loaded d, mark = mark, marking = False }
+                    , Cmd.map MarkMsg cmd
+                    , Just (Event.Told (T.released l d.release.name))
+                    )
 
-        Marked (Err failure) ->
-            let
-                ( loaded, reload ) =
-                    -- A 409 means that the release or its issues moved on: count again.
-                    if failure.status == 409 then
-                        load model
+                ( settled, Err problem ) ->
+                    let
+                        ( loaded, reload ) =
+                            -- A 409 means that the release or its issues moved on: count again.
+                            if Remote.kind problem == Remote.conflict then
+                                load settled
 
-                    else
-                        ( model, Cmd.none )
-            in
-            ( { loaded | marking = False, markFailure = Just failure }, reload, expired (Err failure) )
+                            else
+                                ( settled, Cmd.none )
+                    in
+                    ( { loaded | marking = False, markFailure = Just problem }, reload, expired (Err problem) )
 
         NoOp ->
             ( model, Cmd.none, Nothing )
@@ -709,8 +702,8 @@ overlays ctx model =
                             []
                    )
                 ++ (case model.markFailure of
-                        Just failure ->
-                            [ Alert.view [ Alert.tone Theme.Danger, Alert.id "release-mark-failed", Alert.settings settings ] (Copy.Failure.message l failure) ]
+                        Just problem ->
+                            [ Alert.view [ Alert.tone Theme.Danger, Alert.id "release-mark-failed", Alert.settings settings ] (Copy.Failure.message l problem) ]
 
                         Nothing ->
                             []
@@ -731,8 +724,8 @@ draftView settings l draft =
             DraftEmpty ->
                 Alert.view [ Alert.tone Theme.Info, Alert.id "release-draft-empty", Alert.settings settings ] (T.draftEmpty l)
 
-            DraftFailed failure ->
-                Alert.view [ Alert.tone Theme.Danger, Alert.id "release-draft-failed", Alert.settings settings ] (Copy.Failure.message l failure)
+            DraftFailed problem ->
+                Alert.view [ Alert.tone Theme.Danger, Alert.id "release-draft-failed", Alert.settings settings ] (Copy.Failure.message l problem)
 
             _ ->
                 Html.text ""

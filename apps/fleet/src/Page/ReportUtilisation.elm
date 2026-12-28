@@ -6,7 +6,7 @@ table's footer is worked out in the same way as the headline and is equal to it.
 all the way; only the chart draws them as numbers.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Utilisation as Utilisation exposing (Report, Row)
 import Context exposing (Context)
 import Copy
@@ -37,7 +37,7 @@ type alias Model =
 
 type Msg
     = FrameMsg Frame.Msg
-    | GotData (Result Failure Report)
+    | GotData (Result Remote.Problem Report)
     | Group String
     | Retry
     | TableMsg Table.Msg
@@ -46,7 +46,7 @@ type Msg
 {-| What Main does after a step: an address to go to, and a failure that may end the session.
 -}
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -110,7 +110,7 @@ update msg model =
         GotData result ->
             let
                 step =
-                    idle { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) } Cmd.none
+                    idle { model | data = Remote.settle model.data result } Cmd.none
             in
             case result of
                 Err f ->

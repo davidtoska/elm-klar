@@ -2,6 +2,10 @@ module ClockTest exposing (suite)
 
 import Clock
 import Expect
+import Json.Encode as E
+import Klar.Locale as Locale
+import Klar.Settings as Settings
+import Klar.Theme as Theme
 import Test exposing (Test, describe, test)
 import Time
 
@@ -31,6 +35,19 @@ suite =
                         Time.toHour zone (Time.millisToPosix (minutes * 60000))
                 in
                 Expect.equal [ 1, 3, 18 ] [ hourAt 10, hourAt 1500, hourAt 2500 ]
+        , test "what somebody has not chosen is the browser's, not what the person before chose" <|
+            \_ ->
+                let
+                    after language =
+                        let
+                            flags =
+                                E.object [ ( "language", E.string language ), ( "preferences", E.string """{"locale":"nb","mode":"dark","density":"compact"}""" ) ]
+                        in
+                        Clock.unchosen (Clock.browserSettings flags) (Clock.initialSettings flags)
+                            |> (\settings -> ( Locale.toCode (Settings.locale settings), Settings.mode settings, Settings.density settings == Settings.density Settings.default ))
+                in
+                List.map after [ "en-GB", "nn-NO" ]
+                    |> Expect.equal [ ( "en", Theme.Light, True ), ( "nb", Theme.Light, True ) ]
         , test "no steps is UTC" <|
             \_ -> Expect.equal 0 (Time.toHour (Clock.zone []) (Time.millisToPosix 0))
         ]

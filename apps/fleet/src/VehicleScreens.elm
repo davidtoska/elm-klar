@@ -1,16 +1,16 @@
-module VehicleScreens exposing (Env, Model, Msg, Step, dirty, enter, init, overlays, update, view)
+module VehicleScreens exposing (Env, Model, Msg, Step, dirty, enter, init, isOfRoute, overlays, update, view)
 
 {-| The vehicle screens as Main sees them (plan screens 20-22): the list, one vehicle and the form.
 Main holds one `Model`, hands it an `Env` and takes back a `Step`, as for the driver screens.
 -}
 
-import Api exposing (Failure)
 import Api.Vehicles as Vehicles
 import Context exposing (Context)
 import Copy.Vehicles as Words
 import Html exposing (Html)
 import Kinds
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Lists
 import Page.NotFound as NotFound
 import Page.Vehicle as Vehicle
@@ -39,7 +39,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -177,6 +177,18 @@ update env ctx msg model =
 
                 Nothing ->
                     idle env model Cmd.none
+
+
+{-| Whether a message belongs to the page of one route: every visit opens a new one.
+-}
+isOfRoute : Msg -> Bool
+isOfRoute msg =
+    case msg of
+        ListMsg _ ->
+            False
+
+        _ ->
+            True
 
 
 overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)

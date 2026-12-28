@@ -40,19 +40,18 @@ label settings session =
             session.zoneName
 
 
-{-| The settings a session starts with: the stored preferences, or, for a guardian who has stored none,
+{-| The settings a session starts with: the stored preferences, and the browser's (`Flags.browser`) for what the
+person has not chosen, not what the last person at this machine chose. A guardian who has stored none gets
 the language the school has on record for them (`guardians.language`).
 -}
-startSettings : Session -> Settings -> Settings
-startSettings session settings =
+startSettings : Settings -> Session -> Settings -> Settings
+startSettings browser session settings =
     let
         base =
-            case session.language |> Maybe.andThen Locale.fromCode of
-                Just locale ->
-                    Settings.withLocale locale settings
-
-                Nothing ->
-                    settings
+            settings
+                |> Settings.withLocale (session.language |> Maybe.andThen Locale.fromCode |> Maybe.withDefault (Settings.locale browser))
+                |> Settings.withMode (Settings.mode browser)
+                |> Settings.withDensity (Settings.density browser)
     in
     -- stored preferences win over the school's record; the decoder accepts null and then changes nothing
     Decode.decodeValue (Settings.preferencesDecoder base) session.preferences

@@ -5,11 +5,9 @@ any, the times of the chosen day, and the zone they are read in. The page of a n
 that moves a booking both draw it.
 -}
 
-import Api exposing (Failure)
 import Api.PublicBooking as Public exposing (Zone)
 import Copy.Book as Copy
 import Html exposing (Html)
-import Http
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
@@ -17,7 +15,7 @@ import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
@@ -45,9 +43,9 @@ type alias Model =
 
 type Msg
     = GotName Time.ZoneName
-    | GotZones (Result Failure (List Zone))
-    | GotZone String (Result Http.Error Time.Zone)
-    | GotSlots { from : Date, to : Date } String (Result Failure (List Int))
+    | GotZones (Result Problem (List Zone))
+    | GotZone String (Result Problem Time.Zone)
+    | GotSlots { from : Date, to : Date } String (Result Problem (List Int))
     | CalendarMsg Calendar.Msg
     | SelectMsg (Select.Msg String)
     | Pick Int
@@ -141,7 +139,7 @@ update msg model =
         GotZones result ->
             let
                 next =
-                    { model | zones = Remote.settle model.zones (Result.mapError Api.toProblem result) }
+                    { model | zones = Remote.settle model.zones result }
             in
             case model.wanted of
                 Just name ->
@@ -173,7 +171,7 @@ update msg model =
 
         GotSlots days name result ->
             if Just days == Slots.window model.days (Calendar.visibleRange model.calendar) && name == model.zoneName then
-                ( first { model | slots = Remote.settle model.slots (Result.mapError Api.toProblem result) }, Cmd.none )
+                ( first { model | slots = Remote.settle model.slots result }, Cmd.none )
 
             else
                 ( model, Cmd.none )

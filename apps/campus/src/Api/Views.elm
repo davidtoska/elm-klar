@@ -1,37 +1,14 @@
-module Api.Views exposing (bulk, bulkCount, countDecoder, getViews, putViews, revertExcuse, viewsDecoder)
+module Api.Views exposing (bulk, bulkCount, countDecoder, revertExcuse)
 
-{-| Saved views per user and list, and the bulk actions of the students list.
+{-| The bulk actions of the students list, and the Undo of a bulk excuse.
 -}
 
 import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
-import Klar.SavedViews as SavedViews exposing (SavedView)
-
-
-{-| `{ "views": [...] }`, or `null` when the person never saved any.
--}
-viewsDecoder : Decoder (Maybe (List SavedView))
-viewsDecoder =
-    Decode.field "views" (Decode.nullable (Decode.list SavedViews.decoder))
-
-
-getViews : String -> String -> (Result Api.Failure (Maybe (List SavedView)) -> msg) -> Cmd msg
-getViews language list toMsg =
-    Api.get language ("/api/saved-views/" ++ list) viewsDecoder toMsg
-
-
-putViews : String -> String -> String -> List SavedView -> (Result Api.Failure (Maybe (List SavedView)) -> msg) -> Cmd msg
-putViews language key list views toMsg =
-    Api.request
-        { language = language
-        , method = "PUT"
-        , path = "/api/saved-views/" ++ list
-        , key = key
-        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode views ) ])
-        , decoder = viewsDecoder
-        , toMsg = toMsg
-        }
+import Klar.Api as KlarApi
+import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 
 
 countDecoder : Decoder Int
@@ -39,16 +16,15 @@ countDecoder =
     Decode.field "count" Decode.int
 
 
-{-| Take a bulk excuse back; the answer is how many marks are what they were. `seed` tells one page load and
-place from another: the same key would replay the first answer instead of "already undone".
+{-| Take a bulk excuse back; the answer is how many marks are what they were. The server does it once, so a retry
+after a lost answer is the same write.
 -}
-revertExcuse : String -> String -> Int -> (Result Api.Failure Int -> msg) -> Cmd msg
-revertExcuse seed language batch toMsg =
-    Api.request
+revertExcuse : Locale -> Int -> (KlarApi.Reply Int -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+revertExcuse language batch toMsg =
+    Api.write
         { language = language
         , method = "POST"
         , path = "/api/attendance/batches/" ++ String.fromInt batch ++ "/revert"
-        , key = "campus-undo-excuse-" ++ seed ++ "-" ++ String.fromInt batch
         , body = Just (Encode.object [])
         , decoder = countDecoder
         , toMsg = toMsg
@@ -57,26 +33,19 @@ revertExcuse seed language batch toMsg =
 
 {-| How many students a selection holds, asked of the server (`body` is the selection).
 -}
-bulkCount : String -> Encode.Value -> (Result Api.Failure Int -> msg) -> Cmd msg
+bulkCount : Locale -> Encode.Value -> (Result Remote.Problem Int -> msg) -> Cmd msg
 bulkCount language body toMsg =
-    Api.request
-        { language = language
-        , method = "POST"
-        , path = "/api/students/bulk/count"
-        , key = ""
-        , body = Just body
-        , decoder = countDecoder
-        , toMsg = toMsg
-        }
+    Api.query { language = language, path = "/api/students/bulk/count", body = body, decoder = countDecoder, toMsg = toMsg }
 
 
-bulk : String -> String -> Encode.Value -> (Result Api.Failure Int -> msg) -> Cmd msg
-bulk language key body toMsg =
-    Api.request
+{-| It says which group or status the students shall have, so every press is a new write.
+-}
+bulk : Locale -> Encode.Value -> (KlarApi.Reply Int -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+bulk language body toMsg =
+    Api.writeAnew
         { language = language
         , method = "POST"
         , path = "/api/students/bulk"
-        , key = key
         , body = Just body
         , decoder = countDecoder
         , toMsg = toMsg

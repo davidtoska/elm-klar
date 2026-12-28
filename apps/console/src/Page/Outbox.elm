@@ -8,12 +8,12 @@ rendered from its Markdown.
 
 import Api
 import Api.Admin as Admin exposing (OutboxRow)
-import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy.Admin as Texts
 import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
@@ -22,16 +22,17 @@ import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 
 
@@ -46,7 +47,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg OutboxRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer OutboxRow))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer OutboxRow))
     | Open OutboxRow
     | DrawerMsg Drawer.Msg
     | CloseDrawer
@@ -93,11 +94,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -168,15 +169,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl (basePath model.tenant) (listParams locale request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Admin.outboxDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl (basePath model.tenant) (listParams locale request) request) (KlarApi.pageDecoder Admin.outboxDecoder))
+                        (Answered request)
                 )
                 step.requests
         )

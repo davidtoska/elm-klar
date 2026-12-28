@@ -6,7 +6,6 @@ environments. A revert makes a new version equal to the chosen one; the dialog a
 production needs.
 -}
 
-import Api
 import Api.FlagExtras as Extras exposing (Version)
 import Api.Flags as Flags exposing (Env)
 import Context exposing (Context, Out(..))
@@ -15,6 +14,7 @@ import Flag.Fields as Fields
 import Flag.Words as Words
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Card as Card
@@ -32,6 +32,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Transport
 import Url.Builder
 
 
@@ -45,19 +46,19 @@ type alias Model =
     , target : Int
     , comment : String
     , problem : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List Version))
+    = Got (Result Remote.Problem (List Version))
     | TableMsg Table.Msg
     | Ask Int
     | CommentChanged String
     | Confirm
     | Cancel
     | DialogMsg ConfirmDialog.Msg
-    | Reverted Int (Result Api.Failure Env)
+    | Reverted Int (KlarApi.Reply Env)
     | Retry
 
 
@@ -77,7 +78,7 @@ init config =
     , target = 0
     , comment = ""
     , problem = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -88,15 +89,9 @@ enter context model =
 
 fetch : Context -> Model -> Cmd Msg
 fetch context model =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Url.Builder.absolute [ "api", "flags", model.flagKey, "environments", model.env, "versions" ] []
-        , key = ""
-        , body = Nothing
-        , decoder = Extras.versionsDecoder
-        , toMsg = Got
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get (Url.Builder.absolute [ "api", "flags", model.flagKey, "environments", model.env, "versions" ] []) Extras.versionsDecoder)
+        Got
 
 
 current : Model -> Int
@@ -120,11 +115,11 @@ update context msg model =
             ( { model | versions = Remote.Loaded versions }, Cmd.none, [] )
 
         Got (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ Tell SessionEnded ] )
 
             else
-                ( { model | versions = Remote.settle model.versions (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                ( { model | versions = Remote.settle model.versions (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | versions = Remote.refresh model.versions }, fetch context model, [] )
@@ -169,32 +164,33 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = Url.Builder.absolute [ "api", "flags", model.flagKey, "environments", model.env, "versions", String.fromInt model.target, "revert" ] []
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "version", Encode.int (current model) )
+                                        , ( "comment", Encode.string (String.trim model.comment) )
+                                        ]
+                                    )
+                            }
+                            Flags.envDecoder
+                            model.keys
                 in
                 ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "POST"
-                    , path = Url.Builder.absolute [ "api", "flags", model.flagKey, "environments", model.env, "versions", String.fromInt model.target, "revert" ] []
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "version", Encode.int (current model) )
-                                , ( "comment", Encode.string (String.trim model.comment) )
-                                ]
-                            )
-                    , decoder = Flags.envDecoder
-                    , toMsg = Reverted model.target
-                    }
+                , Transport.send (Settings.locale context.settings) request (Reverted model.target)
                 , []
                 )
 
-        Reverted n result ->
+        Reverted n reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok env ->
@@ -208,11 +204,11 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ Tell SessionEnded ] )
 
                     else
-                        ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, [] )
+                        ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }, Cmd.none, [] )
 
 
 

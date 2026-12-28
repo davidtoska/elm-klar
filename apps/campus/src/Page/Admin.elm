@@ -47,7 +47,7 @@ enter context nonce route query kept =
             Page.Audit.enter context query page |> auditOf
 
         ( Route.AuditLog, _ ) ->
-            Page.Audit.enter context query Page.Audit.init |> auditOf
+            Page.Audit.enter context query (Page.Audit.init nonce) |> auditOf
 
         ( Route.AdminSchool, _ ) ->
             Page.School.init context nonce |> (\( page, cmd ) -> ( SchoolScreen page, Cmd.map SchoolMsg cmd, Ui.NoEffect ))

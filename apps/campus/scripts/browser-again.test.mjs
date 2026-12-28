@@ -1,9 +1,10 @@
 // The way on after something went wrong (campus-g2-1 and g2-2): a late save that is refused shows the record as it
-// is now and the next save works, and a list of a form that could not be read is read again.
+// is now and the next save works, a list of a form that could not be read is read again, a refusal is told once, and a
+// press whose answer was lost can be pressed again.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, toast, goto, signIn, checkPage, problems, englishBrowser } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, toast, goto, signIn, loseAnswer, checkPage, problems, englishBrowser } from './server.mjs';
 
 let server, page, url, astrid;
 before(async () => {
@@ -247,5 +248,144 @@ test('a new form opened without the network: each list has its own "Try again"',
     assert.deepEqual(await checkPage(page), []);
     await page.key('Escape');
   }
+  clean();
+});
+
+// ---- a refusal is told once, and what is pressed again after a lost answer
+
+const refusal = (page) => problems(page, /status of 422|Failed to load resource/);
+const clickText = async (selector, text) => {
+  const found = `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.innerText.includes(${JSON.stringify(text)}) && !e.disabled)`;
+  await page.wait(`!!${found}`, `"${text}" in ${selector}`);
+  await page.evaluate(`${found}.click()`);
+};
+const cell = (grid, row, column) => `document.querySelectorAll('${grid} [role=row]')[${row}].querySelectorAll('[role=gridcell]')[${column}]`;
+const typeInCell = async (grid, row, title, typed) => {
+  await page.wait(`document.querySelectorAll('${grid} [role=gridcell]').length > 6`, 'the grid');
+  const column = await page.evaluate(`[...document.querySelectorAll('${grid} [role=columnheader]')].findIndex((h) => h.innerText.includes(${JSON.stringify(title)}))`);
+  assert.ok(column > 0, `the column ${title}`);
+  const spot = await page.evaluate(`(() => { const c = ${cell(grid, row, column)}; c.scrollIntoView({ block: 'center', inline: 'center' }); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
+  await page.wait(`${cell(grid, row, column)}.contains(document.activeElement) && document.activeElement.matches('input, textarea')`, 'the focus in the cell');
+  await page.send('Input.insertText', { text: typed });
+  await page.wait(`document.activeElement.value?.length === ${typed.length}`, 'the typed text');
+  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await page.key('Enter');
+  await page.wait(`${cell(grid, row, column)}.innerText.includes(${JSON.stringify(typed.slice(0, 5).trim())})`, 'the text in the cell');
+};
+const times = (text, part) => text.split(part).length - 1;
+
+test('the student page: a note, and then the student is withdrawn', { timeout: 120000 }, async () => {
+  const student = (await read('/api/students?status=active&pageSize=50')).items[3];
+  await signIn(page, url, people.astrid, `/students/${student.id}?tab=notes`);
+  await page.wait('!!document.querySelector("#notes-body")', 'the notes');
+  await page.click('#notes-body');
+  await page.send('Input.insertText', { text: 'Moves in January.' });
+  await page.click('#notes-add');
+  await page.wait('document.querySelector("#student-notes")?.innerText.includes("Moves in January.")', 'the note');
+  await page.click('#student-withdraw');
+  await page.wait('!!document.querySelector("#student-withdraw-reason")', 'the question');
+  await page.text('#student-withdraw-reason', 'Moves away');
+  await clickText('[role=alertdialog] button', 'Withdraw');
+  await page.wait('!document.querySelector("[role=alertdialog]")', 'the question to close');
+  assert.equal((await read(`/api/students/${student.id}`)).status, 'withdrawn');
+  clean();
+});
+
+test('the gradebook: a refused score is told once, with its cell', { timeout: 120000 }, async () => {
+  const { id } = (await read('/api/gradebooks')).items.find((g) => g.name === 'Mathematics 10-2');
+  const path = `/api/sections/${id}/gradebook`;
+  const book = await read(path);
+  const test4 = book.assessments.find((a) => a.title === 'Test 4');
+  const row = book.students.findIndex((s) => !s.scores.some((c) => c.assessmentId === test4.id && c.pointsX10 !== null));
+  await signIn(page, url, people.ingrid, `/gradebook/${id}`);
+  await typeInCell('#gradebook-grid', row + 1, 'Test 4', '15');
+  await see(page, '1 unsaved cell.');
+  // somebody lowers the maximum meanwhile, which the page has not heard of
+  await write('PUT', `${path}/setup`, {
+    categories: book.categories.map((c) => ({ id: c.id, version: c.version, name: c.name, weight: c.weight, dropLowest: c.dropLowest })),
+    assessments: book.assessments.map((a) => ({ id: a.id, version: a.version, title: a.title, category: book.categories.findIndex((c) => c.id === a.categoryId), maxPointsX10: a.id === test4.id ? 100 : a.maxPointsX10, dueOn: a.dueOn, counts: a.counts, published: a.published })),
+  });
+  await page.click('#gradebook-save');
+  await page.wait('!!document.querySelector("#gradebook-error")', 'the refusal');
+  const text = await page.evaluate('document.querySelector("#gradebook-error").innerText');
+  assert.equal(times(text, 'over the maximum'), 1, text);
+  assert.ok(text.includes(`Test 4, ${book.students[row].firstName} ${book.students[row].lastName}: `), text);
+  assert.deepEqual(refusal(page), []);
+});
+
+test('the final grades: a refusal is told once', { timeout: 120000 }, async () => {
+  const { id } = (await read('/api/gradebooks')).items.find((g) => g.name.startsWith('Physics 11'));
+  await signIn(page, url, people.astrid, `/gradebook/${id}`);
+  await clickText('[role=tab]', 'Final grades');
+  await typeInCell('#final-grid', 1, 'Comment', 'Long. '.repeat(400));
+  await clickText('#final-save', '');
+  await page.wait('!!document.querySelector("#final-error")', 'the refusal');
+  const text = await page.evaluate('document.querySelector("#final-error").innerText');
+  assert.equal(times(text, 'The text is too long.'), 1, text);
+  assert.deepEqual(refusal(page), []);
+});
+
+test('a message whose send got no answer is sent once, and the next press says so', { timeout: 120000 }, async () => {
+  const audience = [{ kind: 'school', id: 0 }];
+  const draft = async (subject) => (await api(url, astrid, 'POST', '/api/messages', { version: 0, subject, body: 'Bring skates.', subjectNb: '', bodyNb: '', audience })).body;
+  const press = async () => {
+    await page.wait('document.querySelector("#message-send")?.disabled === false', 'the button that sends');
+    await page.click('#message-send');
+    await clickText('[role=alertdialog] button', 'Send the message');
+  };
+  const lost = async (subject) => {
+    const { id } = await draft(subject);
+    await signIn(page, url, people.astrid, `/messages/${id}`);
+    await value('#message-subject', subject);
+    await loseAnswer(page, 'POST', `/api/messages/${id}/send`);
+    await press();
+    await page.wait('!!document.querySelector("#message-failure") && window.__lost === 200', 'the failure');
+    assert.equal((await read(`/api/messages/${id}`)).status, 'sent');
+    await page.wait('!document.querySelector("[role=alertdialog]")', 'the question to close');
+    return id;
+  };
+  const id = await lost('Skating day');
+  await press();
+  await toast(page, 'Message sent');
+  await see(page, 'Read by recipients');
+  assert.equal((await read(`/api/audit?entity=message&action=message.send&pageSize=100`)).items.filter((e) => e.entityId === id).length, 1);
+  clean();
+
+  // what is written after that is another message than the one that went out, and the page does not pretend otherwise
+  const other = await lost('Skiing day');
+  await page.text('#message-subject', 'Skiing day, changed');
+  await press();
+  await see(page, 'This message has been sent and can no longer be changed.');
+  assert.equal((await read(`/api/messages/${other}`)).subject, 'Skiing day');
+  clean();
+});
+
+test('a bulk excuse whose answer was lost and that somebody undid is done when it is asked for again', { timeout: 120000 }, async () => {
+  const filter = 'from=2026-12-01&to=2026-12-14&status=absent';
+  const total = async () => (await read(`/api/attendance/log?${filter}`)).total;
+  const before = await total();
+  assert.ok(before > 0);
+  await signIn(page, url, people.astrid, `/attendance/log?${filter}`);
+  await page.wait(`document.querySelectorAll('input[type=checkbox][aria-label^="Select "]').length > 1`, 'the rows');
+  await page.evaluate(`document.querySelector('input[type=checkbox][aria-label*="all" i]').click()`);
+  await page.text('#log-reason', 'Storm');
+  await loseAnswer(page, 'POST', '/api/attendance/log/excuse');
+  const press = async () => {
+    await page.click('#log-excuse');
+    await see(page, `Mark ${before} as excused?`);
+    await clickText('[role=alertdialog] button', 'Mark excused');
+  };
+  await press();
+  await page.wait('window.__lost === 200', 'the lost answer');
+  await clickText('[role=alertdialog] button', 'Cancel');
+  await page.wait('!document.querySelector("[role=alertdialog]")', 'the question to close');
+  assert.equal(await total(), 0, 'the first press was heard');
+  const batch = (await read('/api/audit?action=attendance.excuse')).items[0].entityId;
+  await write('POST', `/api/attendance/batches/${batch}/revert`, {});
+  assert.equal(await total(), before);
+  await press();
+  await toast(page, 'marked as excused');
+  assert.equal(await total(), 0, 'the second press was done too');
   clean();
 });

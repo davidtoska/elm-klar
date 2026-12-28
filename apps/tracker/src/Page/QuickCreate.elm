@@ -13,7 +13,7 @@ module Page.QuickCreate exposing
 medium priority. The full form is one link away.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy
 import Copy.Failure
@@ -23,6 +23,7 @@ import Discard
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -44,7 +45,8 @@ type alias Model =
     , projects : Remote (List Api.Project)
     , busy : Bool
     , problem : Maybe String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -73,13 +75,13 @@ type Msg
     = DialogMsg Modal.Msg
     | ProjectMsg (Select.Msg Int)
     | Title String
-    | GotProjects (Result Failure (List Api.Project))
+    | GotProjects (Result Remote.Problem (List Api.Project))
     | Submit
     | Cancel
     | DiscardMsg Discard.Msg
     | Drop
     | OpenFull
-    | Reply (Result Failure Api.IssueDetail)
+    | Reply (KlarApi.Reply Api.IssueDetail)
 
 
 init : String -> Model
@@ -91,7 +93,8 @@ init prefix =
     , projects = Remote.NotAsked
     , busy = False
     , problem = Nothing
-    , keys = Api.newKeyBook prefix
+    , keys = KlarApi.keys prefix
+    , forms = KlarApi.keys (prefix ++ "form")
     }
 
 
@@ -103,18 +106,19 @@ open ctx model =
         ( modal, cmd ) =
             Modal.open "" model.modal
     in
-    ( { model
-        | modal = modal
-        , title = ""
-        , problem = Nothing
-        , busy = False
-        , projects =
-            if Remote.isLoaded model.projects then
-                model.projects
+    ( Api.newKeys
+        { model
+            | modal = modal
+            , title = ""
+            , problem = Nothing
+            , busy = False
+            , projects =
+                if Remote.isLoaded model.projects then
+                    model.projects
 
-            else
-                Remote.Loading
-      }
+                else
+                    Remote.Loading
+        }
     , Cmd.batch
         [ Cmd.map DialogMsg cmd
         , if Remote.isLoaded model.projects then
@@ -178,7 +182,7 @@ update ctx msg model =
             let
                 ( next, cmd ) =
                     chooseProject ctx
-                        ( { model | projects = Remote.settle model.projects (result |> Result.map (List.filter (not << .archived)) |> Result.mapError Api.failureProblem) }
+                        ( { model | projects = Remote.settle model.projects (Result.map (List.filter (not << .archived)) result) }
                         , Cmd.none
                         )
             in
@@ -222,37 +226,35 @@ update ctx msg model =
                         let
                             body =
                                 E.object [ ( "projectId", E.int project ), ( "title", E.string title ) ]
-
-                            ( key, keys ) =
-                                Api.keyFor body model.keys
                         in
-                        ( { model | busy = True, problem = Nothing, keys = keys }
-                        , Api.send { method = "POST", path = "issues", body = Just body, key = Just key } Api.issueDetailDecoder Reply
-                        , Nothing
-                        )
+                        { model | busy = True, problem = Nothing }
+                            |> Api.write { method = "POST", path = "issues", body = Just body } Api.issueDetailDecoder Reply
+                            |> withoutEvent
 
                 ( Nothing, _ ) ->
                     ( { model | problem = Just (Copy.project l ++ ": " ++ CopyForm.required l) }, Cmd.none, Nothing )
 
-        Reply (Ok detail) ->
-            let
-                ( modal, cmd ) =
-                    Modal.close model.modal
-            in
-            ( { model | modal = modal, busy = False, title = "", keys = Api.keyDone model.keys }
-            , Cmd.map DialogMsg cmd
-            , Just (Created detail)
-            )
+        Reply reply ->
+            case Api.settle reply model of
+                ( settled, Ok detail ) ->
+                    let
+                        ( modal, cmd ) =
+                            Modal.close settled.modal
+                    in
+                    ( { settled | modal = modal, busy = False, title = "" }
+                    , Cmd.map DialogMsg cmd
+                    , Just (Created detail)
+                    )
 
-        Reply (Err failure) ->
-            ( { model | busy = False, problem = Just (firstMessage (Settings.locale ctx.settings) failure) }
-            , Cmd.none
-            , if failure.status == 401 then
-                Just Expired
+                ( settled, Err problem ) ->
+                    ( { settled | busy = False, problem = Just (firstMessage (Settings.locale ctx.settings) problem) }
+                    , Cmd.none
+                    , if KlarApi.sessionEnded problem then
+                        Just Expired
 
-              else
-                Nothing
-            )
+                      else
+                        Nothing
+                    )
 
 
 messages : Discard.Messages Msg
@@ -265,14 +267,14 @@ withoutEvent ( model, cmd ) =
     ( model, cmd, Nothing )
 
 
-firstMessage : Locale -> Failure -> String
-firstMessage l failure =
-    case Dict.values failure.fields of
+firstMessage : Locale -> Remote.Problem -> String
+firstMessage l problem =
+    case Dict.values (KlarApi.fields problem) of
         message :: _ ->
             message
 
         [] ->
-            Copy.Failure.message l failure
+            Copy.Failure.message l problem
 
 
 overlays : Context -> Model -> List (Overlay Msg)

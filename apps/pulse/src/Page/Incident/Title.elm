@@ -40,7 +40,7 @@ confirmed l detail { before, after } =
 {-| A conflict is one that can be tried again: about the title when somebody else changed it, and otherwise not about the
 title at all.
 -}
-refused : Locale -> Maybe Detail -> Api.Failure -> InlineEdit.State -> InlineEdit.State
+refused : Locale -> Maybe Detail -> Remote.Problem -> InlineEdit.State -> InlineEdit.State
 refused l current failure state =
     case current of
         Just detail ->
@@ -48,10 +48,10 @@ refused l current failure state =
                 told l detail state
 
             else
-                again failure.message (Locale.pick l { en = "The title is as it was. Try again to save yours.", nb = "Tittelen er som før. Prøv igjen for å lagre din." }) state
+                again (Api.explain l failure) (Locale.pick l { en = "The title is as it was. Try again to save yours.", nb = "Tittelen er som før. Prøv igjen for å lagre din." }) state
 
         Nothing ->
-            InlineEdit.failed (Api.toProblem failure) state
+            InlineEdit.failed failure state
 
 
 told : Locale -> Detail -> InlineEdit.State -> InlineEdit.State

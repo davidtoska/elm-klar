@@ -5,7 +5,7 @@ server. Built as `Page.Events` describes; it has no saved views, and it asks for
 the sites once, before the list, because the filters in the address need them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit
 import Api.People as People exposing (Person)
 import Browser.Navigation as Nav
@@ -50,8 +50,8 @@ type alias Model =
 type Msg
     = ListMsg (ServerList.Msg Person)
     | GotRows ServerList.Request (Result Problem (ServerList.Answer Person))
-    | GotDepartments (Result Failure (List String))
-    | GotSites (Result Failure (List { value : String, label : String }))
+    | GotDepartments (Result Problem (List String))
+    | GotSites (Result Problem (List { value : String, label : String }))
     | Refresh
     | ExportCsv
     | GotCsv (Result Problem String)

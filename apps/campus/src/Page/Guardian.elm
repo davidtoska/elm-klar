@@ -14,6 +14,7 @@ import Copy
 import Copy.People as People
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Card as Card
@@ -59,7 +60,7 @@ type alias Model =
     , base : Maybe Guardian
     , latest : Remote Guardian
     , conflict : Conflict.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -71,7 +72,7 @@ type Tab
 
 
 type Msg
-    = Got (Result Api.Failure Guardian)
+    = Got (Result Remote.Problem Guardian)
     | Reload
     | TabsMsg (Tabs.Msg Tab)
     | ChildrenMsg Table.Msg
@@ -82,8 +83,8 @@ type Msg
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Guardian)
-    | GotLatest (Result Api.Failure Guardian)
+    | Saved Submission.Ticket (KlarApi.Reply Guardian)
+    | GotLatest (Result Remote.Problem Guardian)
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
 
@@ -112,7 +113,7 @@ init context nonce query id =
         , base = Nothing
         , latest = Remote.NotAsked
         , conflict = Conflict.init "guardian-conflict"
-        , keys = Api.initKeys nonce
+        , keys = KlarApi.keys nonce
         }
         |> Tuple.mapSecond (\cmd -> Cmd.batch [ load context id Got, cmd ])
 
@@ -142,18 +143,9 @@ activate context model =
             ( model, Cmd.none )
 
 
-load : Context -> Int -> (Result Api.Failure Guardian -> Msg) -> Cmd Msg
+load : Context -> Int -> (Result Remote.Problem Guardian -> Msg) -> Cmd Msg
 load context id toMsg =
     Ui.get context.settings ("/api/guardians/" ++ String.fromInt id) Api.Guardians.guardianDecoder toMsg
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -250,19 +242,18 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = "PUT"
-                        , path = "/api/guardians/" ++ String.fromInt model.id
-                        , key = key
-                        , body = Just (Spec.encode (model.base |> Maybe.map .version |> Maybe.withDefault 0) r.values)
-                        , decoder = Api.Guardians.guardianDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( keys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = "PUT"
+                            , path = "/api/guardians/" ++ String.fromInt model.id
+                            , body = Just (Spec.encode (model.base |> Maybe.map .version |> Maybe.withDefault 0) r.values)
+                            , decoder = Api.Guardians.guardianDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.keys
             in
             if saving model then
                 -- a second press while the first is on its way is not a second write
@@ -270,17 +261,20 @@ update context msg model =
 
             else
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok g ->
@@ -301,14 +295,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         ( { settled | latest = Remote.refresh model.latest, conflict = Conflict.reset model.conflict }
                         , Cmd.batch [ Cmd.map FormMsg cmd, load context model.id GotLatest ]
                         , NoEffect
                         )
 
                     else
-                        ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                        ( settled, Cmd.map FormMsg cmd, Ui.ended result )
 
         GotLatest result ->
             let

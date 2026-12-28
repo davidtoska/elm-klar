@@ -23,9 +23,10 @@ Times are a wall clock (`2027-03-10T10:00`) in `zone`; a 409 carries `current` i
 shape, read again through `get`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Klar.Select as Select
 import Url
 
@@ -180,35 +181,37 @@ editPath calendarId eventId =
     eventPath calendarId eventId ++ "/edit"
 
 
-get : String -> String -> (Result Failure Editor -> msg) -> Cmd msg
+get : String -> String -> (Result Problem Editor -> msg) -> Cmd msg
 get calendarId eventId =
-    Api.call { method = "GET", path = editPath calendarId eventId, key = Nothing, body = Nothing } decoder
+    Api.get
+        (editPath calendarId eventId)
+        decoder
 
 
-{-| POST for a new event (no id), PATCH for a stored one, with its Idempotency-Key.
+{-| POST for a new event (no id), PATCH for a stored one, for `Api.write`.
 -}
-save : Maybe { calendarId : String, eventId : String } -> String -> Encode.Value -> (Result Failure Saved -> msg) -> Cmd msg
-save target key value =
+save : Maybe { calendarId : String, eventId : String } -> Encode.Value -> Api.Write Saved
+save target value =
     case target of
         Nothing ->
-            Api.call { method = "POST", path = "api/events", key = Just key, body = Just value } savedDecoder
+            { method = "POST", path = "api/events", body = value, decoder = savedDecoder }
 
         Just t ->
-            Api.call { method = "PATCH", path = eventPath t.calendarId t.eventId, key = Just key, body = Just value } savedDecoder
+            { method = "PATCH", path = eventPath t.calendarId t.eventId, body = value, decoder = savedDecoder }
 
 
-{-| DELETE of an event (it is cancelled), with its Idempotency-Key.
+{-| DELETE of an event (it is cancelled).
 -}
-cancel : { calendarId : String, eventId : String } -> String -> (Result Failure Saved -> msg) -> Cmd msg
-cancel target key =
-    cancelScoped target { scope = "", originalStartMs = 0 } key
+cancel : { calendarId : String, eventId : String } -> Api.Write Saved
+cancel target =
+    cancelScoped target { scope = "", originalStartMs = 0 }
 
 
 {-| DELETE of one occurrence (`this`), of it and the later ones (`following`) or of the whole
 series (`all` or empty), addressed by the occurrence's original start.
 -}
-cancelScoped : { calendarId : String, eventId : String } -> { scope : String, originalStartMs : Int } -> String -> (Result Failure Saved -> msg) -> Cmd msg
-cancelScoped target which key =
+cancelScoped : { calendarId : String, eventId : String } -> { scope : String, originalStartMs : Int } -> Api.Write Saved
+cancelScoped target which =
     let
         query =
             if which.scope == "" || which.scope == "all" then
@@ -217,15 +220,16 @@ cancelScoped target which key =
             else
                 "?scope=" ++ which.scope ++ "&originalStartMs=" ++ String.fromInt which.originalStartMs
     in
-    Api.call { method = "DELETE", path = eventPath target.calendarId target.eventId ++ query, key = Just key, body = Just (Encode.object []) } savedDecoder
+    { method = "DELETE", path = eventPath target.calendarId target.eventId ++ query, body = Encode.object [], decoder = savedDecoder }
 
 
 {-| The company's sites as suggestions for the location: the name, with the address and the
 city as description.
 -}
-sites : (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+sites : (Result Problem (List (Select.Option String)) -> msg) -> Cmd msg
 sites =
-    Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing }
+    Api.get
+        "api/sites"
         (Decode.field "items"
             (Decode.list
                 (Decode.map3 (\name address city -> Select.option name name |> Select.withDescription (address ++ ", " ++ city))
@@ -239,9 +243,10 @@ sites =
 
 {-| The sites as the choices of a filter: their ids and names.
 -}
-siteChoices : (Result Failure (List { value : String, label : String }) -> msg) -> Cmd msg
+siteChoices : (Result Problem (List { value : String, label : String }) -> msg) -> Cmd msg
 siteChoices =
-    Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing }
+    Api.get
+        "api/sites"
         (Decode.field "items"
             (Decode.list (Decode.map2 (\id name -> { value = id, label = name }) (Decode.field "id" Decode.string) (Decode.field "name" Decode.string)))
         )
@@ -249,18 +254,20 @@ siteChoices =
 
 {-| The zones the server knows, by name.
 -}
-zones : (Result Failure (List String) -> msg) -> Cmd msg
+zones : (Result Problem (List String) -> msg) -> Cmd msg
 zones =
-    Api.call { method = "GET", path = "api/zones", key = Nothing, body = Nothing }
+    Api.get
+        "api/zones"
         (Decode.field "items" (Decode.list (Decode.field "name" Decode.string)))
 
 
 {-| The guest picker's hits for a search text: people by name or address, then the teams and
 departments that match (`team:<name>`, `department:<name>`), as options of the picker.
 -}
-people : String -> (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+people : String -> (Result Problem (List (Select.Option String)) -> msg) -> Cmd msg
 people text =
-    Api.call { method = "GET", path = "api/people?groups=1&q=" ++ Url.percentEncode text, key = Nothing, body = Nothing }
+    Api.get
+        ("api/people?groups=1&q=" ++ Url.percentEncode text)
         (Decode.map2 (++)
             (Decode.field "groups" (Decode.list groupDecoder))
             (Decode.field "items" (Decode.list personDecoder))
@@ -269,9 +276,10 @@ people text =
 
 {-| People only, for a field that takes one person.
 -}
-colleagues : String -> (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+colleagues : String -> (Result Problem (List (Select.Option String)) -> msg) -> Cmd msg
 colleagues text =
-    Api.call { method = "GET", path = "api/people?groups=1&q=" ++ Url.percentEncode text, key = Nothing, body = Nothing }
+    Api.get
+        ("api/people?groups=1&q=" ++ Url.percentEncode text)
         (Decode.field "items" (Decode.list personDecoder))
 
 

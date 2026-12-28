@@ -309,13 +309,13 @@ func TestDemoPreconditions(t *testing.T) {
 					t.Errorf("user %s", email)
 				}
 			}
-			if n := scalar(t, s.db, "SELECT COUNT(*) FROM saved_views v JOIN users u ON u.id=v.user_id WHERE u.email='dana@fleet.test'"); n != 3 {
+			if n := scalar(t, s.db, "SELECT COUNT(*) FROM klar_saved_views v JOIN users u ON u.id=v.user_id WHERE u.email='dana@fleet.test'"); n != 3 {
 				t.Errorf("Dana has %d saved views", n)
 			}
 			if n := scalar(t, s.db, "SELECT COUNT(*) FROM exceptions WHERE status='open'"); n < 5 {
 				t.Errorf("%d open exceptions", n)
 			}
-			if n := scalar(t, s.db, "SELECT COUNT(*) FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.email='dana@fleet.test' AND n.read_at IS NULL"); n < 3 {
+			if n := scalar(t, s.db, "SELECT COUNT(*) FROM klar_notifications n JOIN users u ON u.id=n.user_id WHERE u.email='dana@fleet.test' AND n.read_at IS NULL"); n < 3 {
 				t.Errorf("Dana has %d unread notifications", n)
 			}
 		})

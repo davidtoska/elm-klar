@@ -80,6 +80,60 @@ func TestSharedViewDefaultIsPerUser(t *testing.T) {
 	}
 }
 
+// A save by HR writes the shared views again; the one another person made their default is still theirs,
+// also under a new name, and a view that is gone is nobody's default when its number is used again.
+func TestASaveKeepsTheDefaultsOfOthers(t *testing.T) {
+	_, r := setup(t)
+	views := func(c *client) []any { return c.get("/api/saved-views?list=leave").body["items"].([]any) }
+	chosen := func(c *client) string {
+		for _, it := range views(c) {
+			if v := it.(map[string]any); v["default"] == true {
+				return v["name"].(string)
+			}
+		}
+		return ""
+	}
+	save := func(c *client, items []any) {
+		t.Helper()
+		if put := c.write("PUT", "/api/saved-views?list=leave", items); put.status != 200 {
+			t.Fatalf("save: %d %s", put.status, put.raw)
+		}
+	}
+	items := views(r.employee)
+	last := items[len(items)-1].(map[string]any)
+	last["default"] = true
+	save(r.employee, items)
+	want := last["name"].(string)
+
+	hr := views(r.hr)
+	hr[0], hr[2] = hr[2], hr[0]
+	save(r.hr, hr)
+	if got := chosen(r.employee); got != want {
+		t.Fatalf("after a save by HR the default is %q, want %q", got, want)
+	}
+	hr = views(r.hr)
+	for _, it := range hr {
+		if v := it.(map[string]any); v["name"] == want {
+			v["name"] = "Turned down"
+		}
+	}
+	save(r.hr, hr)
+	if got := chosen(r.employee); got != "Turned down" {
+		t.Fatalf("after a new name the default is %q", got)
+	}
+	left := []any{}
+	for _, it := range views(r.hr) {
+		if it.(map[string]any)["name"] != "Turned down" {
+			left = append(left, it)
+		}
+	}
+	save(r.hr, left)
+	save(r.hr, append(views(r.hr), map[string]any{"v": 1, "name": "Another", "rule": last["rule"], "shared": true}))
+	if got := chosen(r.employee); got != "" {
+		t.Fatalf("a view that is gone left the default %q", got)
+	}
+}
+
 func TestSavedViews(t *testing.T) {
 	_, r := setup(t)
 	got := r.employee.get("/api/saved-views?list=leave")

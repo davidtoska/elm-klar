@@ -4,7 +4,7 @@ module Page.Schedule.Drawer exposing (Model, Msg, Out(..), dirty, failure, init,
 an existing one by fields. Save posts or puts; the server's rules come back as field messages.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Schedule as Schedule exposing (Shift)
 import Context exposing (Context)
 import Copy.Drivers as DriverWords
@@ -13,6 +13,7 @@ import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -21,6 +22,7 @@ import Klar.Drawer as Drawer
 import Klar.Layout as Layout
 import Klar.NumberInput as NumberInput
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
@@ -46,10 +48,9 @@ type alias Model =
     , drivers : List ( Int, String )
     , vehicles : List ( Int, String )
     , busy : Bool
-    , problem : Maybe Failure
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , problem : Maybe Remote.Problem
+    , openings : KlarApi.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -82,8 +83,8 @@ type Msg
     | QuestionMsg ConfirmDialog.Msg
     | ConfirmDelete
     | Focused
-    | Saved (Result Failure Shift)
-    | Deleted (Result Failure ())
+    | Saved (KlarApi.Reply Shift)
+    | Deleted (KlarApi.Reply ())
 
 
 {-| What the page learns: nothing, the drawer was closed without a change, or the server stored
@@ -113,9 +114,8 @@ init seed =
     , vehicles = []
     , busy = False
     , problem = Nothing
-    , attempt = Nothing
-    , seed = seed
-    , counter = 0
+    , openings = KlarApi.keys seed
+    , keys = KlarApi.keys seed
     }
 
 
@@ -133,9 +133,14 @@ open ctx choices editing prefill model =
         moment t =
             Just (DateTimePicker.fromPosix zone t)
 
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         fresh =
             { model
                 | drawer = drawer
+                , openings = openings
+                , keys = keys
                 , editing = editing
                 , drivers = choices.drivers
                 , vehicles = choices.vehicles
@@ -147,7 +152,6 @@ open ctx choices editing prefill model =
                 , break = NumberInput.setValue (Just (Maybe.map (.breakMin >> toFloat) editing |> Maybe.withDefault 30)) model.break
                 , busy = False
                 , problem = Nothing
-                , attempt = Nothing
             }
     in
     ( { fresh | opened = valuesOf fresh }, Cmd.map DrawerMsg cmd )
@@ -185,26 +189,17 @@ orElse fallback first =
             fallback
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
-        Saved (Err f) ->
-            expired f
+        Saved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Deleted (Err f) ->
-            expired f
+        Deleted reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
-
-
-expired : Failure -> Maybe Failure
-expired f =
-    if f.status == 401 then
-        Just f
-
-    else
-        Nothing
 
 
 body : Context -> Model -> Maybe E.Value
@@ -235,32 +230,28 @@ body ctx model =
             Nothing
 
 
-missing : Context -> Model -> Failure
+{-| What is not filled in, as the server says it: a refusal with a text per field.
+-}
+missing : Context -> Model -> Remote.Problem
 missing ctx model =
-    { status = 422
-    , code = "validation"
-    , message = Words.word ctx.locale "fillIn"
-    , fields =
-        Dict.fromList
-            (List.filterMap identity
-                [ if Select.value model.driver == Nothing then
-                    Just ( "driverId", Words.word ctx.locale "chooseDriver" )
+    let
+        named name word absent =
+            if absent then
+                Just ( name, E.string (Words.word ctx.locale word) )
 
-                  else
-                    Nothing
-                , if DateTimePicker.value model.start == Nothing then
-                    Just ( "startsAt", Words.word ctx.locale "enterTime" )
+            else
+                Nothing
 
-                  else
-                    Nothing
-                , if DateTimePicker.value model.end == Nothing then
-                    Just ( "endsAt", Words.word ctx.locale "enterTime" )
-
-                  else
-                    Nothing
+        absentFields =
+            List.filterMap identity
+                [ named "driverId" "chooseDriver" (Select.value model.driver == Nothing)
+                , named "startsAt" "enterTime" (DateTimePicker.value model.start == Nothing)
+                , named "endsAt" "enterTime" (DateTimePicker.value model.end == Nothing)
                 ]
-            )
-    }
+    in
+    Remote.problem Remote.validation
+        |> Remote.withDetail (Words.word ctx.locale "fillIn")
+        |> Remote.withBody (E.object [ ( "fields", E.object absentFields ) ])
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Out )
@@ -317,9 +308,6 @@ update ctx msg model =
 
                 ( Just value, False ) ->
                     let
-                        ( key, attempt ) =
-                            Ui.attemptKey (model.seed ++ "-shift-" ++ String.fromInt model.counter) model.attempt (E.encode 0 value)
-
                         ( method, path ) =
                             case model.editing of
                                 Just shift ->
@@ -327,11 +315,11 @@ update ctx msg model =
 
                                 Nothing ->
                                     ( "POST", "/api/shifts" )
+
+                        ( keys, cmd ) =
+                            Api.write ctx.locale { method = method, url = path, body = Just value } Schedule.shiftDecoder Saved model.keys
                     in
-                    ( { model | busy = True, problem = Nothing, attempt = attempt, counter = model.counter + 1 }
-                    , Api.send method path (Just key) (Just value) Schedule.shiftDecoder Saved
-                    , Quiet
-                    )
+                    ( { model | busy = True, problem = Nothing, keys = keys }, cmd, Quiet )
 
         Focused ->
             ( model, Cmd.none, Quiet )
@@ -352,36 +340,48 @@ update ctx msg model =
         ConfirmDelete ->
             case model.editing of
                 Just shift ->
-                    ( { model | busy = True, question = ConfirmDialog.setBusy model.question }
-                    , Api.send "DELETE" ("/api/shifts/" ++ String.fromInt shift.id ++ "?version=" ++ String.fromInt shift.version) (Just (model.seed ++ "-del-" ++ String.fromInt shift.id ++ "-" ++ String.fromInt shift.version)) Nothing (D.succeed ()) Deleted
-                    , Quiet
-                    )
+                    let
+                        ( keys, cmd ) =
+                            Api.write ctx.locale
+                                { method = "DELETE"
+                                , url = "/api/shifts/" ++ String.fromInt shift.id ++ "?version=" ++ String.fromInt shift.version
+                                , body = Nothing
+                                }
+                                (D.succeed ())
+                                Deleted
+                                model.keys
+                    in
+                    ( { model | busy = True, question = ConfirmDialog.setBusy model.question, keys = keys }, cmd, Quiet )
 
                 Nothing ->
                     ( model, Cmd.none, Quiet )
 
-        Saved (Ok shift) ->
-            let
-                ( drawer, cmd ) =
-                    Drawer.close model.drawer
-            in
-            ( { model | drawer = drawer, busy = False, attempt = Nothing }, Cmd.map DrawerMsg cmd, Stored shift )
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok shift ) ->
+                    let
+                        ( drawer, cmd ) =
+                            Drawer.close model.drawer
+                    in
+                    ( { model | drawer = drawer, busy = False, keys = keys }, Cmd.map DrawerMsg cmd, Stored shift )
 
-        Saved (Err f) ->
-            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, focusField model f, Quiet )
+                ( keys, Err f ) ->
+                    ( { model | busy = False, problem = Just f, keys = keys }, focusField model f, Quiet )
 
-        Deleted (Ok ()) ->
-            let
-                ( drawer, cmd ) =
-                    Drawer.close model.drawer
+        Deleted reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    let
+                        ( drawer, cmd ) =
+                            Drawer.close model.drawer
 
-                ( question, asked ) =
-                    ConfirmDialog.close model.question
-            in
-            ( { model | drawer = drawer, question = question, busy = False }, Cmd.batch [ Cmd.map QuestionMsg asked, Cmd.map DrawerMsg cmd ], Removed )
+                        ( question, asked ) =
+                            ConfirmDialog.close model.question
+                    in
+                    ( { model | drawer = drawer, question = question, busy = False, keys = keys }, Cmd.batch [ Cmd.map QuestionMsg asked, Cmd.map DrawerMsg cmd ], Removed )
 
-        Deleted (Err f) ->
-            ( { model | busy = False, question = ConfirmDialog.setFailed (Api.failureProblem f) model.question }, Cmd.none, Quiet )
+                ( keys, Err f ) ->
+                    ( { model | busy = False, question = ConfirmDialog.setFailed f model.question, keys = keys }, Cmd.none, Quiet )
 
 
 closed : Model -> ( Model, Cmd Msg, Out )
@@ -392,7 +392,7 @@ closed model =
 {-| The first field that is refused. A moment is a date and a time: the focus goes to the part that is
 missing, or to the date when both stand.
 -}
-focusField : Model -> Failure -> Cmd Msg
+focusField : Model -> Remote.Problem -> Cmd Msg
 focusField model =
     let
         part id state =
@@ -420,12 +420,12 @@ overlays ctx model =
             Words.word ctx.locale
 
         field name =
-            model.problem |> Maybe.andThen (\f -> Dict.get name f.fields)
+            model.problem |> Maybe.andThen (\f -> Dict.get name (KlarApi.fields f))
 
         general =
             case model.problem of
                 Just f ->
-                    if Dict.isEmpty f.fields then
+                    if Dict.isEmpty (KlarApi.fields f) then
                         Ui.failureAlert ctx.settings f
 
                     else

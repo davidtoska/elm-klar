@@ -7,7 +7,7 @@ words, is shown in that dialog. The page owns its dialog and toasts; Main gives 
 with `overlays`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.CloseOut as CloseOut
 import Api.Routes as Routes exposing (Detail, Stop)
 import Context exposing (Context)
@@ -18,9 +18,9 @@ import Copy.Proposal as ProposalWords
 import Copy.Routes as Words
 import Copy.Trail as Trail
 import Html exposing (Html)
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -59,9 +59,7 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , pending : Maybe String
     , toasts : Toast.State Msg
-    , seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    , keys : KlarApi.Keys
     , move : MoveStops.Model
     , closeOut : Remote CloseOut.Sheet
     , report : ReportProblem.Model
@@ -70,19 +68,19 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Failure Detail)
+    = Got Int (Result Remote.Problem Detail)
     | Reload
     | StopsMsg Table.Msg
     | Ask String String
     | Run
-    | Done String (Result Failure Detail)
+    | Done String (KlarApi.Reply Detail)
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | ToastMsg Toast.Msg
     | MoveOpen
     | MoveMsg MoveStops.Msg
     | MoveCancel
-    | CloseOutGot (Result Failure CloseOut.Sheet)
+    | CloseOutGot (Result Remote.Problem CloseOut.Sheet)
     | ReportMsg ReportProblem.Msg
     | NoOp
 
@@ -95,9 +93,7 @@ init seed id =
       , dialog = ConfirmDialog.init "route-dialog"
       , pending = Nothing
       , toasts = Toast.init "route-toasts"
-      , seed = seed
-      , counter = 0
-      , attempt = Nothing
+      , keys = KlarApi.keys (seed ++ "-route")
       , move = MoveStops.init seed "route-move"
       , closeOut = Remote.Loading
       , report = ReportProblem.init seed ("/api/routes/" ++ String.fromInt id ++ "/problem")
@@ -136,14 +132,14 @@ loaded model =
 {-| The failure of a reply, so that Main can end the session on a 401. A refused move is shown in
 its dialog and does not end anything.
 -}
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got _ (Err f) ->
             Just f
 
-        Done _ (Err f) ->
-            Just f
+        Done _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         MoveMsg inner ->
             MoveStops.failure inner
@@ -167,7 +163,7 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result), reported = False }
+                ( { model | detail = Remote.settle model.detail result, reported = False }
                 , if model.reported then
                     Cmd.map ReportMsg (ReportProblem.focus "route-problem")
 
@@ -179,12 +175,12 @@ update ctx msg model =
             ( { model | detail = Remote.refresh model.detail, closeOut = Remote.refresh model.closeOut }, loadAll model.id )
 
         CloseOutGot result ->
-            ( { model | closeOut = Remote.settle model.closeOut (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | closeOut = Remote.settle model.closeOut result }, Cmd.none )
 
         ReportMsg inner ->
             let
                 ( report, cmd ) =
-                    ReportProblem.update inner model.report
+                    ReportProblem.update ctx inner model.report
             in
             if ReportProblem.sent inner then
                 ( { model | report = report, reported = True, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map ReportMsg cmd, load model.id ] )
@@ -207,12 +203,15 @@ update ctx msg model =
             ( { model | dialog = dialog, pending = Just to }, Cmd.map DialogMsg cmd )
 
         Run ->
-            send model
+            send ctx model
 
-        Done to result ->
+        Done to reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | keys = keys }
             in
             case result of
                 Ok detail ->
@@ -236,8 +235,8 @@ update ctx msg model =
                 Err problem ->
                     -- The server's words stay in the dialog and the status stays as it was. A
                     -- stale version also fetches the route again, so the next try is on its news.
-                    ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem problem) answered.dialog }
-                    , if problem.code == "conflict" then
+                    ( { answered | dialog = ConfirmDialog.setFailed problem answered.dialog }
+                    , if KlarApi.code problem == "conflict" then
                         load model.id
 
                       else
@@ -290,27 +289,13 @@ update ctx msg model =
         MoveMsg inner ->
             let
                 ( move, cmd ) =
-                    MoveStops.update inner model.move
-
-                reloaded =
-                    case inner of
-                        MoveStops.Done (Ok _) ->
-                            ( { model | move = move, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map MoveMsg cmd, load model.id ] )
-
-                        _ ->
-                            ( { model | move = move }, Cmd.map MoveMsg cmd )
+                    MoveStops.update ctx inner model.move
             in
-            reloaded
+            if MoveStops.succeeded inner then
+                ( { model | move = move, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map MoveMsg cmd, load model.id ] )
 
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
+            else
+                ( { model | move = move }, Cmd.map MoveMsg cmd )
 
 
 closeDialog : Model -> ( Model, Cmd Msg )
@@ -325,23 +310,19 @@ closeDialog model =
 {-| The move the person confirmed, with the version they saw. A retry of the same move reuses its
 Idempotency-Key.
 -}
-send : Model -> ( Model, Cmd Msg )
-send model =
+send : Context -> Model -> ( Model, Cmd Msg )
+send ctx model =
     case ( Remote.toMaybe model.detail, model.pending ) of
         ( Just detail, Just to ) ->
-            let
-                move =
-                    Routes.statusBody to detail.route.version
-
-                fresh =
-                    model.seed ++ "-route-" ++ String.fromInt model.counter
-
-                ( key, attempt ) =
-                    Ui.attemptKey fresh model.attempt (E.encode 0 move)
-            in
-            ( { model | counter = model.counter + 1, attempt = attempt, dialog = ConfirmDialog.setBusy model.dialog }
-            , Api.send "POST" ("/api/routes/" ++ String.fromInt detail.route.id ++ "/status") (Just key) (Just move) Routes.decoder (Done to)
-            )
+            Api.write ctx.locale
+                { method = "POST"
+                , url = "/api/routes/" ++ String.fromInt detail.route.id ++ "/status"
+                , body = Just (Routes.statusBody to detail.route.version)
+                }
+                Routes.decoder
+                (Done to)
+                model.keys
+                |> Tuple.mapFirst (\keys -> { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog })
 
         _ ->
             ( model, Cmd.none )

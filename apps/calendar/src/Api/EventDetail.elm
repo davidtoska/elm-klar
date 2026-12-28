@@ -17,9 +17,10 @@ The server has masked what the viewer may not read: a private event arrives as i
 `Private`, with no guests and no text.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Occurrences as Occurrences exposing (Occurrence)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -220,6 +221,8 @@ url target =
         )
 
 
-get : { calendarId : String, eventId : String, at : Maybe Int } -> (Result Failure Detail -> msg) -> Cmd msg
+get : { calendarId : String, eventId : String, at : Maybe Int } -> (Result Problem Detail -> msg) -> Cmd msg
 get target =
-    Api.call { method = "GET", path = url target, key = Nothing, body = Nothing } decoder
+    Api.get
+        (url target)
+        decoder

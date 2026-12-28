@@ -212,6 +212,8 @@ func notifyBill(db DB, at string, b *Bill, step int, except int64) error {
 	return notifyUsers(db, at, users, "bill.awaiting", map[string]any{"number": b.Number, "supplier": b.SupplierName, "amount": b.Gross}, "bill", b.ID)
 }
 
+// submitBill, approveBill and voidBill read no body. The page sends the revision it saw in it, which every step
+// raises, so that the same step taken again after a change is another write to the Idempotency-Key.
 func submitBill(c *Ctx) (any, error) {
 	b, err := pathBill(c)
 	if err != nil {

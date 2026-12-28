@@ -66,6 +66,23 @@ test('click waits for a target that is sliding in', async () => {
   assert.deepEqual(await hits(), ['go']);
 });
 
+test('click does not take a page that has drawn nothing for one that stands still', async () => {
+  // A busy machine: frames come so late that two measurements fall between them.
+  await show('<button id="go" style="position:absolute;top:20px;left:600px;width:60px">Go</button>', `
+    window.frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = f => setTimeout(() => window.frame.call(window, f), 200);
+    const go = document.getElementById('go');
+    go.onclick = () => { window.hits.push(go.style.left); };
+    setTimeout(() => { go.style.left = '100px'; }, 600);
+  `);
+  try {
+    await b.click('#go');
+    assert.deepEqual(await hits(), ['100px', 'go']);
+  } finally {
+    await b.evaluate('window.requestAnimationFrame = window.frame; true');
+  }
+});
+
 test('click waits for a cover that goes away, and names one that stays', async () => {
   const page = '<button id="save" style="position:absolute;top:20px;left:20px">Save</button><div id="toast-1" class="klar-toast" style="position:fixed;inset:0;background:#fff">Order saved</div>';
   await show(page, `setTimeout(() => document.getElementById('toast-1').remove(), 500);`);

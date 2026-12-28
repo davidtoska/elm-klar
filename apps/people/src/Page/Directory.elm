@@ -10,9 +10,8 @@ selects rows (or "all N matching") to change their manager or department from a 
 anyone with `export.csv` downloads the list as a CSV with the same filters.
 -}
 
-import Api exposing (Department, Failure)
+import Api exposing (Department)
 import Api.Employee exposing (Employee)
-import Api.Leave
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
@@ -23,6 +22,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -36,41 +36,44 @@ import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Tag as Tag
 import Klar.Theme as Theme
 import Page.Directory.Bulk as Bulk
+import Page.ListViews as ListViews
 import Route
 import Ui
 
 
+{-| `keys` names the bulk dialogs and `bulkKeys` the writes of the one that is open.
+-}
 type alias Model =
     { list : ServerList.State Int Employee
+    , views : ListViews.Model
     , departments : Remote (List Department)
     , managerName : Maybe ( String, String )
     , bulk : Bulk.State
     , busy : Bool
     , last : Maybe ServerList.Request
     , outcome : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , bulkKeys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Employee)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Employee))
-    | GotDepartments (Result Failure (List Department))
-    | GotManager String (Result Failure String)
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Employee))
+    | GotDepartments (Result Remote.Problem (List Department))
+    | GotManager String (Result Remote.Problem String)
     | RemoveManager
     | Open Employee
-    | GotViews (Result Failure (List SavedViews.SavedView))
-    | SavedViewsDone (Result Failure (List SavedViews.SavedView))
+    | ViewsMsg ListViews.Msg
     | ExportCsv
     | OpenBulk Bulk.Kind
     | BulkMsg Bulk.Msg
-    | BulkDone (Result Failure Int)
+    | BulkDone (KlarApi.Reply Int)
     | DismissOutcome
     | NoOp
 
@@ -92,15 +95,23 @@ address rules =
 init : Context -> String -> ( Model, Cmd Msg )
 init ctx query =
     let
+        ( views, viewsCmd ) =
+            ListViews.init ctx "directory"
+
+        keys =
+            Context.keys ctx "directory"
+
         start =
             { list = (ServerList.init "directory" []).state |> ServerList.setParamNames [ "managerId" ]
+            , views = views
             , departments = Remote.Loading
             , managerName = Nothing
             , bulk = Bulk.init
             , busy = False
             , last = Nothing
             , outcome = Nothing
-            , writes = Api.noWrites
+            , keys = keys
+            , bulkKeys = keys
             }
 
         ( model, cmd, _ ) =
@@ -110,7 +121,7 @@ init ctx query =
     , Cmd.batch
         [ cmd
         , Api.get (Ui.lang ctx) "/api/departments" Api.departmentsDecoder GotDepartments
-        , Api.get (Ui.lang ctx) "/api/saved-views?list=directory" Api.Leave.viewsDecoder GotViews
+        , Cmd.map ViewsMsg viewsCmd
         ]
     )
 
@@ -138,21 +149,25 @@ update ctx msg model =
                     { model | last = Just request }
             in
             case result of
-                Err failure ->
-                    if failure.status == 401 then
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
                         ( remembered, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow ctx remembered (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) remembered.list)
+                        follow ctx remembered (ServerList.update (ServerList.got request result) remembered.list)
 
-                Ok answer ->
-                    follow ctx remembered (ServerList.update (ServerList.got request (Ok answer)) remembered.list)
+                Ok _ ->
+                    follow ctx remembered (ServerList.update (ServerList.got request result) remembered.list)
 
-        GotViews result ->
-            viewsCame ctx model result
+        ViewsMsg inner ->
+            let
+                { views, cmd, step, ended } =
+                    ListViews.update ctx inner model.list model.views
 
-        SavedViewsDone result ->
-            viewsCame ctx model result
+                ( next, stepCmd, outs ) =
+                    follow ctx { model | views = views } step
+            in
+            ( next, Cmd.batch [ Cmd.map ViewsMsg cmd, stepCmd ], onlyIf ended SessionEnded ++ outs )
 
         ExportCsv ->
             -- the same filters as the list; the server answers a file and the page stays
@@ -195,10 +210,10 @@ update ctx msg model =
                 Nothing ->
                     ( next, Cmd.map BulkMsg cmd, [] )
 
-        BulkDone result ->
+        BulkDone reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.bulkKeys
             in
             case result of
                 Ok count ->
@@ -208,7 +223,7 @@ update ctx msg model =
 
                         ( cleared, clearCmd, outs ) =
                             follow ctx
-                                { model | busy = False, writes = writes, bulk = closed, outcome = Just ( Theme.Success, changedText ctx count ) }
+                                { model | busy = False, bulkKeys = keys, bulk = closed, outcome = Just ( Theme.Success, changedText ctx count ) }
                                 (ServerList.mapTable Table.clearSelection model.list)
 
                         ( refreshed, refreshCmd, _ ) =
@@ -218,9 +233,9 @@ update ctx msg model =
                     ( refreshed, Cmd.batch [ Cmd.map BulkMsg closeCmd, clearCmd, refreshCmd, Klar.focus "bulk-outcome" NoOp ], outs )
 
                 Err failure ->
-                    ( { model | busy = False, writes = writes, outcome = Just ( Theme.Danger, reasonOf failure ) }
+                    ( { model | busy = False, bulkKeys = keys, outcome = Just ( Theme.Danger, reasonOf (Ui.lang ctx) failure ) }
                     , Cmd.none
-                    , onlyIf (failure.status == 401) SessionEnded
+                    , onlyIf (KlarApi.sessionEnded failure) SessionEnded
                     )
 
         DismissOutcome ->
@@ -232,7 +247,7 @@ update ctx msg model =
         GotDepartments result ->
             let
                 next =
-                    { model | departments = Ui.settle model.departments result }
+                    { model | departments = Remote.settle model.departments result }
             in
             if Ui.expired result then
                 ( next, Cmd.none, [ SessionEnded ] )
@@ -250,7 +265,7 @@ update ctx msg model =
                     ( { model | managerName = Just ( id, name ) }, Cmd.none, [] )
 
                 Err failure ->
-                    ( model, Cmd.none, onlyIf (failure.status == 401) SessionEnded )
+                    ( model, Cmd.none, onlyIf (KlarApi.sessionEnded failure) SessionEnded )
 
         RemoveManager ->
             follow ctx model (ServerList.setParams [] model.list)
@@ -272,32 +287,13 @@ onlyIf condition value =
 that now describes the list.
 -}
 follow : Context -> Model -> ServerList.Step Int Employee -> ( Model, Cmd Msg, List Out )
-follow =
-    followWith True
-
-
-{-| `store` is False for views that came from the server: they are not saved again.
--}
-followWith : Bool -> Context -> Model -> ServerList.Step Int Employee -> ( Model, Cmd Msg, List Out )
-followWith store ctx model step =
+follow ctx model step =
     let
-        payload views =
-            E.list SavedViews.encode views
-
-        ( saved, writes ) =
-            case ( store, step.save ) of
-                ( True, Just views ) ->
-                    let
-                        ( key, w ) =
-                            Api.keyFor ctx.keySeed "views" (payload views) model.writes
-                    in
-                    ( [ Api.send (Ui.lang ctx) "PUT" "/api/saved-views?list=directory" key (payload views) Api.Leave.viewsDecoder SavedViewsDone ], w )
-
-                _ ->
-                    ( [], model.writes )
+        ( views, saving ) =
+            ListViews.keep ctx step.save model.views
 
         next =
-            { model | list = step.state, writes = writes }
+            { model | list = step.state, views = views }
 
         manager =
             managerId step.state
@@ -323,9 +319,9 @@ followWith store ctx model step =
     ( next
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
+            :: Cmd.map ViewsMsg saving
             :: lookup
             :: List.map (fetch ctx next) step.requests
-            ++ saved
         )
     , if List.isEmpty step.requests then
         []
@@ -365,16 +361,6 @@ requestUrl _ model request =
             ++ Api.rangeParams "hireDate" request
         )
         request
-
-
-viewsCame : Context -> Model -> Result Failure (List SavedViews.SavedView) -> ( Model, Cmd Msg, List Out )
-viewsCame ctx model result =
-    case result of
-        Ok views ->
-            followWith False ctx model (ServerList.setViews views model.list)
-
-        Err failure ->
-            ( { model | outcome = Just ( Theme.Warning, failure.message ) }, Cmd.none, onlyIf (failure.status == 401) SessionEnded )
 
 
 {-| The most people one bulk change touches; the server refuses more, and so does the dialog
@@ -433,8 +419,12 @@ openBulk ctx model kind =
                             "bulk-department"
                     )
                     model.bulk
+
+            -- a change asked for in a dialog opened again is a new one
+            ( keys, bulkKeys ) =
+                KlarApi.newKeys model.keys
         in
-        ( { model | bulk = bulk, outcome = Nothing }, Cmd.map BulkMsg cmd, [] )
+        ( { model | bulk = bulk, keys = keys, bulkKeys = bulkKeys, outcome = Nothing }, Cmd.map BulkMsg cmd, [] )
 
 
 {-| The request of a bulk change: the ticked ids, or "everyone the list shows but these", where
@@ -477,13 +467,10 @@ sendBulk ctx model chosen keep =
                 payload =
                     E.object [ pair, ( "effectiveFrom", E.string chosen.day ), ( field, E.int chosen.value ) ]
 
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed "bulk-employees" payload model.writes
+                ( keys, cmd ) =
+                    Api.write (Ui.lang ctx) { method = "POST", url = path, body = Just payload } (D.field "count" D.int) BulkDone model.bulkKeys
             in
-            ( { model | busy = True, writes = writes }
-            , Cmd.batch [ keep, Api.send (Ui.lang ctx) "POST" path key payload (D.field "count" D.int) BulkDone ]
-            , []
-            )
+            ( { model | busy = True, bulkKeys = keys }, Cmd.batch [ keep, cmd ], [] )
 
 
 {-| What follows the ? of an address.
@@ -501,12 +488,12 @@ changedText ctx count =
 {-| The server's own words for a refusal: the field that names the person or the filter, else
 the general message.
 -}
-reasonOf : Failure -> String
-reasonOf failure =
+reasonOf : Locale -> Remote.Problem -> String
+reasonOf locale problem =
     [ "ids", "matching", "effectiveFrom", "managerId", "departmentId" ]
-        |> List.filterMap (\name -> Dict.get name failure.fields)
+        |> List.filterMap (\name -> Dict.get name (KlarApi.fields problem))
         |> List.head
-        |> Maybe.withDefault failure.message
+        |> Maybe.withDefault (Ui.explain locale problem)
 
 
 answerDecoder : D.Decoder (ServerList.Answer Employee)
@@ -583,7 +570,7 @@ view ctx model =
             Nothing ->
                 Html.text ""
         , managerTag ctx model
-        , ServerList.viewSavedViews ListMsg [ SavedViews.settings ctx.settings, SavedViews.label (Ui.pick ctx "Visninger" "Views") ] model.list
+        , ListViews.view ctx { list = ListMsg, views = ViewsMsg } model.views model.list
         , ServerList.viewFilterBar ListMsg
             [ FilterBar.fields (fieldsOf lang (Remote.toMaybe model.departments |> Maybe.withDefault []))
             , FilterBar.settings ctx.settings

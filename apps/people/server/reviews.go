@@ -319,8 +319,11 @@ func (s *Server) updateCycle(q *req, db DB) (any, error) {
 	return c, nil
 }
 
+// From is the phase the person saw: a page that is behind does not move the cycle past a phase it never
+// showed. Without it the cycle moves on from where it is.
 type advanceInput struct {
-	Force bool `json:"force"`
+	Force bool   `json:"force"`
+	From  string `json:"from"`
 }
 
 func (s *Server) advanceCycle(q *req, db DB) (any, error) {
@@ -333,6 +336,9 @@ func (s *Server) advanceCycle(q *req, db DB) (any, error) {
 	c, err := loadCycle(db, id)
 	if err != nil {
 		return nil, err
+	}
+	if in.From != "" && in.From != c.Status {
+		return nil, httpErr(409, "wrongPhase", q.say("The cycle has already moved on. Look at it again first.", "Syklusen har alt gått videre. Se på den på nytt først."))
 	}
 	next := ""
 	for i, p := range cyclePhases {

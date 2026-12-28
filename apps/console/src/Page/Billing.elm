@@ -19,6 +19,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -39,7 +40,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Invoices as Invoices
 import Route
-import Time
+import Transport
 import Ui
 
 
@@ -54,16 +55,16 @@ type alias Model =
     , change : ChangePlan.Model
     , trial : Trial.Model
     , ending : Ask.State { date : String, pending : Maybe String }
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , busy : Bool
     }
 
 
 type Msg
-    = GotSubscription Int (Result Api.Failure Subscription)
+    = GotSubscription Int (Result Remote.Problem Subscription)
     | SendSim String
-    | GotUpcoming Int (Result Api.Failure Next)
-    | GotInvoices Int (Result Api.Failure (List Invoice))
+    | GotUpcoming Int (Result Remote.Problem Next)
+    | GotInvoices Int (Result Remote.Problem (List Invoice))
     | Retry
     | UpcomingMsg Table.Msg
     | InvoicesMsg Table.Msg
@@ -76,7 +77,7 @@ type Msg
     | AskEnd { date : String, pending : Maybe String }
     | EndMsg Ask.Msg
     | Send String String
-    | Wrote String (Result Api.Failure ())
+    | Wrote String (KlarApi.Reply ())
 
 
 init : Model
@@ -91,7 +92,7 @@ init =
     , change = ChangePlan.init
     , trial = Trial.init
     , ending = Ask.init "billing-cancel-dialog"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , busy = False
     }
 
@@ -104,7 +105,7 @@ enter context tenant model =
                 { model | subscription = Remote.refresh model.subscription, upcoming = Remote.refresh model.upcoming, invoices = Remote.refresh model.invoices }
 
             else
-                { init | tenant = tenant, subscription = Remote.Loading, upcoming = Remote.Loading, invoices = Remote.Loading, keys = Api.initKeys }
+                { init | tenant = tenant, subscription = Remote.Loading, upcoming = Remote.Loading, invoices = Remote.Loading, keys = KlarApi.keys "" }
     in
     ( base, fetch context tenant, [] )
 
@@ -119,19 +120,13 @@ fetch context tenant =
             "/api/tenants/" ++ String.fromInt tenant ++ tail
     in
     Cmd.batch
-        ([ Api.request { locale = locale, method = "GET", path = path "/subscription", key = "", body = Nothing, decoder = Billing.subscriptionDecoder, toMsg = GotSubscription tenant }
-         , Api.request { locale = locale, method = "GET", path = path "/billing/upcoming", key = "", body = Nothing, decoder = Billing.upcomingDecoder, toMsg = GotUpcoming tenant }
+        ([ Transport.send locale (KlarApi.get (path "/subscription") Billing.subscriptionDecoder) (GotSubscription tenant)
+         , Transport.send locale (KlarApi.get (path "/billing/upcoming") Billing.upcomingDecoder) (GotUpcoming tenant)
          ]
             ++ (if Context.canInTenant context "billing.invoices" then
-                    [ Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = path "/invoices?pageSize=12&sort=issued&dir=desc"
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Decode.field "items" (Decode.list Billing.invoiceDecoder)
-                        , toMsg = GotInvoices tenant
-                        }
+                    [ Transport.send locale
+                        (KlarApi.get (path "/invoices?pageSize=12&sort=issued&dir=desc") (Decode.field "items" (Decode.list Billing.invoiceDecoder)))
+                        (GotInvoices tenant)
                     ]
 
                 else
@@ -140,18 +135,18 @@ fetch context tenant =
         )
 
 
-settle : Remote a -> Result Api.Failure a -> ( Remote a, List Out )
+settle : Remote a -> Result Remote.Problem a -> ( Remote a, List Out )
 settle current result =
     case result of
         Ok value ->
             ( Remote.Loaded value, [] )
 
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( current, [ SessionEnded ] )
 
             else
-                ( Remote.settle current (Err (Api.toProblem failure)), [] )
+                ( Remote.settle current (Err failure), [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -237,19 +232,17 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "PUT"
+                            , url = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/payment-sim"
+                            , body = Just (Encode.object [ ( "sim", Encode.string sim ) ])
+                            }
+                            (Decode.succeed ())
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "PUT"
-                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/payment-sim"
-                    , key = key
-                    , body = Just (Encode.object [ ( "sim", Encode.string sim ) ])
-                    , decoder = Decode.succeed ()
-                    , toMsg = Wrote (Texts.simSaved (Settings.locale context.settings) sim)
-                    }
+                , Transport.send (Settings.locale context.settings) request (Wrote (Texts.simSaved (Settings.locale context.settings) sim))
                 , []
                 )
 
@@ -259,37 +252,38 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "POST"
+                            , url = "/api/tenants/" ++ String.fromInt model.tenant ++ suffix
+                            , body = Just (Encode.object [])
+                            }
+                            (Decode.succeed ())
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "POST"
-                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ suffix
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = Decode.succeed ()
-                    , toMsg = Wrote said
-                    }
+                , Transport.send (Settings.locale context.settings) request (Wrote said)
                 , []
                 )
 
-        Wrote said result ->
+        Wrote said reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
                     reloaded context True settled Cmd.none [ Notify Theme.Success said ]
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message (Settings.locale context.settings) failure) ] )
 
 
 {-| After a change of the subscription every answer of the page is read again, and the old one stays

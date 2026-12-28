@@ -307,7 +307,7 @@ func TestOverdueStepEscalates(t *testing.T) {
 	if escalated == nil || escalated["employeeId"] != float64(astridID) {
 		t.Fatalf("the manager's manager should be added: %v", step)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='leave.escalated' AND entity_id=?`, astridID, id); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='leave.escalated' AND entity_id=?`, astridID, id); n != 1 {
 		t.Fatalf("notifications: %d", n)
 	}
 	if got := decide(director, id, true, ""); got.status != 200 || statusOf(detailOf(t, director, id)) != "approved" {
@@ -394,7 +394,7 @@ func TestApproveWritesTaken(t *testing.T) {
 	if takenSum(s, id) != -500 || count(s.db, `SELECT COUNT(*) FROM leave_days WHERE request_id=?`, id) != 5 {
 		t.Fatalf("approval posts 5 days: ledger %d", takenSum(s, id))
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='leave.approved' AND entity_id=?`, majaID, id); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='leave.approved' AND entity_id=?`, majaID, id); n != 1 {
 		t.Fatalf("the requester is told: %d", n)
 	}
 }
@@ -495,7 +495,7 @@ func TestCommentNotifies(t *testing.T) {
 	if got.status != 201 || got.body["authorName"] == "" {
 		t.Fatalf("comment: %d %s", got.status, got.raw)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='leave.comment' AND entity_id=?`, majaID, id); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='leave.comment' AND entity_id=?`, majaID, id); n != 1 {
 		t.Fatalf("the requester is told: %d", n)
 	}
 	d := detailOf(t, r.employee, id)
@@ -505,7 +505,7 @@ func TestCommentNotifies(t *testing.T) {
 	if got := r.employee.write("POST", path, map[string]any{"body": "Yes, I will."}); got.status != 201 {
 		t.Fatalf("reply: %d %s", got.status, got.raw)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='leave.comment' AND entity_id=?`, henrikID, id); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='leave.comment' AND entity_id=?`, henrikID, id); n != 1 {
 		t.Fatalf("the approver is told: %d", n)
 	}
 	if detailOf(t, r.employee, id)["questionAsked"] != false {

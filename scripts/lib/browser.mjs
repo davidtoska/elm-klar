@@ -297,9 +297,10 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
       throw new Error(`Timed out waiting for ${description}\n${JSON.stringify(state, null, 2)}`);
     }
     // Elm renders on requestAnimationFrame: wait two frames so reads after an input see
-    // the next render. Capped, because a headless page may suspend rAF entirely.
+    // the next render. Capped, because a headless page may suspend rAF entirely; false when the
+    // frames did not come in that time.
     async function nextFrames() {
-      await Promise.race([evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))').catch(() => {}), delay(250)]);
+      return Promise.race([evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))').then(() => true, () => false), delay(250).then(() => false)]);
     }
     async function click(selector, text, { hold, force = false } = {}) {
       const matches = `Array.from(document.querySelectorAll(${JSON.stringify(selector)}))`
@@ -313,8 +314,9 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
       await present();
       let last = await measure(`(e => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, height: r.height }; })(${target})`);
       // Measure after Elm's next render: typing just before may move the target (a field
-      // problem that goes away), and a person cannot click within that frame either.
-      await nextFrames();
+      // problem that goes away), and a person cannot click within that frame either. When a busy
+      // machine drew nothing in between, two equal measurements do not say that it stands still.
+      let drawn = await nextFrames();
       const giveUp = Date.now() + waitMs;
       let coveredUntil;
       let spot;
@@ -327,7 +329,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
           last = null;
           continue;
         }
-        const still = !spot.scrolled && last && same(spot, last);
+        const still = drawn && !spot.scrolled && last && same(spot, last);
         if (still || moves >= 5) {
           if (!spot.cover || force) break;
           coveredUntil ??= Date.now() + 2000;
@@ -337,7 +339,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
           moves = 0;
         } else moves++;
         last = spot;
-        await nextFrames();
+        drawn = await nextFrames();
       }
       const position = { x: spot.x, y: spot.y };
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });

@@ -75,7 +75,7 @@ func (s *Server) auditFilter(q *req) (klar.List, error) {
 	}
 	if v := strings.TrimSpace(q.param("q")); v != "" {
 		shown := "people_trail_en"
-		if norwegian(q.R) {
+		if norwegian(q) {
 			shown = "people_trail_nb"
 		}
 		pattern := klar.LikePattern(foldText(v))

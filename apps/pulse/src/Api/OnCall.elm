@@ -29,7 +29,9 @@ layer with the overrides, the final schedule and its gaps for a range. Moments a
 import Api
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 
 
@@ -159,22 +161,22 @@ schedule =
         (D.field "layers" (D.list (D.map3 Layer (D.field "id" D.int) (D.field "name" D.string) (D.field "members" (D.list person)))))
 
 
-fetchNow : Locale -> (Result Api.Failure (List NowItem) -> msg) -> Cmd msg
+fetchNow : Locale -> (Result Remote.Problem (List NowItem) -> msg) -> Cmd msg
 fetchNow l toMsg =
     Api.get l "/oncall/now" (D.field "items" (D.list nowItem)) toMsg
 
 
-fetchSchedules : Locale -> (Result Api.Failure (List ScheduleSummary) -> msg) -> Cmd msg
+fetchSchedules : Locale -> (Result Remote.Problem (List ScheduleSummary) -> msg) -> Cmd msg
 fetchSchedules l toMsg =
     Api.get l "/schedules" (D.field "items" (D.list (D.map3 ScheduleSummary (D.field "id" D.int) (D.field "name" D.string) (D.field "teamName" D.string)))) toMsg
 
 
-fetchSchedule : Locale -> Int -> (Result Api.Failure Schedule -> msg) -> Cmd msg
+fetchSchedule : Locale -> Int -> (Result Remote.Problem Schedule -> msg) -> Cmd msg
 fetchSchedule l id toMsg =
     Api.get l ("/schedules/" ++ String.fromInt id) schedule toMsg
 
 
-fetchShifts : Locale -> Int -> { from : Time.Posix, to : Time.Posix } -> (Result Api.Failure Shifts -> msg) -> Cmd msg
+fetchShifts : Locale -> Int -> { from : Time.Posix, to : Time.Posix } -> (Result Remote.Problem Shifts -> msg) -> Cmd msg
 fetchShifts l id range toMsg =
     Api.get l
         ("/schedules/" ++ String.fromInt id ++ "/shifts?from=" ++ String.fromInt (Time.posixToMillis range.from) ++ "&to=" ++ String.fromInt (Time.posixToMillis range.to))
@@ -193,19 +195,19 @@ encodeDraft d =
         ]
 
 
-createOverride : Locale -> String -> Int -> OverrideDraft -> (Result Api.Failure Override -> msg) -> Cmd msg
-createOverride l key scheduleId d toMsg =
-    Api.send l "POST" ("/schedules/" ++ String.fromInt scheduleId ++ "/overrides") key (Just (encodeDraft d)) overrideDecoder toMsg
+createOverride : Locale -> Int -> OverrideDraft -> (KlarApi.Reply Override -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+createOverride l scheduleId d toMsg =
+    Api.send l "POST" ("/schedules/" ++ String.fromInt scheduleId ++ "/overrides") (Just (encodeDraft d)) overrideDecoder toMsg
 
 
-updateOverride : Locale -> String -> Int -> OverrideDraft -> (Result Api.Failure Override -> msg) -> Cmd msg
-updateOverride l key id d toMsg =
-    Api.send l "PUT" ("/overrides/" ++ String.fromInt id) key (Just (encodeDraft d)) overrideDecoder toMsg
+updateOverride : Locale -> Int -> OverrideDraft -> (KlarApi.Reply Override -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+updateOverride l id d toMsg =
+    Api.send l "PUT" ("/overrides/" ++ String.fromInt id) (Just (encodeDraft d)) overrideDecoder toMsg
 
 
-deleteOverride : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
-deleteOverride l key id toMsg =
-    Api.send l "DELETE" ("/overrides/" ++ String.fromInt id) key Nothing (D.succeed ()) toMsg
+deleteOverride : Locale -> Int -> (KlarApi.Reply () -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+deleteOverride l id toMsg =
+    Api.send l "DELETE" ("/overrides/" ++ String.fromInt id) Nothing (D.succeed ()) toMsg
 
 
 type alias Policy =
@@ -221,7 +223,7 @@ type alias Mine =
     { scheduleId : Int, scheduleName : String, startsAt : Time.Posix, endsAt : Time.Posix }
 
 
-fetchPolicies : Locale -> (Result Api.Failure (List Policy) -> msg) -> Cmd msg
+fetchPolicies : Locale -> (Result Remote.Problem (List Policy) -> msg) -> Cmd msg
 fetchPolicies l toMsg =
     Api.get l
         "/policies"
@@ -249,7 +251,7 @@ fetchPolicies l toMsg =
 
 {-| The shifts of the signed-in person in the next weeks.
 -}
-fetchMine : Locale -> (Result Api.Failure (List Mine) -> msg) -> Cmd msg
+fetchMine : Locale -> (Result Remote.Problem (List Mine) -> msg) -> Cmd msg
 fetchMine l toMsg =
     Api.get l
         "/oncall/mine"

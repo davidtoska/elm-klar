@@ -9,21 +9,22 @@ Idempotency-Key. A single event or scope "this" then offers Undo, which is a PAT
 `undoOf` that key (the server accepts it for 60 seconds).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit as EventEdit
 import Context exposing (Context, Out(..), Undoable)
 import Copy.Move as Copy
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
+import Klar.Remote exposing (Problem)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
-import WriteKey
 import Zone
 
 
@@ -82,7 +83,8 @@ type alias Model =
     { dialog : ConfirmDialog.State
     , asking : Maybe Ask
     , scope : String
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -91,9 +93,9 @@ type Msg
     | SetScope String
     | Confirm
     | Cancel
-    | GotEditor Ask String (Result Failure EventEdit.Editor)
-    | Saved Ask String String (Result Failure EventEdit.Saved)
-    | Undone String (Result Failure EventEdit.Saved)
+    | GotEditor Ask String (Result Problem EventEdit.Editor)
+    | Saved Ask String String (KlarApi.Reply EventEdit.Saved)
+    | Undone String (KlarApi.Reply EventEdit.Saved)
 
 
 {-| `Working` while a request or the dialog is open; `Finished` when the gesture is over
@@ -105,18 +107,24 @@ type Step
     | Finished (Maybe String) (List Out)
 
 
-init : Model
-init =
-    { dialog = ConfirmDialog.init "move-confirm", asking = Nothing, scope = "this", keys = WriteKey.init "grid-move" }
+{-| Three pages hold one of these: each gives a seed of its own, since a key that two of them had made would be
+refused as another write with a known key.
+-}
+init : String -> Model
+init seed =
+    { dialog = ConfirmDialog.init "move-confirm", asking = Nothing, scope = "this", keys = KlarApi.keys (seed ++ "-grid-move"), openings = KlarApi.keys (seed ++ "-grid-move-dialog") }
 
 
 {-| A finished gesture: asks first when the event repeats or has guests, else saves.
 -}
-start : Int -> Ask -> Model -> ( Model, Cmd Msg )
-start millis ask model =
+start : Ask -> Model -> ( Model, Cmd Msg )
+start ask model =
     let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         keyed =
-            { model | keys = WriteKey.start millis model.keys, asking = Just ask, scope = "this" }
+            { model | openings = openings, keys = keys, asking = Just ask, scope = "this" }
     in
     if ask.recurring || ask.guests > 0 then
         ConfirmDialog.open "" keyed.dialog
@@ -129,25 +137,20 @@ start millis ask model =
 {-| Undo of a write from its toast: a PATCH with `undoOf` its key, or for a new event made
 through the Google-shaped route (no key to name) the cancel of that event.
 -}
-undo : Int -> Undoable -> Model -> ( Model, Cmd Msg )
-undo millis u model =
+undo : Undoable -> Model -> ( Model, Cmd Msg )
+undo u model =
     let
-        body =
-            Encode.object [ ( "undoOf", Encode.string u.undoOf ) ]
-
         target =
             { calendarId = u.calendarId, eventId = u.eventId }
 
-        ( keys, key ) =
-            WriteKey.for (EventEdit.editPath u.calendarId u.eventId ++ "/undo" ++ u.undoOf) body (WriteKey.start millis model.keys)
-    in
-    ( { model | keys = WriteKey.confirm keys }
-    , if u.undoOf == "" then
-        EventEdit.cancel target key (Undone u.title)
+        request =
+            if u.undoOf == "" then
+                EventEdit.cancel target
 
-      else
-        EventEdit.save (Just target) key body (Undone u.title)
-    )
+            else
+                EventEdit.save (Just target) (Encode.object [ ( "undoOf", Encode.string u.undoOf ) ])
+    in
+    Api.write request (Undone u.title) model.keys |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
 
 update : Locale -> Msg -> Model -> ( Model, Cmd Msg, Step )
@@ -223,55 +226,56 @@ update l msg model =
                         , version = Just editor.version
                         }
 
-                ( keys, key ) =
-                    WriteKey.for (EventEdit.editPath ask.calendarId ask.eventId) body model.keys
+                ( keys, cmd ) =
+                    Api.writeUndoable (EventEdit.save (Just { calendarId = ask.calendarId, eventId = ask.eventId }) body) (Saved ask scope) model.keys
             in
-            ( { model | keys = keys }
-            , EventEdit.save (Just { calendarId = ask.calendarId, eventId = ask.eventId }) key body (Saved ask scope key)
-            , Working
-            )
+            ( { model | keys = keys }, cmd, Working )
 
         GotEditor _ _ (Err failure) ->
             refused l failure model
 
-        Saved ask scope key (Ok saved) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
+        Saved ask scope key reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok saved ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
 
-                done =
-                    { model | dialog = dialog, asking = Nothing, keys = WriteKey.confirm model.keys }
-            in
-            if (scope == "" || scope == "this") && ask.swap == Nothing then
-                ( done
-                , Cmd.map DialogMsg cmd
-                , Finished (Just saved.event.id) [ OfferUndo (Copy.moved l ask.title) { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
-                )
+                        done =
+                            { model | dialog = dialog, asking = Nothing, keys = keys }
+                    in
+                    if (scope == "" || scope == "this") && ask.swap == Nothing then
+                        ( done
+                        , Cmd.map DialogMsg cmd
+                        , Finished (Just saved.event.id) [ OfferUndo (Copy.moved l ask.title) { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
+                        )
 
-            else
-                ( done, Cmd.map DialogMsg cmd, Finished (Just saved.event.id) [ Notify Theme.Success (Copy.changed l ask.title) ] )
+                    else
+                        ( done, Cmd.map DialogMsg cmd, Finished (Just saved.event.id) [ Notify Theme.Success (Copy.changed l ask.title) ] )
 
-        Saved _ _ _ (Err failure) ->
-            refused l failure model
+                ( keys, Err failure ) ->
+                    refused l failure { model | keys = keys }
 
-        Undone title (Ok _) ->
-            ( model, Cmd.none, Finished Nothing [ Notify Theme.Success (Copy.undone l title) ] )
+        Undone title reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    ( { model | keys = keys }, Cmd.none, Finished Nothing [ Notify Theme.Success (Copy.undone l title) ] )
 
-        Undone _ (Err failure) ->
-            ( model, Cmd.none, Finished Nothing [ Notify Theme.Danger (Copy.notUndone l failure.message) ] )
+                ( keys, Err failure ) ->
+                    ( { model | keys = keys }, Cmd.none, Finished Nothing [ Notify Theme.Danger (Copy.notUndone l (Api.message l failure)) ] )
 
 
 {-| The server said no: the draft goes, the event springs back and the toast says why.
 -}
-refused : Locale -> Failure -> Model -> ( Model, Cmd Msg, Step )
+refused : Locale -> Problem -> Model -> ( Model, Cmd Msg, Step )
 refused l failure model =
     let
         ( dialog, cmd ) =
             ConfirmDialog.close model.dialog
     in
-    ( { model | dialog = dialog, asking = Nothing, keys = WriteKey.confirm model.keys }
+    ( { model | dialog = dialog, asking = Nothing }
     , Cmd.map DialogMsg cmd
-    , Finished Nothing [ Notify Theme.Danger (Copy.notMoved l failure.message) ]
+    , Finished Nothing [ Notify Theme.Danger (Copy.notMoved l (Api.message l failure)) ]
     )
 
 

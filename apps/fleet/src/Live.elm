@@ -1,4 +1,4 @@
-module Live exposing (Model, Msg, Out, init, isPaused, mark, staleNotice, subscriptions, toggle, update)
+module Live exposing (Model, Msg, News, Out, init, isPaused, mark, staleNotice, subscriptions, toggle, update)
 
 {-| Live updates (COMMON 1.17): every ten seconds, while the tab is visible and the person has
 not paused it, ask `GET /api/changes?since=` which kinds of record changed. The first answer
@@ -6,14 +6,16 @@ only sets where we are. A page whose record kind is named refreshes (see `LiveRe
 failures in a row show a stale notice, and the next success removes it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Browser.Events
 import Context exposing (Context)
 import Copy exposing (pick)
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.Remote as Remote
 import Time
 
 
@@ -23,34 +25,46 @@ type alias Model =
     , visible : Bool
     , busy : Bool
     , failures : Int
+    , news : News
     }
+
+
+{-| How many notifications are unread, the id of the newest, and the number of the answer that said so,
+which tells two answers with the same numbers apart.
+-}
+type alias News =
+    { unread : Int, newest : Int, answer : Int }
 
 
 type Msg
     = Poll
-    | Got (Result Failure Changes)
+    | Got (Result Remote.Problem Changes)
     | Visibility Browser.Events.Visibility
     | Toggle
 
 
 type alias Changes =
-    { latest : Int, entities : List String }
+    { latest : Int, entities : List String, unread : Int, newest : Int }
 
 
 {-| What a step tells Main: the kinds of record that changed, and a failure that ends the session.
 -}
 type alias Out =
-    { entities : List String, failure : Maybe Failure }
+    { entities : List String, failure : Maybe Remote.Problem }
 
 
 init : Model
 init =
-    { after = Nothing, paused = False, visible = True, busy = False, failures = 0 }
+    { after = Nothing, paused = False, visible = True, busy = False, failures = 0, news = { unread = 0, newest = 0, answer = 0 } }
 
 
 decoder : D.Decoder Changes
 decoder =
-    D.map2 Changes (D.field "latest" D.int) (D.field "entities" (D.list D.string))
+    D.map4 Changes
+        (D.field "latest" D.int)
+        (D.field "entities" (D.list D.string))
+        (D.field "unread" D.int)
+        (D.field "newestNotification" D.int)
 
 
 ask : Model -> Cmd Msg
@@ -80,7 +94,12 @@ update msg model =
                 ( { model | busy = True }, ask model, nothing )
 
         Got (Ok changes) ->
-            ( { model | after = Just changes.latest, busy = False, failures = 0 }
+            ( { model
+                | after = Just changes.latest
+                , busy = False
+                , failures = 0
+                , news = { unread = changes.unread, newest = changes.newest, answer = model.news.answer + 1 }
+              }
             , Cmd.none
             , { nothing | entities = changes.entities }
             )
@@ -90,7 +109,7 @@ update msg model =
             , Cmd.none
             , { nothing
                 | failure =
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         Just failure
 
                     else

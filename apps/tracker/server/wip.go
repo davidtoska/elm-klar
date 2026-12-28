@@ -184,6 +184,9 @@ func (s *Server) rankIssue(c *Ctx) (any, error) {
 	if !in.valid() {
 		return nil, c.Invalid("before", "Send either before or after.", "Send enten before eller after.")
 	}
+	if rank, there := rankedNextTo(c.DB, id, in); there {
+		return asItIs(c, map[string]any{"id": id, "rank": rank}, nil)
+	}
 	rank, err := placeRank(c, id, in)
 	if err != nil {
 		return nil, err
@@ -192,6 +195,19 @@ func (s *Server) rankIssue(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"id": id, "rank": rank}, nil
+}
+
+// rankedNextTo says whether an issue is next to its neighbour in the plan already, and with what rank.
+func rankedNextTo(db DB, id int64, in rankBody) (int64, bool) {
+	ref, q := int64(0), `(i.rank<r.rank OR (i.rank=r.rank AND i.id<r.id)) ORDER BY i.rank DESC,i.id DESC`
+	if in.After != nil {
+		ref, q = *in.After, `(i.rank>r.rank OR (i.rank=r.rank AND i.id>r.id)) ORDER BY i.rank,i.id`
+	} else {
+		ref = *in.Before
+	}
+	var next, rank int64
+	err := db.QueryRow(`SELECT i.id,i.rank FROM issues r JOIN issues i ON i.project=r.project WHERE r.id=? AND r.deleted_at='' AND `+q+` LIMIT 1`, ref).Scan(&next, &rank)
+	return rank, err == nil && next == id
 }
 
 func placeRank(c *Ctx, id int64, in rankBody) (int64, error) {

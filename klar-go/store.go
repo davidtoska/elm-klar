@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name T
 `
 
 // ownTables are the tables of the package. They are made before the application's
-// migrations, so a migration may read or fill them.
+// migrations, so a migration may read or fill them. The rowid at the end of the first two
+// indexes of klar_notifications gives a user's notices in the order of their ids.
 const ownTables = schemaMigrations + `CREATE TABLE IF NOT EXISTS klar_sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
   last_seen_at TEXT, address TEXT NOT NULL DEFAULT '', second_factor_at TEXT);
@@ -124,6 +125,17 @@ CREATE TABLE IF NOT EXISTS klar_audit(
 CREATE INDEX IF NOT EXISTS klar_audit_at ON klar_audit(at, id);
 CREATE INDEX IF NOT EXISTS klar_audit_entity ON klar_audit(entity, entity_id);
 CREATE INDEX IF NOT EXISTS klar_audit_user ON klar_audit(user_id);
+CREATE TABLE IF NOT EXISTS klar_preferences(user_id INTEGER PRIMARY KEY, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS klar_saved_views(
+  user_id INTEGER NOT NULL, list TEXT NOT NULL, views TEXT NOT NULL, default_view TEXT,
+  PRIMARY KEY(user_id, list)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS klar_notifications(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '{}', entity TEXT NOT NULL DEFAULT '', entity_id INTEGER NOT NULL DEFAULT 0,
+  read_at TEXT, dismissed_at TEXT);
+CREATE INDEX IF NOT EXISTS klar_notifications_user ON klar_notifications(user_id, dismissed_at);
+CREATE INDEX IF NOT EXISTS klar_notifications_unread ON klar_notifications(user_id, dismissed_at, read_at);
+CREATE INDEX IF NOT EXISTS klar_notifications_entity ON klar_notifications(entity, entity_id);
 `
 
 // laterColumns are the columns added to the package's tables after their first release,

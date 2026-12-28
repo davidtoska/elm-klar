@@ -171,6 +171,7 @@
         "Data and utilities": [
             "Klar.Remote",
             "Klar.RemoteView",
+            "Klar.Api",
             "Klar.Search",
             "Klar.Format",
             "Klar.Shortcut"

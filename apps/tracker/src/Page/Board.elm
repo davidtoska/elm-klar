@@ -21,11 +21,12 @@ component limit and the server is the guard.
 
 -}
 
-import Api exposing (Failure, Issue)
+import Api exposing (Issue)
 import Browser.Events
 import Context exposing (Context)
 import Copy
 import Copy.Board as T
+import Copy.Failure
 import Copy.Sprint as Copy
 import CopyReports as Text
 import Dict exposing (Dict)
@@ -34,6 +35,7 @@ import Json.Encode as E
 import Klar
 import Klar.Accordion as Accordion
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Ids as Ids exposing (Ids)
@@ -80,22 +82,22 @@ type alias Model =
     , ask : Maybe Ask
     , askModal : Modal.State
     , drawer : Drawer.Model
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     , generation : Int
     , round : Int
     }
 
 
 type Msg
-    = ProjectsReply (Result Failure (List Api.Project))
+    = ProjectsReply (Result Remote.Problem (List Api.Project))
     | ProjectMsg (Select.Msg Int)
     | ScopeChanged String
     | AssigneeMsg (Select.Msg String)
-    | BoardReply Int (Result Failure Board)
+    | BoardReply Int (Result Remote.Problem Board)
     | KanbanMsg String Kanban.Msg
     | LanesChanged String
     | OpenMsg (Accordion.Msg String)
-    | MoveReply Int Int (Result Failure Api.IssueDetail)
+    | MoveReply Int Int (KlarApi.Reply Api.IssueDetail)
     | RetryMove Int
     | Reload
     | OpenCard Int
@@ -139,7 +141,7 @@ init prefix preferred =
       , ask = Nothing
       , askModal = Modal.init "board-override"
       , drawer = Drawer.init
-      , keys = Api.newKeyBook prefix
+      , keys = KlarApi.keys prefix
       , generation = 0
       , round = 0
       }
@@ -217,16 +219,11 @@ boardOf lane model =
             )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -241,16 +238,83 @@ sendMove req reason model =
     let
         round =
             model.round + 1
-
-        body =
-            moveBody req reason
-
-        ( key, keys ) =
-            Api.keyFor body model.keys
     in
-    ( { model | keys = keys, round = round, last = Just req, movedId = Just req.card.id }
-    , Api.send { method = "POST", path = "board/move", body = Just body, key = Just key } Api.issueDetailDecoder (MoveReply round req.card.id)
-    )
+    { model | round = round, last = Just req, movedId = Just req.card.id }
+        |> Api.write { method = "POST", path = "board/move", body = Just (moveBody req reason) } Api.issueDetailDecoder (MoveReply round req.card.id)
+
+
+{-| The answer to a move. One of an earlier move changes nothing on the board.
+-}
+moveAnswered : Context -> Int -> Int -> Result Remote.Problem Api.IssueDetail -> Model -> ( Model, Cmd Msg, Maybe Event )
+moveAnswered ctx round id result model =
+    if round /= model.round || model.movedId /= Just id then
+        ( model, Cmd.none, Nothing )
+
+    else
+        case result of
+            Ok detail ->
+                let
+                    ( reloaded, reload ) =
+                        loadBoard True
+                            { model
+                                | data = Remote.map (\d -> setColumns model.lane (Kanban.replaceCard cardIds .id detail.issue (columnsOf model.lane d)) d) model.data
+                                , moveSave = Remote.settle model.moveSave (Ok ())
+                                , ask = Nothing
+                            }
+                in
+                ( { reloaded | moveSave = Remote.settle model.moveSave (Ok ()), movedId = Just id }
+                , Cmd.batch [ Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds id (boardOf model.lane model)), reload ]
+                , Nothing
+                )
+
+            Err problem ->
+                let
+                    refused =
+                        Remote.kind problem == Remote.conflict || Remote.kind problem == Remote.validation
+
+                    reverted =
+                        { model | data = Remote.map (setColumns model.lane model.before) model.data }
+                in
+                if KlarApi.code problem == "wipLimitReached" && ctx.can "board.override" then
+                    case model.last of
+                        Just req ->
+                            let
+                                ( modal, cmd ) =
+                                    Modal.open "" model.askModal
+                            in
+                            ( { reverted
+                                | ask = Just { req = req, text = "", problem = Nothing }
+                                , askModal = modal
+                                , moveSave = Remote.NotAsked
+                                , moveProblem = Nothing
+                              }
+                            , Cmd.map AskModalMsg cmd
+                            , Nothing
+                            )
+
+                        Nothing ->
+                            ( reverted, Cmd.none, Nothing )
+
+                else
+                    ( { reverted
+                        | moveSave = Remote.settle model.moveSave (Err problem)
+                        , moveProblem =
+                            if refused then
+                                Just (Copy.Failure.message (Settings.locale ctx.settings) problem)
+
+                            else
+                                model.moveProblem
+                        , pending =
+                            if refused then
+                                Nothing
+
+                            else
+                                model.pending
+                      }
+                      -- The card went back, and its button is drawn anew.
+                    , Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds id (boardOf model.lane model))
+                    , expiredOf result
+                    )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
@@ -263,7 +327,7 @@ update ctx msg model =
         ProjectsReply result ->
             let
                 projects =
-                    settle model.projects result
+                    Remote.settle model.projects result
 
                 firstProject =
                     Remote.toMaybe projects
@@ -363,7 +427,7 @@ update ctx msg model =
                         )
 
                     Err _ ->
-                        ( { model | data = settle model.data (Result.map toLoaded result), quiet = False }, Cmd.none, expiredOf result )
+                        ( { model | data = Remote.settle model.data (Result.map toLoaded result), quiet = False }, Cmd.none, expiredOf result )
 
         OpenCard id ->
             let
@@ -459,87 +523,12 @@ update ctx msg model =
                 _ ->
                     keep
 
-        MoveReply round id result ->
-            if round /= model.round || model.movedId /= Just id then
-                ( model, Cmd.none, Nothing )
-
-            else
-                case result of
-                    Ok detail ->
-                        let
-                            ( reloaded, reload ) =
-                                loadBoard True
-                                    { model
-                                        | data = Remote.map (\d -> setColumns model.lane (Kanban.replaceCard cardIds .id detail.issue (columnsOf model.lane d)) d) model.data
-                                        , keys = Api.keyDone model.keys
-                                        , moveSave = Remote.settle model.moveSave (Ok ())
-                                        , ask = Nothing
-                                    }
-                        in
-                        ( { reloaded | moveSave = Remote.settle model.moveSave (Ok ()), movedId = Just id }
-                        , Cmd.batch [ Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds id (boardOf model.lane model)), reload ]
-                        , Nothing
-                        )
-
-                    Err failure ->
-                        let
-                            refused =
-                                failure.status == 409 || failure.status == 422
-
-                            overridable =
-                                failure.code == "wipLimitReached" && ctx.can "board.override"
-
-                            reverted =
-                                { model
-                                    | data = Remote.map (setColumns model.lane model.before) model.data
-                                    , keys =
-                                        if refused then
-                                            Api.keyDone model.keys
-
-                                        else
-                                            model.keys
-                                }
-                        in
-                        if overridable then
-                            case model.last of
-                                Just req ->
-                                    let
-                                        ( modal, cmd ) =
-                                            Modal.open "" model.askModal
-                                    in
-                                    ( { reverted
-                                        | ask = Just { req = req, text = "", problem = Nothing }
-                                        , askModal = modal
-                                        , moveSave = Remote.NotAsked
-                                        , moveProblem = Nothing
-                                      }
-                                    , Cmd.map AskModalMsg cmd
-                                    , Nothing
-                                    )
-
-                                Nothing ->
-                                    ( reverted, Cmd.none, Nothing )
-
-                        else
-                            ( { reverted
-                                | moveSave = Remote.settle model.moveSave (Err (Api.failureProblem failure))
-                                , moveProblem =
-                                    if refused then
-                                        Just failure.message
-
-                                    else
-                                        model.moveProblem
-                                , pending =
-                                    if refused then
-                                        Nothing
-
-                                    else
-                                        model.pending
-                              }
-                              -- The card went back, and its button is drawn anew.
-                            , Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds id (boardOf model.lane model))
-                            , expiredOf result
-                            )
+        MoveReply round id reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply model
+            in
+            moveAnswered ctx round id result settled
 
         RetryMove id ->
             case ( model.pending, Remote.toMaybe model.data, model.last ) of

@@ -10,6 +10,7 @@ import Api
 import Api.Search as SearchApi exposing (Hit)
 import Copy
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Locale as Locale exposing (Locale)
@@ -59,7 +60,7 @@ type alias State =
 type Msg
     = PaletteMsg CommandPalette.Msg
     | HelpMsg ShortcutHelp.Msg
-    | GotHits String (Result Api.Failure (List Hit))
+    | GotHits String (Result Remote.Problem (List Hit))
     | Retry
     | Pick (Maybe Hit) Command
     | PickHelp
@@ -129,11 +130,11 @@ update l env msg state =
             if text == CommandPalette.argument (commandItems l env "") state.palette then
                 case result of
                     Err error ->
-                        if Remote.kind error.problem == Remote.unauthorized then
+                        if KlarApi.sessionEnded error then
                             ( state, Cmd.none, Expired )
 
                         else
-                            ( { state | hits = Remote.settle state.hits (Err error.problem) }, Cmd.none, Stay )
+                            ( { state | hits = Remote.settle state.hits (Err error) }, Cmd.none, Stay )
 
                     Ok hits ->
                         ( { state | hits = Remote.settle state.hits (Ok hits) }, Cmd.none, Stay )

@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Html.Attributes as Attributes
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -53,7 +54,8 @@ type alias Model =
     , reason : String
     , reasonError : Maybe String
     , revisions : Table.State Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     , print : Bool
     }
 
@@ -64,8 +66,8 @@ type Asking
 
 
 type Msg
-    = Got (Result Api.Failure Return)
-    | GotLines (Result Api.Failure LineList)
+    = Got (Result Remote.Problem Return)
+    | GotLines (Result Remote.Problem LineList)
     | Reload
     | TableMsg Table.Msg
     | LineTableMsg Table.Msg
@@ -76,7 +78,7 @@ type Msg
     | Cancel
     | Confirm
     | DialogMsg ConfirmDialog.Msg
-    | Filed (Result Api.Failure Return)
+    | Filed (KlarApi.Reply Return)
     | PrintClicked
 
 
@@ -93,7 +95,8 @@ init seed print term =
       , reason = ""
       , reasonError = Nothing
       , revisions = Table.init "vat-revisions-table"
-      , keys = Api.initKeys (seed ++ "-vat")
+      , keys = KlarApi.keys (seed ++ "-vat")
+      , openings = KlarApi.keys (seed ++ "-vat")
       , print = print
       }
     , load term
@@ -160,10 +163,13 @@ update settings msg model =
 
         Ask asking ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     ConfirmDialog.open (openerOf asking) (ConfirmDialog.clearFailure model.dialog)
             in
-            ( { model | dialog = dialog, asking = asking, reason = "", reasonError = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+            ( { model | dialog = dialog, asking = asking, reason = "", reasonError = Nothing, keys = keys, openings = openings }, Cmd.map DialogMsg cmd, NoEffect )
 
         Cancel ->
             if ConfirmDialog.isBusy model.dialog then
@@ -189,9 +195,6 @@ update settings msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     ( action, body ) =
                         case model.asking of
                             ToFile ->
@@ -199,23 +202,20 @@ update settings msg model =
 
                             ToReopen ->
                                 ( "reopen", Encode.object [ ( "reason", Encode.string model.reason ) ] )
-                in
-                ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                , Api.requestIn (Settings.locale settings)
-                    { method = "POST"
-                    , path = "/api/vat/terms/" ++ model.term ++ "/" ++ action
-                    , key = key
-                    , body = Just body
-                    , decoder = Api.Vat.returnDecoder
-                    , toMsg = Filed
-                    }
-                , NoEffect
-                )
 
-        Filed result ->
+                    ( keys, send ) =
+                        Ui.write (Settings.locale settings)
+                            { method = "POST", url = "/api/vat/terms/" ++ model.term ++ "/" ++ action, body = Just body }
+                            Api.Vat.returnDecoder
+                            Filed
+                            model.keys
+                in
+                ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }, send, NoEffect )
+
+        Filed reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok ret ->
@@ -226,13 +226,9 @@ update settings msg model =
                     ( { model | ret = Remote.settle model.ret (Ok ret), dialog = dialog, keys = keys }, Cmd.map DialogMsg cmd, NoEffect )
 
                 Err failure ->
-                    ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = keys, reasonError = Api.fieldMessage "reason" failure }
+                    ( { model | dialog = ConfirmDialog.setFailed failure model.dialog, keys = keys, reasonError = Api.fieldMessage "reason" failure }
                     , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.unauthorized failure
                     )
 
 

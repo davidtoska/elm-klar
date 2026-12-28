@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -207,33 +208,33 @@ type alias State =
     , topics : Remote (List Api.Tickets.Topic)
     , conflict : Maybe Kb.Article
     , resolver : ConflictResolver.State
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Kb.Article)
-    | GotArticle Int (Result Api.Failure Kb.Article)
-    | GotTopics (Result Api.Failure (List Api.Tickets.Topic))
+    | Saved Submission.Ticket (KlarApi.Reply Kb.Article)
+    | GotArticle Int (Result Remote.Problem Kb.Article)
+    | GotTopics (Result Remote.Problem (List Api.Tickets.Topic))
     | ConflictMsg ConflictResolver.Msg
     | ApplyMerged
     | Focused
     | Retry
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { form = Form.init (form l)
     , target = Nothing
     , loaded = Remote.NotAsked
     , topics = Remote.NotAsked
     , conflict = Nothing
     , resolver = ConflictResolver.init "article-conflict"
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -253,10 +254,10 @@ open l target category state =
     else
         let
             fresh =
-                init l
+                init state.forms l |> Api.newKeys
 
             base =
-                { fresh | target = Just target, topics = Remote.Loading, writes = state.writes }
+                { fresh | target = Just target, topics = Remote.Loading }
         in
         case target of
             New ->
@@ -285,7 +286,7 @@ update context msg state =
                 ( next, cmd ) =
                     Form.update (form l) inner state.form
             in
-            ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd, Stay )
+            ( { state | form = next }, Cmd.map FormMsg cmd, Stay )
 
         Save ->
             let
@@ -298,14 +299,6 @@ update context msg state =
 
                 Just request ->
                     let
-                        ( key, writes ) =
-                            case state.key of
-                                Just existing ->
-                                    ( existing, state.writes )
-
-                                Nothing ->
-                                    ( context.keySeed ++ "-art-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
                         version =
                             Remote.toMaybe state.loaded |> Maybe.map .version |> Maybe.withDefault 0
 
@@ -316,36 +309,36 @@ update context msg state =
 
                                 _ ->
                                     ( "POST", "/api/kb/articles" )
-                    in
-                    ( { state | form = attempt.state, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l method key path (encode version request.values) Kb.article (Saved request.ticket)
-                        ]
-                    , Stay
-                    )
 
-        Saved ticket result ->
+                        ( next, cmd ) =
+                            Api.write l { method = method, url = path, body = Just (encode version request.values) } Kb.article (Saved request.ticket) state
+                    in
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
+
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Artikkelen er lagret" "The article is saved") |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Artikkelen er lagret" "The article is saved") |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok article ->
-                    ( { state | form = Form.markClean next, key = Nothing, conflict = Nothing }, Cmd.map FormMsg cmd, Done article.id )
+                    ( { settled | form = Form.markClean next, conflict = Nothing }, Cmd.map FormMsg cmd, Done article.id )
 
                 Err error ->
-                    ( { state
+                    ( { settled
                         | form = next
                         , conflict =
-                            if error.status == 409 && error.code == "conflict" then
-                                Remote.extension "current" Kb.article error.problem
+                            if KlarApi.code error == "conflict" then
+                                Remote.extension "current" Kb.article error
 
                             else
-                                state.conflict
+                                settled.conflict
                       }
                     , -- The question stands above the form: it has the focus.
-                      if error.status == 409 then
+                      if Remote.kind error == Remote.conflict then
                         Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "article-conflict" Focused ]
 
                       else
@@ -363,13 +356,13 @@ update context msg state =
                         ( { state | loaded = Remote.settle state.loaded (Ok article), form = fillArticle l article state.form }, Cmd.none, Stay )
 
                     Err error ->
-                        ( { state | loaded = Remote.settle state.loaded (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | loaded = Remote.settle state.loaded (Err error) }, Cmd.none, expired error )
 
         GotTopics (Ok topics) ->
             ( { state | topics = Remote.settle state.topics (Ok topics) }, Cmd.none, Stay )
 
         GotTopics (Err error) ->
-            ( { state | topics = Remote.settle state.topics (Err error.problem) }, Cmd.none, expired error )
+            ( { state | topics = Remote.settle state.topics (Err error) }, Cmd.none, expired error )
 
         Focused ->
             ( state, Cmd.none, Stay )
@@ -391,7 +384,6 @@ update context msg state =
                             , loaded = Remote.Loaded theirs
                             , conflict = Nothing
                             , resolver = ConflictResolver.reset state.resolver
-                            , key = Nothing
                         }
 
                 _ ->
@@ -410,9 +402,9 @@ update context msg state =
                     ( state, Cmd.none, Stay )
 
 
-expired : Api.Failure -> Out
+expired : Remote.Problem -> Out
 expired error =
-    if Api.expired error then
+    if KlarApi.sessionEnded error then
         Expired
 
     else

@@ -5,7 +5,6 @@ browser's, with a switch; the mode follows the browser. The page asks for `/api/
 nothing else, so a signed-out visit never meets a 401.
 -}
 
-import Api
 import Api.Status as Status exposing (Component, Page, Post)
 import Copy.Status as Copy
 import Html exposing (Html)
@@ -36,7 +35,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Page)
+    = Got (Result Remote.Problem Page)
     | Retry
     | Language Locale.Locale
     | PastMsg (Accordion.Msg Int)
@@ -56,7 +55,7 @@ update msg model =
             ( { model | page = Remote.settle model.page (Ok page) }, Cmd.none )
 
         Got (Err failure) ->
-            ( { model | page = Remote.settle model.page (Err (Api.toProblem failure)) }, Cmd.none )
+            ( { model | page = Remote.settle model.page (Err failure) }, Cmd.none )
 
         Retry ->
             ( { model | page = Remote.refresh model.page }, Status.getPage (Settings.locale model.settings) Got )

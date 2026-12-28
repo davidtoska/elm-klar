@@ -28,6 +28,13 @@ func handle(h handler) klar.Handler[*User] {
 	return func(c *klar.Ctx[*User]) (any, error) { return h(&Ctx{Ctx: c}) }
 }
 
+// asItIs answers a press that finds things as it wants them: pressed again after its answer was lost, or
+// after a colleague did it. Nothing is changed, and nothing is told in the log.
+func (c *Ctx) asItIs(out any, err error) (any, error) {
+	c.NoAudit()
+	return out, err
+}
+
 // Server is the application: klar-go's App and the database outside a request.
 type Server struct {
 	app   *klar.App[*User]
@@ -60,6 +67,7 @@ func newServer(database string, now func() time.Time, demo bool, files fs.FS) (*
 		return nil, err
 	}
 	s.app, s.store = app, &Store{db: app.DB()}
+	app.ServePreferences(nil)
 	s.routes()
 	return s, nil
 }

@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Format as Format
@@ -41,18 +42,18 @@ type alias Model =
     , busy : Bool
     , submitAfterSave : Bool
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Book)
+    = Got (Result Remote.Problem Book)
     | GridMsg Grid.Msg
     | Retry
     | Save
-    | Saved (Result Api.Failure Book)
+    | Saved (KlarApi.Reply Book)
     | Submit
-    | Submitted (Result Api.Failure Book)
+    | Submitted (KlarApi.Reply Book)
     | Dismiss
 
 
@@ -72,7 +73,7 @@ init context nonce id =
       , busy = False
       , submitAfterSave = False
       , failure = Nothing
-      , keys = Api.initKeys (nonce ++ "f")
+      , keys = KlarApi.keys (nonce ++ "-final")
       }
     , load context id
     )
@@ -269,54 +270,56 @@ update context msg model =
         locale =
             Settings.locale settings
 
-        post path toMsg keys key body =
-            Api.request
-                { language = Context.language settings
-                , method = path.method
-                , path = "/api/sections/" ++ String.fromInt model.id ++ path.tail
-                , key = key
-                , body = body
-                , decoder = Final.bookDecoder
-                , toMsg = toMsg
-                }
+        failed failure settled =
+            ( { settled | busy = False, failure = Just (Api.reason locale failure) }
+            , if Remote.kind failure == Remote.conflict then
+                load context model.id
 
-        failed failure =
-            if String.isEmpty failure.message then
-                text locale "Kunne ikke lagre." "Could not save."
-
-            else
-                String.join " " (failure.message :: List.take 1 (Dict.values failure.fields))
-
-        unauthorized failure =
-            if failure.status == 401 then
-                Unauthorized
-
-            else
-                NoEffect
+              else
+                Cmd.none
+            , Ui.ended (Err failure)
+            )
 
         startSave next =
             let
-                ( key, keys ) =
-                    Api.takeKey next.keys
+                ( keys, sending ) =
+                    Api.write
+                        { language = Context.language settings
+                        , method = "PUT"
+                        , path = "/api/sections/" ++ String.fromInt model.id ++ "/final-grades"
+                        , body = Just (Encode.object [ ( "rows", Encode.list Final.encodeRow (merged context next) ) ])
+                        , decoder = Final.bookDecoder
+                        , toMsg = Saved
+                        }
+                        next.keys
             in
-            ( { next | busy = True, failure = Nothing, keys = keys }
-            , post { method = "PUT", tail = "/final-grades" }
-                Saved
-                keys
-                key
-                (Just (Encode.object [ ( "rows", Encode.list Final.encodeRow (merged context next) ) ]))
-            , NoEffect
-            )
+            ( { next | busy = True, failure = Nothing, keys = keys }, sending, NoEffect )
 
         startSubmit next =
             let
-                ( key, keys ) =
-                    Api.takeKey next.keys
+                -- grades that were sent back are submitted again: the version of the section makes that another write
+                version =
+                    next.book |> Remote.toMaybe |> Maybe.map .version |> Maybe.withDefault 0
+
+                ( keys, sending ) =
+                    Api.write
+                        { language = Context.language settings
+                        , method = "POST"
+                        , path = "/api/sections/" ++ String.fromInt model.id ++ "/grades/submit"
+                        , body = Just (Encode.object [ ( "version", Encode.int version ) ])
+                        , decoder = Final.bookDecoder
+                        , toMsg = Submitted
+                        }
+                        next.keys
             in
-            ( { next | busy = True, failure = Nothing, keys = keys }
-            , post { method = "POST", tail = "/grades/submit" } Submitted keys key (Just (Encode.object []))
-            , NoEffect
-            )
+            ( { next | busy = True, failure = Nothing, keys = keys }, sending, NoEffect )
+
+        accepted book settled =
+            let
+                done =
+                    { settled | rows = startRows book, book = Remote.Loaded book, busy = False, dirty = False }
+            in
+            { done | grid = Grid.accept (attributes (Just context) done) done.grid }
     in
     case msg of
         Got result ->
@@ -366,55 +369,39 @@ update context msg model =
             else
                 ( model, Cmd.none, NoEffect )
 
-        Saved (Ok book) ->
+        Saved reply ->
             let
-                done =
-                    { model
-                        | rows = startRows book
-                        , book = Remote.Loaded book
-                        , busy = False
-                        , dirty = False
-                        , keys = Api.settleKey (Ok book) model.keys
-                    }
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 settled =
-                    { done | grid = Grid.accept (attributes (Just context) done) done.grid }
+                    { model | keys = keys, submitAfterSave = False }
             in
-            if model.submitAfterSave then
-                startSubmit { settled | submitAfterSave = False }
+            case result of
+                Ok book ->
+                    if model.submitAfterSave then
+                        startSubmit (accepted book settled)
 
-            else
-                ( settled, Cmd.none, Notice (text locale "Standpunkt lagret" "Final grades saved") "" )
+                    else
+                        ( accepted book settled, Cmd.none, Notice (text locale "Standpunkt lagret" "Final grades saved") "" )
 
-        Saved (Err failure) ->
-            ( { model | busy = False, submitAfterSave = False, keys = Api.settleKey (Err failure) model.keys, failure = Just (failed failure) }
-            , if failure.status == 409 then
-                load context model.id
+                Err failure ->
+                    failed failure settled
 
-              else
-                Cmd.none
-            , unauthorized failure
-            )
-
-        Submitted (Ok book) ->
+        Submitted reply ->
             let
-                done =
-                    { model | rows = startRows book, book = Remote.Loaded book, busy = False, dirty = False, keys = Api.settleKey (Ok book) model.keys }
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys }
             in
-            ( { done | grid = Grid.accept (attributes (Just context) done) done.grid }
-            , Cmd.none
-            , Notice (text locale "Levert til kontoret" "Submitted to the office") book.name
-            )
+            case result of
+                Ok book ->
+                    ( accepted book settled, Cmd.none, Notice (text locale "Levert til kontoret" "Submitted to the office") book.name )
 
-        Submitted (Err failure) ->
-            ( { model | busy = False, keys = Api.settleKey (Err failure) model.keys, failure = Just (failed failure) }
-            , if failure.status == 409 then
-                load context model.id
-
-              else
-                Cmd.none
-            , unauthorized failure
-            )
+                Err failure ->
+                    failed failure settled
 
 
 

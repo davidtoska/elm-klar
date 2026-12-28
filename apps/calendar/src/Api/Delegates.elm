@@ -4,10 +4,10 @@ module Api.Delegates exposing (Delegates, Person, Side(..), add, fetch, person, 
 `DELETE api/delegates`. Every answer is both lists as they are now.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url
 
 
@@ -34,12 +34,14 @@ decoder =
         (Decode.field "actsFor" (Decode.list person))
 
 
-fetch : (Result Failure Delegates -> msg) -> Cmd msg
+fetch : (Result Problem Delegates -> msg) -> Cmd msg
 fetch =
-    Api.call { method = "GET", path = "api/delegates", key = Nothing, body = Nothing } decoder
+    Api.get
+        "api/delegates"
+        decoder
 
 
-add : String -> Request Delegates
+add : String -> Api.Write Delegates
 add email =
     { method = "POST", path = "api/delegates", body = Encode.object [ ( "email", Encode.string email ) ], decoder = decoder }
 
@@ -54,7 +56,7 @@ type Side
 
 {-| Ends the delegation between the person and this address.
 -}
-remove : Side -> String -> Request Delegates
+remove : Side -> String -> Api.Write Delegates
 remove side email =
     { method = "DELETE"
     , path =

@@ -14,6 +14,7 @@ import Copy.People as People
 import Html exposing (Html)
 import Html.Attributes as Attributes
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -26,8 +27,6 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
-import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -36,6 +35,7 @@ import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Page.ListViews as ListViews
 import Page.StudentFilters as Filters exposing (Filters, noFilters)
 import Route
 import Ui exposing (Effect(..))
@@ -48,12 +48,11 @@ type alias Model =
     , filters : Filters
     , groups : Remote (List Group)
     , groupSelect : Select.State Int
-    , views : SavedViews.State
-    , viewsAsked : Bool
+    , views : ListViews.Model
     , bulkGroup : Select.State Int
     , pending : Maybe Pending
     , confirm : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -80,25 +79,23 @@ type Target
 
 type Msg
     = ListMsg (ServerList.Msg StudentRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer StudentRow))
-    | GotGroups (Result Api.Failure (List Group))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer StudentRow))
+    | GotGroups (Result Remote.Problem (List Group))
     | RetryGroups
     | YearChosen String
     | StatusChosen String
     | ChronicChosen Bool
     | GroupMsg (Select.Msg Int)
     | ClearFilters
-    | ViewsMsg SavedViews.Msg
-    | GotViews (Result Api.Failure (Maybe (List SavedViews.SavedView)))
-    | ViewsSaved (Result Api.Failure (Maybe (List SavedViews.SavedView)))
+    | ViewsMsg ListViews.Msg
     | BulkGroupMsg (Select.Msg Int)
     | BulkAsk String Action
-    | GotCount String Action Target (Result Api.Failure Int)
+    | GotCount String Action Target (Result Remote.Problem Int)
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmedBulk
     | BulkMessage
     | CancelBulk
-    | BulkDone (Result Api.Failure Int)
+    | BulkDone (KlarApi.Reply Int)
 
 
 init : Model
@@ -107,12 +104,11 @@ init =
     , filters = noFilters
     , groups = Remote.Loading
     , groupSelect = Select.init "student-group"
-    , views = SavedViews.init "student-views"
-    , viewsAsked = False
+    , views = ListViews.init "student-views"
     , bulkGroup = Select.init "student-bulk-group"
     , pending = Nothing
     , confirm = ConfirmDialog.init "student-bulk-dialog"
-    , counter = 0
+    , keys = KlarApi.keys ""
     }
 
 
@@ -122,10 +118,10 @@ loadGroups context =
 
 
 {-| The route was entered, or its address changed: put the filters and the list where the
-address says.
+address says. The list outlives a visit, and the seed of its first one is that of its writes.
 -}
-enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
-enter context query model =
+enter : Context -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter context nonce query model =
     let
         wanted =
             Filters.fromQuery query |> Filters.allowed (rights context)
@@ -138,19 +134,38 @@ enter context query model =
 
         ( next, cmd, effect ) =
             follow context synced (ListKit.enter Filters.names (Filters.params wanted) query model.list)
-    in
-    ( { next | viewsAsked = True }
-    , Cmd.batch
-        [ cmd
-        , loadGroups context
-        , if model.viewsAsked then
-            Cmd.none
 
-          else
-            Api.Views.getViews (Context.language context.settings) "students" GotViews
-        ]
+        ( views, viewsCmd ) =
+            ListViews.open (source context model) context.settings nonce model.views
+    in
+    ( { next
+        | views = views
+        , keys =
+            if model.views.stored == Remote.NotAsked then
+                KlarApi.keys nonce
+
+            else
+                model.keys
+      }
+    , Cmd.batch [ cmd, loadGroups context, Cmd.map ViewsMsg viewsCmd ]
     , effect
     )
+
+
+{-| The views of this list. One that asks for absence is not offered to a role that may not read it.
+-}
+source : Context -> Model -> ListViews.Source
+source context model =
+    { list = "students"
+    , builtIn = Filters.seededViews
+    , usable =
+        \saved ->
+            let
+                asked =
+                    Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups) saved.rule
+            in
+            Filters.allowed (rights context) asked == asked
+    }
 
 
 rights : Context -> { attendance : Bool }
@@ -213,61 +228,34 @@ update context msg model =
 
         ViewsMsg inner ->
             let
-                ( views, cmd ) =
-                    SavedViews.update inner model.views
+                step =
+                    ListViews.update (source context model) inner model.views
 
                 moved =
-                    { model | views = views }
-
-                save =
-                    if SavedViews.views views /= SavedViews.views model.views then
-                        saveViews context moved
-
-                    else
-                        Cmd.none
-
-                locale =
-                    Settings.locale context.settings
+                    { model | views = step.views }
             in
-            if SavedViews.revision views /= SavedViews.revision model.views then
-                let
-                    filters =
-                        SavedViews.active views
-                            |> Maybe.map .rule
-                            |> Maybe.withDefault Rule.emptyGroup
-                            |> Filters.fromRule locale (Remote.withDefault [] model.groups)
-                            |> Filters.allowed (rights context)
-
-                    ( next, _, effect ) =
-                        toAddress { moved | filters = filters, groupSelect = Select.setValue (String.toInt filters.group) model.groupSelect }
-                in
-                ( next, Cmd.batch [ Cmd.map ViewsMsg cmd, save ], effect )
-
-            else
-                ( moved, Cmd.batch [ Cmd.map ViewsMsg cmd, save ], NoEffect )
-
-        GotViews result ->
-            let
-                stored =
-                    case result of
-                        Ok (Just views) ->
-                            views
-
-                        _ ->
-                            Filters.seededViews (Settings.locale context.settings)
-
-                -- a view that asks for absence is not offered to a role that may not read it
-                usable view_ =
+            case step.applied of
+                Just rule ->
                     let
-                        asked =
-                            Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups) view_.rule
-                    in
-                    Filters.allowed (rights context) asked == asked
-            in
-            ( { model | views = SavedViews.setViews (List.filter usable stored) model.views }, Cmd.none, unauthorizedOn result )
+                        filters =
+                            rule
+                                |> Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups)
+                                |> Filters.allowed (rights context)
 
-        ViewsSaved result ->
-            ( model, Cmd.none, unauthorizedOn result )
+                        ( next, _, effect ) =
+                            toAddress { moved | filters = filters, groupSelect = Select.setValue (String.toInt filters.group) model.groupSelect }
+                    in
+                    ( next, Cmd.map ViewsMsg step.cmd, effect )
+
+                Nothing ->
+                    ( moved
+                    , Cmd.map ViewsMsg step.cmd
+                    , if step.ended then
+                        Unauthorized
+
+                      else
+                        NoEffect
+                    )
 
         BulkGroupMsg inner ->
             let
@@ -318,13 +306,14 @@ update context msg model =
         ConfirmedBulk ->
             case model.pending of
                 Just pending ->
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-                    , Api.Views.bulk (Context.language context.settings)
-                        ("campus-" ++ context.keySeed ++ "-bulk" ++ String.fromInt model.counter)
-                        (Encode.object (actionFields pending.action ++ targetFields pending.target))
-                        BulkDone
-                    , NoEffect
-                    )
+                    let
+                        ( keys, sending ) =
+                            Api.Views.bulk (Context.language context.settings)
+                                (Encode.object (actionFields pending.action ++ targetFields pending.target))
+                                BulkDone
+                                model.keys
+                    in
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, sending, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
@@ -336,63 +325,44 @@ update context msg model =
             else
                 closeConfirm model
 
-        BulkDone (Ok count) ->
+        BulkDone reply ->
             let
-                ( closed, closeCmd, _ ) =
-                    closeConfirm model
-
-                cleared =
-                    ServerList.mapTable Table.clearSelection closed.list
-
-                ( next, cmd, _ ) =
-                    follow context closed (ServerList.refresh cleared.state)
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
-            ( next
-            , Cmd.batch [ closeCmd, cmd ]
-            , Notice (Locale.pick (Settings.locale context.settings) { nb = "Endringen er lagret", en = "Change saved" }) (People.bulkDone (Settings.locale context.settings) count)
-            )
+            case result of
+                Ok count ->
+                    let
+                        ( closed, closeCmd, _ ) =
+                            closeConfirm { model | keys = keys }
 
-        BulkDone (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
+                        cleared =
+                            ServerList.mapTable Table.clearSelection closed.list
 
-              else
-                NoEffect
-            )
+                        ( next, cmd, _ ) =
+                            follow context closed (ServerList.refresh cleared.state)
+                    in
+                    ( next
+                    , Cmd.batch [ closeCmd, cmd ]
+                    , if count == 0 then
+                        Notice (Locale.pick (Settings.locale context.settings) { nb = "Ingen å endre", en = "Nobody to change" })
+                            (Locale.pick (Settings.locale context.settings) { nb = "Ingen elev passer til filteret lenger. Endringen kan være gjort allerede.", en = "No student matches the filter any more. The change may have been made already." })
 
+                      else
+                        Notice (Locale.pick (Settings.locale context.settings) { nb = "Endringen er lagret", en = "Change saved" }) (People.bulkDone (Settings.locale context.settings) count)
+                    )
 
-unauthorizedOn : Result Api.Failure a -> Effect
-unauthorizedOn result =
-    case result of
-        Err failure ->
-            if failure.status == 401 then
-                Unauthorized
-
-            else
-                NoEffect
-
-        Ok _ ->
-            NoEffect
+                Err failure ->
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }, Cmd.none, Ui.ended result )
 
 
-failed : Context -> Api.Failure -> Effect
+failed : Context -> Remote.Problem -> Effect
 failed context failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         Unauthorized
 
     else
         Caution (People.bulkFailed (Settings.locale context.settings)) (Api.reason (Settings.locale context.settings) failure)
-
-
-saveViews : Context -> Model -> Cmd Msg
-saveViews context model =
-    Api.Views.putViews (Context.language context.settings)
-        ("campus-" ++ context.keySeed ++ "-views" ++ String.fromInt model.counter)
-        "students"
-        (SavedViews.views model.views)
-        ViewsSaved
 
 
 askConfirm : Context -> String -> Action -> Target -> Int -> Model -> ( Model, Cmd Msg, Effect )
@@ -704,12 +674,7 @@ view context model =
                     , Select.settings settings
                     ]
                     model.groupSelect
-                , SavedViews.view ViewsMsg
-                    [ SavedViews.currentRule (Filters.ruleOf f)
-                    , SavedViews.label (People.savedViewsLabel locale)
-                    , SavedViews.settings settings
-                    ]
-                    model.views
+                , ListViews.view ViewsMsg { label = People.savedViewsLabel locale, rule = Filters.ruleOf f } settings model.views
                 , if f /= noFilters then
                     Button.view [ Button.secondary, Button.small, Button.id "student-clear", Button.onClick ClearFilters, Button.settings settings ] (Copy.clearFilters locale)
 

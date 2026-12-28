@@ -5,7 +5,7 @@ search, sort, pages, a state filter and an "overdue" switch as parameters of the
 query in the address. A row opens the invoice page.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Finance
 import Api.Records exposing (Action)
 import Command
@@ -24,6 +24,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Money exposing (Money)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Switch as Switch
@@ -60,7 +61,7 @@ type alias Model =
 type Msg
     = ViewsMsg Views.Msg
     | ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure Answer)
+    | Answered ServerList.Request (Result Remote.Problem Answer)
     | SetParam String String
     | ClearFilters
 
@@ -125,8 +126,8 @@ update env msg model =
                 ( views, Views.Stay ) ->
                     ( { model | views = views }, Cmd.none, Ok Nothing )
 
-                ( _, Views.SignedOut ) ->
-                    ( model, Cmd.none, Err () )
+                ( views, Views.SignedOut ) ->
+                    ( { model | views = views }, Cmd.none, Err () )
 
         ListMsg inner ->
             follow env model (ServerList.update inner model.list)
@@ -134,11 +135,11 @@ update env msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow env { model | create = answer.create } (ServerList.update (ServerList.got request (Ok answer.page)) model.list)
@@ -177,7 +178,7 @@ paramOf name params =
     params |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
 
 
-filters : List ( String, String ) -> List Url.Builder.QueryParameter
+filters : List ( String, String ) -> List ( String, String )
 filters params =
     List.filterMap
         (\( name, value ) ->
@@ -186,27 +187,20 @@ filters params =
                     Nothing
 
                 ( "direction", side ) ->
-                    Just (Url.Builder.string "flag" ("dir:" ++ side))
+                    Just ( "flag", "dir:" ++ side )
 
                 ( "variance", _ ) ->
-                    Just (Url.Builder.string "variance" "true")
+                    Just ( "variance", "true" )
 
                 _ ->
-                    Just (Url.Builder.string name value)
+                    Just ( name, value )
         )
         params
 
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    Api.listUrl "invoices" request.query
-        ++ (case Url.Builder.toQuery (filters request.params) of
-                "" ->
-                    ""
-
-                query ->
-                    "&" ++ String.dropLeft 1 query
-           )
+    Api.listUrl "invoices" { request | params = filters request.params }
 
 
 type alias Answer =
@@ -392,4 +386,4 @@ remark locale flags =
 
 exportPath : Model -> String
 exportPath model =
-    Url.Builder.relative [ "invoices", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: filters (ServerList.params model.list))
+    Url.Builder.relative [ "invoices", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: Narrowed.parameters (filters (ServerList.params model.list)))

@@ -108,11 +108,15 @@ func (s *Server) createUser(q *req, db DB) (any, error) {
 		return nil, fieldErrors(fields)
 	}
 	password := temporaryPassword()
+	q.NoReplay() // the answer is the only place the password is written
 	res, err := db.Exec(`INSERT INTO users(employee_id,email,role,password_hash,must_change) VALUES(?,?,?,?,1)`, in.EmployeeID, in.Email, in.Role, hashPassword(password))
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	if err := deliverWaiting(db, in.EmployeeID, id); err != nil {
+		return nil, err
+	}
 	a, err := loadAccount(db, id, q.user.ID)
 	if err != nil {
 		return nil, err

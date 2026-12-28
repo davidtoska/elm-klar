@@ -7,7 +7,7 @@ opens the tree at its category. The counts come from `P/categories` and equal th
 the branch alone.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Catalog as Catalog exposing (Categories, Category, Row)
 import Api.Records exposing (Action)
 import Context exposing (Context)
@@ -55,12 +55,12 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
-    | GotCategories (Result Failure Categories)
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Row, Maybe Action ))
+    | GotCategories (Result Remote.Problem Categories)
     | TreeMsg Tree.Msg
     | SplitMsg Splitter.Msg
     | SupplierMsg (Select.Msg String)
-    | GotSuppliers String (Result Failure (List (Select.Option String)))
+    | GotSuppliers String (Result Remote.Problem (List (Select.Option String)))
     | SetState String
     | ClearFilters
     | RetryCategories
@@ -127,11 +127,11 @@ update scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, create ) ->
                     follow scope { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -139,11 +139,11 @@ update scope msg model =
         GotCategories result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        ( { model | categories = Remote.settle model.categories (Err (Api.failureProblem failure)) }, Cmd.none, Ok Nothing )
+                        ( { model | categories = Remote.settle model.categories (Err failure) }, Cmd.none, Ok Nothing )
 
                 Ok categories ->
                     ( showBranch { model | categories = Remote.Loaded categories }, Cmd.none, Ok Nothing )
@@ -200,7 +200,7 @@ update scope msg model =
 
         GotSuppliers query result ->
             ( if query == Select.query model.supplier then
-                { model | suppliers = Remote.settle model.suppliers (Result.mapError Api.failureProblem result) }
+                { model | suppliers = Remote.settle model.suppliers result }
 
               else
                 model
@@ -243,7 +243,7 @@ follow scope model step =
     ( showBranch { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) Catalog.answerDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (Api.listUrl "products" request)) Catalog.answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -314,16 +314,6 @@ ancestors parents id =
 
         Nothing ->
             []
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    case Narrowed.parameters request.params of
-        [] ->
-            Api.listUrl "products" request.query
-
-        own ->
-            Api.listUrl "products" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 exportPath : Model -> String

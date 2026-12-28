@@ -3,7 +3,6 @@ module Page.ScheduleModel exposing (Draft, Model, Msg(..), Sent, Span(..), actio
 {-| What the schedule keeps, and how its address says it (H29). `Page.Schedule` has the updates and `Page.ScheduleView` the view.
 -}
 
-import Api exposing (Failure)
 import Api.Records exposing (Outcome)
 import Api.Schedule as Schedule exposing (Booking, Job, Plan, Resource)
 import Context exposing (Context)
@@ -20,6 +19,7 @@ import Klar.Toast as Toast
 import Narrowed
 import Page.ScheduleForm as ScheduleForm exposing (Target(..))
 import Time
+import Wish exposing (Wish)
 
 
 type Span
@@ -48,7 +48,7 @@ type alias Model =
     , modal : Modal.State
     , form : Maybe ScheduleForm.Model
     , busy : Bool
-    , sequence : Int
+    , wish : Wish
     , toast : Toast.State Msg
     }
 
@@ -66,9 +66,9 @@ type alias Sent =
 type Msg
     = GridMsg TimeGrid.Msg
     | CalendarMsg Calendar.Msg
-    | PlanCame String (Result Failure Plan)
-    | DotsCame String (Result Failure Plan)
-    | BacklogCame (Result Failure (List Job))
+    | PlanCame String (Result Remote.Problem Plan)
+    | DotsCame String (Result Remote.Problem Plan)
+    | BacklogCame (Result Remote.Problem (List Job))
     | Step Int
     | GoToday
     | OpenDay Date
@@ -83,7 +83,7 @@ type Msg
     | CloseDialog
     | Save
     | CancelBooking
-    | Decided Sent (Result Failure Outcome)
+    | Decided Sent (Result Remote.Problem Outcome)
     | ToastMsg Toast.Msg
     | Retry
     | RetryAside
@@ -106,7 +106,7 @@ init =
     , modal = Modal.init "booking-dialog"
     , form = Nothing
     , busy = False
-    , sequence = 0
+    , wish = Wish.first
     , toast = Toast.init "schedule-toast"
     }
 

@@ -2,6 +2,7 @@ module Copy.Notice exposing
     ( center
     , live
     , liveHelp
+    , notChanged
     , open
     , paused
     , reminderTitle
@@ -44,6 +45,17 @@ liveHelp l =
     t l
         "The pages follow what others do. Press to stop."
         "Sidene følger med på det andre gjør. Trykk for å stoppe."
+
+
+{-| The title of a mark that failed. When its answer was `lost`, it may have gone through.
+-}
+notChanged : Locale -> Bool -> String
+notChanged l lost =
+    if lost then
+        t l "It is not certain that the notifications were changed" "Det er ikke sikkert at varslene ble endret"
+
+    else
+        t l "The notifications were not changed" "Varslene ble ikke endret"
 
 
 open : Locale -> String

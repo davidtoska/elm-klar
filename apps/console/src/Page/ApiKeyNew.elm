@@ -14,6 +14,7 @@ import Copy.Keys as Texts
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.CodeBlock as CodeBlock
@@ -37,6 +38,7 @@ import Klar.Theme as Theme
 import Ports
 import Route
 import Task
+import Transport
 import Ui
 
 
@@ -75,14 +77,14 @@ type alias Model =
     , made : Maybe Made
     , stored : Bool
     , secretField : CopyField.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | Send
-    | Sent Submission.Ticket (Result Api.Failure Made)
+    | Sent Submission.Ticket (KlarApi.Reply Made)
     | Stored Bool
     | SecretMsg CopyField.Msg
     | Focused
@@ -95,7 +97,7 @@ init =
     , made = Nothing
     , stored = False
     , secretField = CopyField.init "api-key-secret"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -124,7 +126,7 @@ enter context tenantId model =
                 model.keys
 
             else
-                Api.initKeys
+                KlarApi.keys ""
     in
     ( { init | tenantId = tenantId, keys = keys, form = Form.init (keyForm (Settings.locale context.settings)) |> defaultExpiry context.settings }, Cmd.none, [] )
 
@@ -179,33 +181,32 @@ update context msg model =
             let
                 attempt =
                     Form.submit locale form model.form
-
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
             in
             case attempt.request of
                 Just r ->
+                    let
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST"
+                                , url = path model.tenantId
+                                , body = Just (Keys.createBody { name = String.trim r.values.name, env = r.values.env, scopes = r.values.scopes, expiresOn = Maybe.map Date.toIso r.values.expiry, ips = r.values.ips })
+                                }
+                                Keys.madeDecoder
+                                model.keys
+                    in
                     ( { model | form = attempt.state, keys = keys }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.request
-                            { locale = locale
-                            , method = "POST"
-                            , path = path model.tenantId
-                            , key = key
-                            , body = Just (Keys.createBody { name = String.trim r.values.name, env = r.values.env, scopes = r.values.scopes, expiresOn = Maybe.map Date.toIso r.values.expiry, ips = r.values.ips })
-                            , decoder = Keys.madeDecoder
-                            , toMsg = Sent r.ticket
-                            }
-                        ]
+                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Transport.send locale request (Sent r.ticket) ]
                     , []
                     )
 
                 Nothing ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Sent ticket answer ->
+        Sent ticket reply ->
             let
+                ( keys, answer ) =
+                    KlarApi.settle reply model.keys
+
                 result =
                     Api.secretLost (Texts.secretLost locale) answer
 
@@ -213,13 +214,13 @@ update context msg model =
                     Form.finish ticket (Result.map (\_ -> Texts.created locale) result |> Result.mapError Api.toSubmission) form model.form
 
                 settled =
-                    { model | form = next, keys = Api.settleKey result model.keys }
+                    { model | form = next, keys = keys }
             in
             case result of
                 Err failure ->
                     ( settled
                     , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else

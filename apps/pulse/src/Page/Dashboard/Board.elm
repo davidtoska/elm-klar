@@ -51,7 +51,7 @@ type Msg
     | Tick Time.Posix
     | Retry Int
     | Pick Int Int
-    | Got Int Int (Result Api.Failure Telemetry.Query)
+    | Got Int Int (Result Remote.Problem Telemetry.Query)
 
 
 {-| `path` is the address the range belongs to, without its query.

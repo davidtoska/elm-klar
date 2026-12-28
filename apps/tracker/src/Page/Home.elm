@@ -14,7 +14,7 @@ Each part is its own request and its own `Remote`, so one failing part shows its
 the rest stay (recipe 3). The numbers on the tiles are the totals of the lists they open.
 -}
 
-import Api exposing (Failure, Issue)
+import Api exposing (Issue)
 import Api.Home as Api exposing (Burn, Mine, Segment, Standing, Tile, Week)
 import Context exposing (Context)
 import Copy
@@ -23,6 +23,7 @@ import Copy.Issues as Issues
 import CopyReports as Text
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -71,12 +72,12 @@ type alias Model =
 
 
 type Msg
-    = MineGot (Result Failure Mine)
-    | TileGot Which (Result Failure Tile)
-    | BurnGot (Result Failure (Maybe Burn))
-    | WeeksGot (Result Failure (List Week))
-    | StatusGot (Result Failure (List Segment))
-    | ProjectsGot (Result Failure (List Standing))
+    = MineGot (Result Remote.Problem Mine)
+    | TileGot Which (Result Remote.Problem Tile)
+    | BurnGot (Result Remote.Problem (Maybe Burn))
+    | WeeksGot (Result Remote.Problem (List Week))
+    | StatusGot (Result Remote.Problem (List Segment))
+    | ProjectsGot (Result Remote.Problem (List Standing))
     | Retry Which
     | RetryAll
     | StatusSelected Int
@@ -156,16 +157,11 @@ load which model =
             ( { model | projects = Remote.refresh model.projects }, Api.get "dashboard/my-projects" Api.standingsDecoder ProjectsGot )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -179,28 +175,28 @@ update : Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
 update msg model =
     case msg of
         MineGot result ->
-            ( { model | mine = settle model.mine result }, Cmd.none, expiredOf result )
+            ( { model | mine = Remote.settle model.mine result }, Cmd.none, expiredOf result )
 
         TileGot WDue result ->
-            ( { model | due = settle model.due result }, Cmd.none, expiredOf result )
+            ( { model | due = Remote.settle model.due result }, Cmd.none, expiredOf result )
 
         TileGot WBlocked result ->
-            ( { model | blocked = settle model.blocked result }, Cmd.none, expiredOf result )
+            ( { model | blocked = Remote.settle model.blocked result }, Cmd.none, expiredOf result )
 
         TileGot _ result ->
-            ( { model | untriaged = settle model.untriaged result }, Cmd.none, expiredOf result )
+            ( { model | untriaged = Remote.settle model.untriaged result }, Cmd.none, expiredOf result )
 
         BurnGot result ->
-            ( { model | burn = settle model.burn result }, Cmd.none, expiredOf result )
+            ( { model | burn = Remote.settle model.burn result }, Cmd.none, expiredOf result )
 
         WeeksGot result ->
-            ( { model | weeks = settle model.weeks result }, Cmd.none, expiredOf result )
+            ( { model | weeks = Remote.settle model.weeks result }, Cmd.none, expiredOf result )
 
         StatusGot result ->
-            ( { model | status = settle model.status result }, Cmd.none, expiredOf result )
+            ( { model | status = Remote.settle model.status result }, Cmd.none, expiredOf result )
 
         ProjectsGot result ->
-            ( { model | projects = settle model.projects result }, Cmd.none, expiredOf result )
+            ( { model | projects = Remote.settle model.projects result }, Cmd.none, expiredOf result )
 
         Retry which ->
             let

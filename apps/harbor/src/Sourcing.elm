@@ -4,7 +4,7 @@ module Sourcing exposing (Env, Model, Msg, Out(..), created, enter, init, isDirt
 two record pages and two forms.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action)
 import Api.Sourcing as Source exposing (Rfq, RfqRow, Supplier, SupplierRow)
 import Command
@@ -39,11 +39,11 @@ type alias Model =
 
 type Msg
     = SuppliersMsg (Listing.Msg SupplierRow)
-    | SupplierReply String (Result Failure Supplier)
+    | SupplierReply String (Result Remote.Problem Supplier)
     | SupplierMsg Page.Supplier.Msg
     | SupplierFormMsg Page.SupplierForm.Msg
     | RfqsMsg (Listing.Msg RfqRow)
-    | RfqReply String (Result Failure Rfq)
+    | RfqReply String (Result Remote.Problem Rfq)
     | RfqMsg Page.Rfq.Msg
     | RfqFormMsg Page.RfqForm.Msg
 
@@ -52,7 +52,7 @@ type Out
     = Stay
     | Open String
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =
@@ -210,7 +210,7 @@ listed out =
             Stay
 
         Err () ->
-            SignedOut (Failure 401 "unauthenticated" "" Dict.empty)
+            SignedOut (Api.problem Remote.unauthorized { code = "unauthenticated", message = "", fields = Dict.empty })
 
 
 holds : (a -> String) -> String -> Remote a -> Bool
@@ -301,7 +301,7 @@ update env msg model =
 
 {-| A reply for the record of the address; one for another record is dropped.
 -}
-answered : Env -> String -> (Remote a -> Model) -> Model -> Remote a -> Result Failure a -> ( Model, Cmd Msg, Out )
+answered : Env -> String -> (Remote a -> Model) -> Model -> Remote a -> Result Remote.Problem a -> ( Model, Cmd Msg, Out )
 answered env id put model current result =
     if id /= env.record then
         ( model, Cmd.none, Stay )
@@ -309,11 +309,11 @@ answered env id put model current result =
     else
         case result of
             Err failure ->
-                if failure.status == 401 then
+                if Api.endsSession failure then
                     ( model, Cmd.none, SignedOut failure )
 
                 else
-                    ( put (Remote.settle current (Err (Api.failureProblem failure))), Cmd.none, Stay )
+                    ( put (Remote.settle current (Err failure)), Cmd.none, Stay )
 
             Ok value ->
                 ( put (Remote.Loaded value), Cmd.none, Stay )

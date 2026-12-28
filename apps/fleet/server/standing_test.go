@@ -127,7 +127,7 @@ func TestStandingDayRoll(t *testing.T) {
 	if app.one("SELECT COUNT(*) FROM (SELECT 1 FROM orders WHERE standing_id IS NOT NULL GROUP BY standing_id,due_on HAVING COUNT(*)>1)") != 0 {
 		t.Fatal("two orders for one date")
 	}
-	if app.one("SELECT COUNT(*) FROM notifications WHERE kind='standing' AND entity='customer'") == 0 {
+	if app.one("SELECT COUNT(*) FROM klar_notifications WHERE kind='standing' AND entity='customer'") == 0 {
 		t.Fatal("nobody hears that a standing order runs out")
 	}
 }

@@ -17,6 +17,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -69,32 +70,31 @@ type alias State =
     , pinProblem : Maybe ( String, String )
     , confirming : Maybe String
     , notice : Maybe ( Theme.Tone, String )
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Focused
-    | GotNames (Result Api.Failure Option)
-    | Got (Result Api.Failure (List View))
+    | GotNames (Result Remote.Problem Option)
+    | Got (Result Remote.Problem (List View))
     | Retry
     | Name String
     | Query String
     | Shared Bool
     | Create
-    | Created (Result Api.Failure ())
+    | Created (KlarApi.Reply ())
     | AskDelete String
     | CancelDelete
     | Delete String
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
     | Pin View Bool
-    | Pinned (Result Api.Failure ())
+    | Pinned (KlarApi.Reply ())
     | DismissNotice
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { views = Remote.NotAsked
     , options = { queues = [], topics = [], users = [], tags = [] }
     , name = ""
@@ -107,8 +107,7 @@ init =
     , pinProblem = Nothing
     , confirming = Nothing
     , notice = Nothing
-    , key = Nothing
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -174,14 +173,11 @@ load settings =
     Api.get (Settings.locale settings) "/api/views" decoder Got
 
 
-update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update settings seed msg state =
+update : Settings -> Msg -> State -> ( State, Cmd Msg, Out )
+update settings msg state =
     let
         l =
             Settings.locale settings
-
-        unauthorized error =
-            error.status == 401
     in
     case msg of
         Focused ->
@@ -215,7 +211,7 @@ update settings seed msg state =
             -- The cards then show the filter with its ids; the list itself reports its error.
             ( state
             , Cmd.none
-            , if unauthorized error then
+            , if KlarApi.sessionEnded error then
                 Expired
 
               else
@@ -226,23 +222,23 @@ update settings seed msg state =
             ( { state | views = Remote.settle state.views (Ok views) }, Cmd.none, Stay )
 
         Got (Err error) ->
-            if unauthorized error then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Expired )
 
             else
-                ( { state | views = Remote.settle state.views (Err error.problem) }, Cmd.none, Stay )
+                ( { state | views = Remote.settle state.views (Err error) }, Cmd.none, Stay )
 
         Retry ->
             ( { state | views = Remote.refresh state.views }, load settings, Stay )
 
         Name value ->
-            ( { state | name = value, errors = Dict.remove "name" state.errors, key = Nothing }, Cmd.none, Stay )
+            ( { state | name = value, errors = Dict.remove "name" state.errors }, Cmd.none, Stay )
 
         Query value ->
-            ( { state | query = value, errors = Dict.remove "params" state.errors, key = Nothing }, Cmd.none, Stay )
+            ( { state | query = value, errors = Dict.remove "params" state.errors }, Cmd.none, Stay )
 
         Shared value ->
-            ( { state | shared = value, errors = Dict.remove "shared" state.errors, key = Nothing }, Cmd.none, Stay )
+            ( { state | shared = value, errors = Dict.remove "shared" state.errors }, Cmd.none, Stay )
 
         Create ->
             if state.pending then
@@ -250,43 +246,34 @@ update settings seed msg state =
 
             else
                 let
-                    writes =
-                        if state.key == Nothing then
-                            state.writes + 1
-
-                        else
-                            state.writes
-
-                    key =
-                        state.key |> Maybe.withDefault (seed ++ "-v" ++ String.fromInt writes)
-
                     body =
                         E.object [ ( "name", E.string state.name ), ( "params", E.string state.query ), ( "json", E.string "" ), ( "shared", E.bool state.shared ) ]
+
+                    ( next, cmd ) =
+                        Api.write l { method = "POST", url = "/api/views", body = Just body } Api.empty Created state
                 in
-                ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing }
-                , Api.write (Settings.locale settings) "POST" key "/api/views" body Api.empty Created
-                , Stay
-                )
+                ( { next | pending = True, errors = Dict.empty, message = Nothing }, cmd, Stay )
 
-        Created (Ok ()) ->
-            ( { state
-                | pending = False
-                , key = Nothing
-                , name = ""
-                , shared = False
-                , views = Remote.refresh state.views
-                , notice = Just ( Theme.Success, Copy.p l "Visningen er lagret." "The view is saved." )
-              }
-            , load settings
-            , Stay
-            )
+        Created reply ->
+            case Api.settle reply state of
+                ( next, Ok () ) ->
+                    ( { next
+                        | pending = False
+                        , name = ""
+                        , shared = False
+                        , views = Remote.refresh next.views
+                        , notice = Just ( Theme.Success, Copy.p l "Visningen er lagret." "The view is saved." )
+                      }
+                    , load settings
+                    , Stay
+                    )
 
-        Created (Err error) ->
-            if unauthorized error then
-                ( state, Cmd.none, Expired )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( { next | pending = False }, Cmd.none, Expired )
 
-            else
-                ( { state | pending = False, errors = error.fields, message = Just error.message }, Cmd.none, Stay )
+                    else
+                        ( { next | pending = False, errors = KlarApi.fields error, message = Just (Api.message l error) }, Cmd.none, Stay )
 
         AskDelete id ->
             ( { state | confirming = Just id }, Cmd.none, Stay )
@@ -299,32 +286,28 @@ update settings seed msg state =
 
         Delete id ->
             let
-                key =
-                    seed ++ "-v" ++ String.fromInt (state.writes + 1)
+                ( next, cmd ) =
+                    Api.write l { method = "DELETE", url = "/api/views/" ++ id, body = Nothing } Api.empty Deleted state
             in
-            ( { state | writes = state.writes + 1, pending = True }
-            , Api.write (Settings.locale settings) "DELETE" key ("/api/views/" ++ id) E.null Api.empty Deleted
-            , Stay
-            )
+            ( { next | pending = True }, cmd, Stay )
 
-        Deleted (Ok ()) ->
-            ( { state | pending = False, confirming = Nothing, views = Remote.refresh state.views, notice = Just ( Theme.Success, Copy.p l "Visningen er slettet." "The view is deleted." ) }
-            , Cmd.batch [ load settings, Klar.focus "views-region" Focused ]
-            , PinsChanged
-            )
+        Deleted reply ->
+            case Api.settle reply state of
+                ( next, Ok () ) ->
+                    ( { next | pending = False, confirming = Nothing, views = Remote.refresh next.views, notice = Just ( Theme.Success, Copy.p l "Visningen er slettet." "The view is deleted." ) }
+                    , Cmd.batch [ load settings, Klar.focus "views-region" Focused ]
+                    , PinsChanged
+                    )
 
-        Deleted (Err error) ->
-            if unauthorized error then
-                ( state, Cmd.none, Expired )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( { next | pending = False }, Cmd.none, Expired )
 
-            else
-                ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, error.message ) }, Cmd.none, Stay )
+                    else
+                        ( { next | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, Api.message l error ) }, Cmd.none, Stay )
 
         Pin row pinned ->
             let
-                key =
-                    seed ++ "-v" ++ String.fromInt (state.writes + 1)
-
                 body =
                     E.object
                         [ ( "name", E.string row.name )
@@ -339,27 +322,34 @@ update settings seed msg state =
                 ( state, Cmd.none, Stay )
 
             else
-                ( { state | writes = state.writes + 1, pinning = Just row.key, pinProblem = Nothing, notice = Nothing }
-                , Api.write l "PUT" key ("/api/views/" ++ row.key) body Api.empty Pinned
-                , Stay
-                )
+                let
+                    ( next, cmd ) =
+                        Api.write l { method = "PUT", url = "/api/views/" ++ row.key, body = Just body } Api.empty Pinned state
+                in
+                ( { next | pinning = Just row.key, pinProblem = Nothing, notice = Nothing }, cmd, Stay )
 
-        Pinned (Ok ()) ->
-            ( { state | pinning = Nothing, views = Remote.refresh state.views }, load settings, PinsChanged )
+        Pinned reply ->
+            case Api.settle reply state of
+                ( next, Ok () ) ->
+                    ( { next | pinning = Nothing, views = Remote.refresh next.views }, load settings, PinsChanged )
 
-        Pinned (Err error) ->
-            if unauthorized error then
-                ( { state | pinning = Nothing }, Cmd.none, Expired )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( { next | pinning = Nothing }, Cmd.none, Expired )
 
-            else
-                ( { state
-                    | pinning = Nothing
-                    , views = Remote.refresh state.views
-                    , pinProblem = Maybe.map (\key -> ( key, Dict.get "pinned" error.fields |> orElse (Dict.get "params" error.fields) |> Maybe.withDefault error.message )) state.pinning
-                  }
-                , load settings
-                , Stay
-                )
+                    else
+                        let
+                            said name =
+                                Dict.get name (KlarApi.fields error)
+                        in
+                        ( { next
+                            | pinning = Nothing
+                            , views = Remote.refresh next.views
+                            , pinProblem = Maybe.map (\key -> ( key, said "pinned" |> orElse (said "params") |> Maybe.withDefault (Api.message l error) )) next.pinning
+                          }
+                        , load settings
+                        , Stay
+                        )
 
         DismissNotice ->
             ( { state | notice = Nothing }, Cmd.none, Stay )

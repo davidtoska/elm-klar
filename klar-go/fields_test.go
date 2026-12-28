@@ -42,6 +42,99 @@ func TestCtxSignOut(t *testing.T) {
 	}
 }
 
+// A sign-out whose answer was lost, a new sign-in in the same tab, and a sign-out again: the
+// client sends the same key, and the replayed "signed out" ends the new session too.
+func TestReplayedSignOutEndsTheNewSession(t *testing.T) {
+	h := newHarness(t)
+	runs := 0
+	h.app.Route("DELETE /api/v1/session", SignedIn, func(c *Ctx[*user]) (any, error) {
+		runs++
+		return map[string]bool{"signedOut": true}, c.SignOut()
+	})
+	for path, want := range map[string]answer{
+		"/api/session":    {status: 204},
+		"/api/v1/session": {status: 200, body: `{"signedOut":true}`},
+	} {
+		h.signIn("ada@example.com")
+		other := h.cookie // a session elsewhere goes on
+		h.cookie = nil
+		for i := 1; i <= 3; i++ {
+			h.signIn("ada@example.com")
+			mine := h.cookie
+			a := h.call("DELETE", path, "", "Idempotency-Key", "out"+path)
+			if a.status != want.status || strings.TrimSpace(a.body) != want.body || h.cookie != nil {
+				t.Fatalf("%s, sign-out %d: %d %q, cookie %+v", path, i, a.status, a.body, h.cookie)
+			}
+			if replayed := a.header.Get("Idempotent-Replay") == "true"; replayed != (i > 1) {
+				t.Fatalf("%s, sign-out %d: replayed is %v", path, i, replayed)
+			}
+			h.cookie = mine
+			h.call("GET", "/api/session", "").expect(t, 401, "unauthenticated")
+			h.cookie = nil
+		}
+		h.cookie = other
+		h.call("GET", "/api/session", "").expect(t, 200, "")
+		h.cookie = nil
+	}
+	if runs != 1 {
+		t.Fatalf("the handler ran %d times", runs)
+	}
+	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action='auth.logout' AND user_name='Ada'`); n != 6 {
+		t.Fatalf("%d sign-out rows", n)
+	}
+}
+
+// The same in another tenant than the first sign-out, and by a route whose answer is not
+// kept: whatever the repeat is answered, the session it came with is over. A key of anything
+// else is still refused in another tenant.
+func TestReplayedSignOutInAnotherTenantAndWithNoReplay(t *testing.T) {
+	h := newHarness(t)
+	tenant := int64(5)
+	h.reopen(func(cfg *Config[*user]) {
+		cfg.Tenant = func(c *Ctx[*user], _ int64) (int64, *user, error) { return tenant, c.User, nil }
+	})
+	h.app.Route("DELETE /api/v1/session", SignedIn, func(c *Ctx[*user]) (any, error) { return nil, c.SignOut() })
+	h.app.Route("POST /api/out", SignedIn, func(c *Ctx[*user]) (any, error) {
+		c.NoReplay()
+		return nil, c.SignOut()
+	})
+	h.app.Route("POST /api/touch", SignedIn, func(c *Ctx[*user]) (any, error) { return nil, nil })
+	for _, out := range []struct {
+		method, path  string
+		first, repeat int
+		code          string
+	}{
+		{"DELETE", "/api/session", 204, 204, ""},
+		{"DELETE", "/api/v1/session", 200, 200, ""},
+		{"POST", "/api/out", 200, 409, "alreadyDone"},
+	} {
+		tenant = 5
+		h.signIn("ada@example.com")
+		h.call(out.method, out.path, "", "Idempotency-Key", "out"+out.path).expect(t, out.first, "")
+		tenant = 6
+		h.signIn("ada@example.com")
+		mine := h.cookie
+		h.call(out.method, out.path, "", "Idempotency-Key", "out"+out.path).expect(t, out.repeat, out.code)
+		if h.cookie != nil {
+			t.Fatalf("%s: the cookie is still there", out.path)
+		}
+		h.cookie = mine
+		h.call("GET", "/api/session", "").expect(t, 401, "unauthenticated")
+		h.cookie = nil
+	}
+	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action='auth.logout' AND tenant_id=6`); n != 3 {
+		t.Fatalf("%d sign-out rows of the repeats", n)
+	}
+
+	// The key of a sign-out, sent with something else, ends nothing.
+	h.signIn("ada@example.com")
+	h.call("POST", "/api/touch", "", "Idempotency-Key", "out/api/session").expect(t, 422, "idempotencyKeyReused")
+	h.call("POST", "/api/touch", "", "Idempotency-Key", "touch").expect(t, 200, "")
+	tenant = 5
+	h.call("POST", "/api/touch", "", "Idempotency-Key", "touch").expect(t, 422, "idempotencyKeyReused")
+	h.call("GET", "/api/session", "").expect(t, 200, "")
+}
+
 // fieldNames is the sorted names of a 422's fields.
 func fieldNames(a answer) string {
 	fields, _ := a.json["fields"].(map[string]any)

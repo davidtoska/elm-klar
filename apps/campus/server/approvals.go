@@ -117,7 +117,9 @@ func (s *Server) approvalsList(c *Ctx) (any, error) {
 	return map[string]any{"termId": term, "counts": counts, "items": items}, nil
 }
 
-func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string]any, error) {
+// gradeStateChange moves the grades of a section one step. `version` is that of the section the person looked at:
+// grades that were returned and submitted again meanwhile are not decided unseen. Left out, nothing is compared.
+func (c *Ctx) gradeStateChange(from, to, action string, version int64, note string) (map[string]any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
@@ -134,6 +136,9 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 	}
 	if g.gradeStatus != from {
 		return nil, c.Fail(409, "notSubmitted", "Only a submitted section can be approved or returned.", "Bare en levert undervisningsgruppe kan godkjennes eller sendes tilbake.")
+	}
+	if version != 0 && version != g.version {
+		return nil, changedFirst(c, "section", nil)
 	}
 	if to == "approved" {
 		missing, err := missingMarks(c.DB, id)
@@ -165,7 +170,7 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 		}
 		rows.Close()
 		for _, u := range users {
-			if err = notify(c.DB, c.Now(), u, "gradesReturned", "Grades returned: "+g.name, note, fmt.Sprintf("/gradebook/%d", id)); err != nil {
+			if err = notify(c.DB, c.Now(), u, "gradesReturned", map[string]any{"section": g.name, "note": note}, "gradebook", id); err != nil {
 				return nil, err
 			}
 		}
@@ -180,12 +185,29 @@ func missingMarks(db DB, section int64) (int, error) {
 	return n, err
 }
 
+// versionShown reads {version} of a decision that has nothing else to say. No body is no version: 0.
+func (c *Ctx) versionShown() (int64, error) {
+	var in struct {
+		Version int64 `json:"version"`
+	}
+	if c.R.ContentLength == 0 {
+		return 0, nil
+	}
+	err := c.Decode(&in)
+	return in.Version, err
+}
+
 func (s *Server) gradesApprove(c *Ctx) (any, error) {
-	return c.gradeStateChange("submitted", "approved", "approve", "")
+	shown, err := c.versionShown()
+	if err != nil {
+		return nil, err
+	}
+	return c.gradeStateChange("submitted", "approved", "approve", shown, "")
 }
 
 type returnIn struct {
-	Note string `json:"note"`
+	Note    string `json:"note"`
+	Version int64  `json:"version"`
 }
 
 func (s *Server) gradesReturn(c *Ctx) (any, error) {
@@ -197,7 +219,7 @@ func (s *Server) gradesReturn(c *Ctx) (any, error) {
 	if in.Note == "" || utf8.RuneCountInString(in.Note) > 500 {
 		return nil, c.Invalid("note", "Write a note for the teacher (up to 500 characters).", "Skriv en merknad til læreren (opptil 500 tegn).")
 	}
-	return c.gradeStateChange("submitted", "returned", "return", in.Note)
+	return c.gradeStateChange("submitted", "returned", "return", in.Version, in.Note)
 }
 
 // sectionsToApprove is the dashboard tile: sections submitted in the term that is in grading.

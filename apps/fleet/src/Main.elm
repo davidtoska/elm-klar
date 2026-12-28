@@ -1,7 +1,7 @@
 port module Main exposing (main)
 
 import AdminScreens
-import Api exposing (Failure, Order, User)
+import Api exposing (Order, User)
 import Browser
 import Browser.Dom
 import Browser.Events
@@ -10,9 +10,11 @@ import Copy.OrderForm as FormWords
 import CustomerPages
 import DriverPages
 import DriverScreens
+import Enter exposing (canSeeExceptions, enter, ordersStep, routesStep)
 import Json.Decode as D
 import Json.Encode as E
 import Kinds
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Menu as Menu
@@ -36,12 +38,13 @@ import Page.SignIn as PageSignIn
 import Palette
 import Preferences
 import ReportScreens
-import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, searchUpdate, settingsUpdate, vehiclesStep, workOrdersUpdate)
+import Reset exposing (adminStep, customersStep, driversStep, expireFailure, expireOnMaybe, forgetLists, importStep, reportsUpdate, searchUpdate, settingsUpdate, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, paletteEnv, place, routesEnv, vehiclesEnv)
+import Transport
+import Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, isOfRoute, isOfSession, navigation, paletteEnv, place, routesEnv, vehiclesEnv)
 import Ui.Refused as Refused
 import Url exposing (Url)
 import VehicleScreens
@@ -76,11 +79,15 @@ init flags url key =
     let
         route =
             Route.fromUrl url
+
+        seed =
+            D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
     in
     ( { key = key
       , route = route
       , shell = AppShell.init { id = "fleet-shell", key = key, url = url }
       , settings = Preferences.fromFlags flags
+      , browser = Preferences.fromBrowser flags
       , now = Time.millisToPosix 0
       , userMenu = Menu.init "user-menu"
       , session = Remote.Loading
@@ -91,34 +98,38 @@ init flags url key =
       , dashboard = PageDashboard.init
       , query = Maybe.withDefault "" url.query
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
-      , ordersBulk = OrdersBulk.init
+      , ordersBulk = OrdersBulk.init (seed ++ "-0-bulk")
       , vehicles = VehicleScreens.init
       , maintenance = Maintenance.init
       , workOrders = WorkOrderScreens.init
       , reports = ReportScreens.init
       , admin = AdminScreens.init
       , imports = PageImport.init ""
-      , ownSettings = PageSettings.init
+      , ownSettings = PageSettings.init (seed ++ "-0-settings")
       , preferenceSave = Preferences.idle
       , depots = Remote.NotAsked
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
-      , exceptions = PageExceptions.init (D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page")
+      , exceptions = PageExceptions.init (seed ++ "-0-exceptions")
       , exceptionCount = Nothing
       , from = Route.NotFound
       , driver = DriverPages.init
-      , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
+      , seed = seed
       , visits = 0
+      , keys = KlarApi.keys seed
+      , person = 0
+      , signIns = 0
       , order = Nothing
       , orderForm = Nothing
       , guard = LeaveGuard.initAt "leave-dialog" key Route.target url
       , flash = Nothing
       , live = Live.init
-      , notices = Notices.init
+      , notices = Notices.init (KlarApi.keys (seed ++ "-notices"))
       , palette = Palette.init
       , search = PageSearch.init
       , lastUser = Nothing
+      , refusal = Nothing
       , width = 1280
       }
     , Cmd.batch
@@ -146,9 +157,11 @@ remember model =
 sendPreferences : ( Preferences.Saving, Bool ) -> Model -> ( Model, Cmd Msg )
 sendPreferences ( saving, now ) model =
     if now then
-        ( { model | preferenceSave = saving, visits = model.visits + 1 }
-        , Api.send "PUT" "/api/preferences" (Just (model.seed ++ "-preferences-" ++ String.fromInt model.visits)) (Just (Settings.encodePreferences model.settings)) (D.succeed ()) PreferencesSaved
-        )
+        let
+            ( keys, request ) =
+                KlarApi.savePreferences model.settings model.keys
+        in
+        ( { model | preferenceSave = saving, keys = keys }, Transport.send (Settings.locale model.settings) request PreferencesSaved )
 
     else
         ( { model | preferenceSave = saving }, Cmd.none )
@@ -158,9 +171,69 @@ sendPreferences ( saving, now ) model =
 -- UPDATE
 
 
+{-| Every command is marked with the person it was sent for. What comes back to the pages after somebody
+else has signed in is dropped: the saved views and the inbox of the one before must be neither shown nor
+saved. An old save of the preferences only gives its key back. The mark counts the sign-ins too: the same
+person gets every answer, but a 401 from before the last sign-in, and the answer to a sign-out from before it,
+are about a session that is gone, and do not end the new one. What the 401 was the answer to is asked for
+again, unless the page holds unsaved changes. The route is there for an answer about one record that comes when another
+one is open: it is dropped as well.
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            step msg model
+    in
+    ( next, Cmd.map (From { person = next.person, signIns = next.signIns, route = next.route }) cmd )
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
     case msg of
+        From mark inner ->
+            case ( mark.person == model.person && (mark.route == model.route || not (isOfRoute inner)), inner ) of
+                ( _, SignedOut reply ) ->
+                    if mark.signIns == model.signIns then
+                        step inner model
+
+                    else
+                        -- it ended a session that is over: whoever is here has signed in since
+                        ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+                ( True, _ ) ->
+                    let
+                        ( next, cmd ) =
+                            step inner model
+                    in
+                    case ( mark.signIns == model.signIns, Remote.toMaybe model.session, next.session ) of
+                        ( False, Just _, Remote.Failed _ ) ->
+                            let
+                                kept =
+                                    { next | session = model.session, signInFailure = model.signInFailure }
+                            in
+                            if LeaveGuard.isDirty model.guard then
+                                ( kept, cmd )
+
+                            else
+                                enter kept |> Tuple.mapSecond (\load -> Cmd.batch [ cmd, load ])
+
+                        _ ->
+                            ( next, cmd )
+
+                ( False, PreferencesSaved reply ) ->
+                    ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+                ( False, Switched (Err _) ) ->
+                    ( model, Cmd.none )
+
+                ( False, _ ) ->
+                    if isOfSession inner then
+                        ( model, Cmd.none )
+
+                    else
+                        step inner model
+
         ShellMsg inner ->
             let
                 ( shell, cmd, address ) =
@@ -179,7 +252,7 @@ update msg model =
                             Route.fromUrl url
 
                         ( entered, load ) =
-                            enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session model.exceptionCount) (Route.key route) shell, from = model.route }
+                            enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session model.exceptionCount) (Route.key route) shell, from = model.route, refusal = Nothing }
                     in
                     if LeaveGuard.isOpen guard || (LeaveGuard.isDirty guard && change == Unchanged) then
                         -- the question is open, or "Stay" put the address back: the page stays as it is, with what was typed
@@ -247,7 +320,7 @@ update msg model =
             signedIn user { model | checking = False }
 
         GotSession (Err failure) ->
-            ( { model | session = Remote.Failed (Api.failureProblem failure), checking = False }, Cmd.none )
+            ( { model | session = Remote.Failed failure, checking = False }, Cmd.none )
 
         GotDemoUsers result ->
             -- Without --demo the server has no such list (404): the sign-in page then has none.
@@ -255,7 +328,7 @@ update msg model =
 
         SignInMsg PageSignIn.Submit ->
             ( { model | session = Remote.Loading, signInFailure = Nothing }
-            , Api.send "POST" "/api/session" Nothing (Just (PageSignIn.credentials model.signIn)) Api.userDecoder SignedIn
+            , Transport.send (Settings.locale model.settings) (KlarApi.query "/api/session" (PageSignIn.credentials model.signIn) Api.userDecoder) SignedIn
             )
 
         SignInMsg inner ->
@@ -267,12 +340,13 @@ update msg model =
                 |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ])
 
         SignedIn (Err failure) ->
-            ( { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }
+            ( { model | session = Remote.Failed failure, signInFailure = Just failure }
             , Refused.focus [ ( "email", "sign-in-email" ), ( "password", "sign-in-password" ) ] (SignInMsg PageSignIn.Focused) failure
             )
 
         RequestSignOut ->
-            ( { model | visits = model.visits + 1 }, Api.send "DELETE" "/api/session" (Just (model.seed ++ "-out-" ++ String.fromInt model.visits)) Nothing (D.succeed ()) SignedOut )
+            Api.write (Settings.locale model.settings) { method = "DELETE", url = "/api/session", body = Nothing } (D.succeed ()) SignedOut model.keys
+                |> Tuple.mapFirst (\keys -> { model | keys = keys, refusal = Nothing })
 
         UserMenuMsg inner ->
             let
@@ -282,8 +356,8 @@ update msg model =
             ( { model | userMenu = userMenu }, Cmd.map UserMenuMsg cmd )
 
         SwitchDemo email ->
-            ( model
-            , Api.send "POST" "/api/demo-session" Nothing (Just (E.object [ ( "email", E.string email ) ])) Api.userDecoder Switched
+            ( { model | refusal = Nothing }
+            , Transport.send (Settings.locale model.settings) (KlarApi.query "/api/demo-session" (E.object [ ( "email", E.string email ) ]) Api.userDecoder) Switched
             )
 
         Switched (Ok user) ->
@@ -292,10 +366,39 @@ update msg model =
             signedIn user (forgetLists model |> (\fresh -> { fresh | route = Navigation.afterSwitch user.role fresh.route }))
 
         Switched (Err failure) ->
-            ( expireFailure failure model, Cmd.none )
+            ( if KlarApi.sessionEnded failure then
+                expireFailure failure model
 
-        SignedOut _ ->
-            ( { model | session = Remote.NotAsked, signInFailure = Nothing } |> forgetLists, Cmd.none )
+              else
+                { model | refusal = Just (Navigation.SwitchFailed failure) }
+            , Cmd.none
+            )
+
+        SignedOut reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys }
+
+                left =
+                    forgetLists { settled | session = Remote.NotAsked, signInFailure = Nothing }
+            in
+            case ( result, Remote.toMaybe model.session ) of
+                ( Err failure, Just _ ) ->
+                    if KlarApi.sessionEnded failure then
+                        ( left, Cmd.none )
+
+                    else
+                        -- the cookie still opens the session: nothing is given up, neither the page nor what a driver recorded offline
+                        ( { settled | refusal = Just (Navigation.SignOutFailed failure) }, Cmd.none )
+
+                _ ->
+                    ( left, Cmd.none )
+
+        RefusalRead ->
+            ( { model | refusal = Nothing }, Cmd.map ShellMsg (AppShell.goToContent model.shell) )
 
         DashboardMsg inner ->
             let
@@ -309,7 +412,7 @@ update msg model =
                 Just path ->
                     let
                         ( went, goCmd ) =
-                            update (Go path) next
+                            step (Go path) next
                     in
                     ( went, Cmd.batch [ Cmd.map DashboardMsg cmd, goCmd ] )
 
@@ -322,11 +425,11 @@ update msg model =
         OrdersBulkMsg inner ->
             let
                 ( bulk, cmd, settled ) =
-                    OrdersBulk.update (OrdersBulk.envFor (model.seed ++ "-" ++ String.fromInt model.visits) (context model) model.orders.list) inner model.ordersBulk
+                    OrdersBulk.update (OrdersBulk.envFor (context model) model.orders.list) inner model.ordersBulk
 
                 ( next, more ) =
                     if settled then
-                        update (OrdersMsg Lists.Settled) { model | ordersBulk = bulk }
+                        step (OrdersMsg Lists.Settled) { model | ordersBulk = bulk }
 
                     else
                         ( { model | ordersBulk = bulk }, Cmd.none )
@@ -343,20 +446,31 @@ update msg model =
         ReportsMsg inner ->
             reportsUpdate inner model
 
-        PreferencesSaved result ->
+        PreferencesSaved reply ->
             -- not saved on the server: the browser still has them, and the next change sends all three again
-            case Preferences.sessionEnded result of
-                Just failure ->
-                    ( expireFailure failure { model | preferenceSave = Preferences.idle }, Cmd.none )
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-                Nothing ->
-                    sendPreferences (Preferences.answered model.preferenceSave) model
+                settled =
+                    { model | keys = keys }
+            in
+            case result of
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        ( expireFailure failure { settled | preferenceSave = Preferences.idle }, Cmd.none )
+
+                    else
+                        sendPreferences (Preferences.answered model.preferenceSave) settled
+
+                Ok () ->
+                    sendPreferences (Preferences.answered model.preferenceSave) settled
 
         SettingsMsg inner ->
             settingsUpdate inner model
 
         GotDepots result ->
-            ( { model | depots = Remote.settle model.depots (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | depots = Remote.settle model.depots result }, Cmd.none )
 
         ImportMsg inner ->
             importStep model (PageImport.update (context model) inner model.imports)
@@ -402,7 +516,7 @@ update msg model =
         DriverMsg inner ->
             let
                 ( driver, cmd, go ) =
-                    DriverPages.update (model.seed ++ "-" ++ String.fromInt model.visits) (context model) inner model.driver
+                    DriverPages.update (Types.seedOf model) (context model) inner model.driver
             in
             ( expireOnMaybe (DriverPages.failure inner) { model | driver = driver, guard = LeaveGuard.setDirty () (DriverPages.dirty driver) model.guard }
             , Cmd.batch [ Cmd.map DriverMsg cmd, Maybe.map (Nav.pushUrl model.key) go |> Maybe.withDefault Cmd.none ]
@@ -434,11 +548,11 @@ update msg model =
         Reload ->
             case model.route of
                 Route.Orders ->
-                    update (OrdersMsg Lists.Refresh) model
+                    step (OrdersMsg Lists.Refresh) model
 
                 _ ->
                     if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] then
-                        update (RoutesMsg (RoutePages.reload model.route)) model
+                        step (RoutesMsg (RoutePages.reload model.route)) model
 
                     else
                         enter model
@@ -462,9 +576,9 @@ update msg model =
         NoticesMsg inner ->
             let
                 ( notices, cmd, go ) =
-                    Notices.update inner model.notices
+                    Notices.update (context model) inner model.notices
             in
-            ( { model | notices = notices }
+            ( { model | notices = notices } |> expireOnMaybe (Notices.failure inner)
             , Cmd.batch [ Cmd.map NoticesMsg cmd, Maybe.map (Nav.pushUrl model.key) go |> Maybe.withDefault Cmd.none ]
             )
 
@@ -494,7 +608,7 @@ update msg model =
                 ( next, cmd, refresh ) =
                     LiveRefresh.step inner model
             in
-            Maybe.map (\page -> update page next |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])) refresh
+            Maybe.map (\page -> step page next |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])) refresh
                 |> Maybe.withDefault ( next, cmd )
 
 
@@ -512,7 +626,7 @@ perform out model =
         Palette.Run (Palette.Open route) ->
             -- the palette and a key have no control that stays: the focus goes to the new page, unless a
             -- question about unsaved changes holds the person here
-            update (Go (Route.toPath route)) model
+            step (Go (Route.toPath route)) model
                 |> Tuple.mapSecond
                     (\cmd ->
                         if LeaveGuard.isDirty model.guard then
@@ -523,7 +637,7 @@ perform out model =
                     )
 
         Palette.Run action ->
-            update
+            step
                 (case action of
                     Palette.Open route ->
                         Go (Route.toPath route)
@@ -568,6 +682,9 @@ signedIn user before =
             else
                 forgetLists before
 
+        ( notices, noticesCmd ) =
+            Notices.load model.notices
+
         -- the same person with a form or a sequence that was being changed: the page stays as it was
         keepsDraft =
             LeaveGuard.isDirty model.guard && before.lastUser == Just user.id && home == model.route
@@ -583,7 +700,7 @@ signedIn user before =
                 model.route
 
         next =
-            { model | session = Remote.Loaded user, lastUser = Just user.id, signInFailure = Nothing, route = home, from = Route.NotFound, now = user.now, settings = Preferences.withSession user model.settings }
+            { model | notices = notices, session = Remote.Loaded user, signIns = model.signIns + 1, lastUser = Just user.id, signInFailure = Nothing, refusal = Nothing, route = home, from = Route.NotFound, now = user.now, settings = Preferences.withSession model.browser user model.settings }
 
         framed =
             { next | shell = AppShell.setPage (navigation (context next) next.session next.exceptionCount) (Route.key home) next.shell }
@@ -594,20 +711,13 @@ signedIn user before =
 
             else
                 enter framed
-
-        -- a person who never chose gets what the page shows, so that the server speaks the same language
-        ( kept, keeping ) =
-            if Preferences.chosen user then
-                ( entered, savePreferences (E.encode 0 (Settings.encodePreferences entered.settings)) )
-
-            else
-                remember entered
     in
-    ( kept
+    ( entered
     , Cmd.batch
         [ load
-        , keeping
-        , Cmd.map NoticesMsg (Tuple.second (Notices.load model.notices))
+        , -- for the sign-in page and the language of the document
+          savePreferences (E.encode 0 (Settings.encodePreferences entered.settings))
+        , Cmd.map NoticesMsg noticesCmd
         , if canSeeExceptions user then
             loadCount
 
@@ -620,161 +730,6 @@ signedIn user before =
             Cmd.none
         ]
     )
-
-
-{-| Load what the current route shows. Every entry starts a fresh request.
--}
-enter : Model -> ( Model, Cmd Msg )
-enter model =
-    case Remote.toMaybe model.session of
-        Nothing ->
-            ( model, Cmd.none )
-
-        Just user ->
-            case model.route of
-                Route.Dashboard ->
-                    if List.member "report.read" user.permissions then
-                        PageDashboard.enter model.dashboard
-                            |> (\( page, cmd ) -> ( { model | dashboard = page }, Cmd.map DashboardMsg cmd ))
-
-                    else
-                        ( model, Cmd.none )
-
-                Route.Orders ->
-                    if user.role == "driver" || not (List.member "order.read" user.permissions) then
-                        ( model, Cmd.none )
-
-                    else
-                        ordersStep model (Lists.enter (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) model.orders)
-
-                Route.OrderShow id ->
-                    openOrder id model
-
-                Route.DeliveryNote id ->
-                    openOrder id model
-
-                Route.OrderNew ->
-                    openForm PageOrderForm.Create model
-
-                Route.OrderEdit id ->
-                    openForm (PageOrderForm.Edit id) model
-
-                Route.OrderDuplicate id ->
-                    openForm (PageOrderForm.Duplicate id) model
-
-                Route.Exceptions ->
-                    exceptionsEnter user model Nothing
-
-                Route.ExceptionShow id ->
-                    exceptionsEnter user model (Just id)
-
-                Route.MyRoute ->
-                    enterDriver model
-
-                Route.MyStop _ ->
-                    enterDriver model
-
-                Route.MyCheck ->
-                    enterDriver model
-
-                Route.MyCloseOut ->
-                    enterDriver model
-
-                Route.RouteCloseOut _ ->
-                    enterDriver model
-
-                Route.RouteCheck _ ->
-                    enterDriver model
-
-                _ ->
-                    enterScreens user model |> Maybe.withDefault (enterOther user model)
-
-
-{-| The routes list, a route and its run sheet, for a person who may read routes.
--}
-enterOther : User -> Model -> ( Model, Cmd Msg )
-enterOther user model =
-    let
-        -- a driver reads the own route and its run sheet, never the day of a depot
-        allowed =
-            case ( user.role, model.route ) of
-                ( "driver", Route.RouteShow _ ) ->
-                    True
-
-                ( "driver", Route.RunSheet _ ) ->
-                    True
-
-                ( role, _ ) ->
-                    role /= "driver"
-    in
-    if allowed && List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] && List.member "route.read" user.permissions then
-        routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
-
-    else
-        ( model, Cmd.none )
-
-
-
--- EXCEPTIONS
-
-
-canSeeExceptions : User -> Bool
-canSeeExceptions user =
-    user.role /= "driver" && List.member "exception.read" user.permissions
-
-
-exceptionsEnter : User -> Model -> Maybe Int -> ( Model, Cmd Msg )
-exceptionsEnter user model chosen =
-    if canSeeExceptions user then
-        PageExceptions.enter (Route.key model.from == "exceptions") chosen model.exceptions
-            |> Tuple.mapBoth (\page -> { model | exceptions = page }) (Cmd.map ExceptionsMsg)
-
-    else
-        ( model, Cmd.none )
-
-
-
--- ORDER
-
-
-enterDriver : Model -> ( Model, Cmd Msg )
-enterDriver model =
-    DriverPages.enter (model.seed ++ "-" ++ String.fromInt model.visits) model.route model.driver |> Tuple.mapBoth (\driver -> { model | driver = driver, guard = LeaveGuard.setDirty () False model.guard }) (Cmd.map DriverMsg)
-
-
-{-| Every visit to an order starts its page afresh: the old page's dialog and toasts are gone,
-and the page asks the server for the order.
--}
-openOrder : Int -> Model -> ( Model, Cmd Msg )
-openOrder id model =
-    PageOrder.open (context model) (model.seed ++ "-" ++ String.fromInt model.visits) model.flash id
-        |> Tuple.mapBoth (\shown -> { model | order = Just shown, visits = model.visits + 1, flash = Nothing }) (Cmd.map OrderMsg)
-
-
-{-| Every visit to the form starts it afresh; nothing is dirty until the person types.
--}
-openForm : PageOrderForm.Mode -> Model -> ( Model, Cmd Msg )
-openForm mode model =
-    let
-        ( page, cmd ) =
-            PageOrderForm.init (model.seed ++ "-" ++ String.fromInt model.visits) mode
-    in
-    ( { model | orderForm = Just page, visits = model.visits + 1, guard = LeaveGuard.setDirty () False model.guard }, Cmd.map OrderFormMsg cmd )
-
-
-
--- LISTS
-
-
-routesStep : Model -> ( RoutePages.Model, Cmd RoutePages.Msg, Lists.Out ) -> ( Model, Cmd Msg )
-routesStep model ( page, cmd, out ) =
-    -- the sequence editor's unsaved draft is guarded like the order form's
-    landList out { model | routes = page, guard = LeaveGuard.setDirty () (RoutePages.dirty model.route page) model.guard } (Cmd.map RoutesMsg cmd)
-
-
-ordersStep : Model -> ( Lists.Page Order, Cmd (Lists.Msg Order), Lists.Out ) -> ( Model, Cmd Msg )
-ordersStep model ( page, cmd, out ) =
-    landList out { model | orders = page } (Cmd.map OrdersMsg cmd)
 
 
 

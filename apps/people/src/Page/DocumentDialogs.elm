@@ -12,7 +12,7 @@ Documents tab of a record and the certificate card of a leave request each hold 
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Document as Document exposing (Document)
 import Api.Employee exposing (EmployeeOption)
 import Context exposing (Context)
@@ -24,6 +24,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.ConfirmDialog as ConfirmDialog
@@ -49,8 +50,10 @@ type alias Target =
     { employee : Maybe Int, leave : Maybe Int }
 
 
+{-| Every file has its own `keys`: several of them are on their way to one address at once.
+-}
 type alias Entry =
-    { id : Int, file : File, status : UploadQueue.Status, sending : Bool, done : Bool, ticket : Int, writes : Api.Writes }
+    { id : Int, file : File, status : UploadQueue.Status, sending : Bool, done : Bool, ticket : Int, keys : KlarApi.Keys }
 
 
 type alias Model =
@@ -69,7 +72,7 @@ type alias Model =
     , errors : Dict String String
     , confirm : ConfirmDialog.State
     , doomed : Maybe Document
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
@@ -77,7 +80,7 @@ type Msg
     = ModalMsg Modal.Msg
     | Close
     | PersonMsg (Select.Msg String)
-    | GotPeople String (Result Failure (List EmployeeOption))
+    | GotPeople String (Result Remote.Problem (List EmployeeOption))
     | CategoryMsg (Select.Msg String)
     | TitleChanged String
     | ExpiresMsg DatePicker.Msg
@@ -89,11 +92,11 @@ type Msg
     | Cancel Int
     | Remove Int
     | Progress Int Int Http.Progress
-    | Uploaded Int Int (Result Failure Document)
+    | Uploaded Int Int (KlarApi.Reply Document)
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmDelete
     | CloseDelete
-    | Deleted (Result Failure ())
+    | Deleted (KlarApi.Reply ())
     | NoOp
 
 
@@ -115,8 +118,8 @@ maxBytes =
     5242880
 
 
-init : Model
-init =
+init : Context -> Model
+init ctx =
     { modal = Modal.init "document-upload"
     , target = { employee = Nothing, leave = Nothing }
     , person = Select.init "document-person"
@@ -132,7 +135,7 @@ init =
     , errors = Dict.empty
     , confirm = ConfirmDialog.init "document-delete"
     , doomed = Nothing
-    , writes = Api.noWrites
+    , keys = Context.keys ctx "document"
     }
 
 
@@ -142,8 +145,12 @@ openUpload ctx opener target model =
         ( modal, cmd ) =
             Modal.open opener model.modal
 
+        empty =
+            init ctx
+
+        -- the numbers of the files go on, and with them the names of their keys
         fresh =
-            { init | nextId = model.nextId, writes = model.writes }
+            { empty | nextId = model.nextId, keys = model.keys }
 
         category =
             if target.leave == Nothing then
@@ -227,7 +234,7 @@ update ctx msg model =
 
         GotPeople text result ->
             if text == Select.query model.person then
-                ( { model | people = Ui.settle model.people (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }
+                ( { model | people = Remote.settle model.people (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }
                 , Cmd.none
                 , outOf result
                 )
@@ -253,7 +260,7 @@ update ctx msg model =
         Added files ->
             stay
                 ( { model
-                    | entries = model.entries ++ List.indexedMap (\i file -> { id = model.nextId + i, file = file, status = statusOf ctx file, sending = False, done = False, ticket = 0, writes = Api.noWrites }) files
+                    | entries = model.entries ++ List.indexedMap (\i file -> entryOf ctx (model.nextId + i) file) files
                     , nextId = model.nextId + List.length files
                     , queue = UploadQueue.clear model.queue
                     , errors = Dict.remove "file" model.errors
@@ -268,8 +275,9 @@ update ctx msg model =
             sendAll ctx (\e -> e.id == id) model
 
         Cancel id ->
+            -- the file may have arrived all the same: sent again, it is the same write
             stay
-                ( mapEntry id (\e -> { e | status = UploadQueue.cancelled, sending = False, ticket = e.ticket + 1, writes = Api.noWrites }) model
+                ( mapEntry id (\e -> { e | status = UploadQueue.cancelled, sending = False, ticket = e.ticket + 1 }) model
                 , Cmd.batch [ Http.cancel (tracker id), Klar.focus queueId NoOp ]
                 )
 
@@ -287,8 +295,8 @@ update ctx msg model =
                 Http.Receiving _ ->
                     stay ( model, Cmd.none )
 
-        Uploaded id ticket result ->
-            uploaded ctx id ticket result model
+        Uploaded id ticket reply ->
+            uploaded ctx id ticket (KlarApi.result reply) (mapEntry id (\e -> { e | keys = Tuple.first (KlarApi.settle reply e.keys) }) model)
 
         ConfirmMsg inner ->
             ConfirmDialog.update inner model.confirm |> Tuple.mapBoth (\c -> { model | confirm = c }) (Cmd.map ConfirmMsg) |> stay
@@ -304,21 +312,26 @@ update ctx msg model =
             case model.doomed of
                 Just document ->
                     let
-                        path =
-                            "/api/documents/" ++ String.fromInt document.id
-
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed ("document-delete-" ++ String.fromInt document.id) E.null model.writes
+                        -- one that is deleted never comes back; a new one has another id
+                        ( keys, cmd ) =
+                            Api.write (Ui.lang ctx)
+                                { method = "DELETE", url = "/api/documents/" ++ String.fromInt document.id, body = Nothing }
+                                (D.succeed ())
+                                Deleted
+                                model.keys
                     in
-                    stay ( { model | confirm = ConfirmDialog.setBusy model.confirm, writes = writes }, Api.send (Ui.lang ctx) "DELETE" path key E.null (D.succeed ()) Deleted )
+                    stay ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd )
 
                 Nothing ->
                     stay ( model, Cmd.none )
 
-        Deleted result ->
+        Deleted reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | writes = Api.settleWrite result model.writes }
+                    { model | keys = keys }
             in
             case result of
                 Ok () ->
@@ -329,7 +342,7 @@ update ctx msg model =
                     ( { settled | confirm = confirm, doomed = Nothing }, Cmd.map ConfirmMsg cmd, Changed (Ui.pick ctx "Dokumentet er slettet." "The document is deleted.") )
 
                 Err failure ->
-                    ( { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, outOf result )
+                    ( { settled | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, outOf result )
 
         NoOp ->
             stay ( model, Cmd.none )
@@ -354,7 +367,7 @@ closed before ( model, cmd ) =
         ( model, cmd, Stay )
 
 
-outOf : Result Failure a -> Out
+outOf : Result Remote.Problem a -> Out
 outOf result =
     if Ui.expired result then
         Expired
@@ -391,6 +404,18 @@ current id ticket change =
             else
                 e
         )
+
+
+entryOf : Context -> Int -> File -> Entry
+entryOf ctx id file =
+    { id = id
+    , file = file
+    , status = statusOf ctx file
+    , sending = False
+    , done = False
+    , ticket = 0
+    , keys = Context.keys ctx ("document-file-" ++ String.fromInt id)
+    }
 
 
 isEmpty : File -> Bool
@@ -458,18 +483,22 @@ sendAll ctx wanted model =
 
                 begin entry =
                     let
-                        -- what the server compares a repeated key with, without the bytes
-                        fingerprint =
-                            E.object (( "path", E.string path ) :: List.map (Tuple.mapSecond E.string) fields)
-
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed ("document-" ++ String.fromInt entry.id) fingerprint entry.writes
-
                         ticket =
                             entry.ticket + 1
+
+                        ( keys, cmd ) =
+                            Api.upload (Ui.lang ctx)
+                                { url = path
+                                , about = E.object (List.map (Tuple.mapSecond E.string) fields)
+                                , tracker = tracker entry.id
+                                , parts = Http.filePart "file" entry.file :: List.map (\( name, value ) -> Http.stringPart name value) fields
+                                }
+                                Document.decoder
+                                (Uploaded entry.id ticket)
+                                entry.keys
                     in
-                    ( { entry | writes = writes, ticket = ticket, sending = True, status = UploadQueue.transferring { sent = 0, total = Just (File.size entry.file) } }
-                    , Api.upload (Ui.lang ctx) path key (tracker entry.id) (Http.filePart "file" entry.file :: List.map (\( name, value ) -> Http.stringPart name value) fields) Document.decoder (Uploaded entry.id ticket)
+                    ( { entry | keys = keys, ticket = ticket, sending = True, status = UploadQueue.transferring { sent = 0, total = Just (File.size entry.file) } }
+                    , cmd
                     )
 
                 steps =
@@ -509,7 +538,7 @@ toField =
         ]
 
 
-uploaded : Context -> Int -> Int -> Result Failure Document -> Model -> ( Model, Cmd Msg, Out )
+uploaded : Context -> Int -> Int -> Result Remote.Problem Document -> Model -> ( Model, Cmd Msg, Out )
 uploaded ctx id ticket result model =
     case result of
         Ok _ ->
@@ -538,15 +567,18 @@ uploaded ctx id ticket result model =
 
         Err failure ->
             let
+                fields =
+                    KlarApi.fields failure
+
                 reason =
-                    Dict.get "file" failure.fields |> Maybe.withDefault failure.message
+                    Dict.get "file" fields |> Maybe.withDefault (Ui.explain (Ui.lang ctx) failure)
 
                 errors =
-                    Dict.remove "file" failure.fields
+                    Dict.remove "file" fields
             in
             ( current id
                 ticket
-                (\e -> { e | status = UploadQueue.failed (Api.toProblem { failure | message = reason }), sending = False, writes = Api.settleWrite result e.writes })
+                (\e -> { e | status = UploadQueue.failed (Remote.withDetail reason failure), sending = False })
                 { model | errors = errors }
             , if Dict.isEmpty model.errors then
                 toField errors

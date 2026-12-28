@@ -282,4 +282,9 @@ func TestEveryRouteIsHit(t *testing.T) {
 			t.Errorf("no test requested %s %s", rt.method, rt.pattern)
 		}
 	}
+	for _, pattern := range personalRoutes {
+		if hits.m[pattern] == 0 {
+			t.Errorf("no test requested %s", pattern)
+		}
+	}
 }

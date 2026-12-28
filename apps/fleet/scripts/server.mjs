@@ -136,6 +136,20 @@ export async function signIn(page, url, person, route = '/') {
   await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
 }
 
+// The server gets the next request to an address with this text, and the page never hears the answer: to the
+// application that is a network error.
+export const loseAnswer = (page, text) => page.evaluate(`(() => {
+  const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener;
+  let lost = null;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.asked = url; return open.call(this, method, url, ...rest); };
+  XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+    return listen.call(this, type, type !== 'load' ? heard : event => {
+      if (String(this.asked).includes(${JSON.stringify(text)}) && (lost ??= this) === this) this.dispatchEvent(new ProgressEvent('error'));
+      else heard.call(this, event);
+    }, ...rest);
+  };
+})()`);
+
 // The checks of COMMON 2.8 that can be made from the page itself; a list of problems, empty when clean.
 // Elements inside an aria-hidden subtree (icons, hidden measuring rows) are skipped.
 export async function checkPage(page) {

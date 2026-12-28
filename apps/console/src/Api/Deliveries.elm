@@ -14,11 +14,9 @@ module Api.Deliveries exposing
     , dayListDecoder
     , detailDecoder
     , detailPath
-    , encodeViews
     , examplesDecoder
     , listParams
     , rowDecoder
-    , savedViewsDecoder
     , statuses
     , testedDecoder
     )
@@ -29,11 +27,9 @@ bulk resend, and the mapping from the filter bar's rule to the server's query (C
 -}
 
 import Api.Json as Json
-import Api.Tenants as Tenants
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Rule as Rule
-import Klar.SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
 import Time
 
@@ -273,16 +269,6 @@ bulkDecoder =
 cap : Int
 cap =
     1000
-
-
-encodeViews : List SavedView -> Encode.Value
-encodeViews =
-    Tenants.encodeViews
-
-
-savedViewsDecoder : (String -> String -> String) -> Decoder (List SavedView)
-savedViewsDecoder =
-    Tenants.savedViewsDecoder
 
 
 

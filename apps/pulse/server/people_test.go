@@ -67,60 +67,48 @@ func TestChosenLanguageWins(t *testing.T) {
 	}
 }
 
+// klar-go keeps the views, each person's own of the three lists; the two that everybody has are the client's.
 func TestSavedViewsPerUser(t *testing.T) {
 	t.Parallel()
 	x := newTestServer(t)
-	mine := []any{map[string]any{"v": 1, "name": "My errors", "rule": map[string]any{"type": "group"}}}
+	for _, list := range []string{"incidents", "logs", "deploys"} {
+		if got := asMap(t, x.get("engineer", "/api/saved-views/"+list)); got["views"] != nil || got["default"] != nil {
+			t.Fatalf("%s before the first save: %v", list, got)
+		}
+	}
+	mine := map[string]any{"views": []any{map[string]any{"v": 1, "name": "My errors", "rule": map[string]any{"type": "group"}}}, "default": "shared-errors"}
 	expect(t, x.send("engineer", "PUT", "/api/saved-views/logs", mine), 200)
-	var views []map[string]any
-	decodeBody(t, x.get("engineer", "/api/saved-views/logs"), &views)
-	if len(views) != 3 || views[0]["locked"] != true || views[1]["locked"] != true || views[2]["name"] != "My errors" || views[2]["locked"] != nil {
-		t.Fatalf("engineer sees %v", views)
+	got := asMap(t, x.get("engineer", "/api/saved-views/logs"))
+	if views, _ := got["views"].([]any); len(views) != 1 || views[0].(map[string]any)["name"] != "My errors" || got["default"] != "shared-errors" {
+		t.Fatalf("the engineer has %v", got)
 	}
-	decodeBody(t, x.get("admin", "/api/saved-views/logs"), &views)
-	if len(views) != 2 {
-		t.Fatalf("admin sees %d views", len(views))
+	if got = asMap(t, x.get("admin", "/api/saved-views/logs")); got["views"] != nil {
+		t.Fatalf("the admin has %v", got)
 	}
-	expect(t, x.get("admin", "/api/saved-views/nope"), 404)
-	w := x.send("admin", "PUT", "/api/saved-views/logs", []any{map[string]any{"name": " "}})
+	expect(t, x.get("admin", "/api/saved-views/services"), 404)
+	w := x.send("admin", "PUT", "/api/saved-views/logs", map[string]any{"views": []any{map[string]any{"name": " "}}})
 	expect(t, w, 422)
-	if asMap(t, w)["fields"].(map[string]any)["views.0.name"] == nil {
+	if asMap(t, w)["fields"].(map[string]any)["views"] == nil {
 		t.Fatal(w.Body.String())
 	}
 }
 
-func TestSavedViewsLockedSurvivePut(t *testing.T) {
+// A person who never chose has null in the session, and requests follow the browser until they do.
+func TestNeverChosenIsNull(t *testing.T) {
 	t.Parallel()
 	x := newTestServer(t)
-	var views []map[string]any
-	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &views)
-	views[0]["name"] = "Renamed by a client"
-	views = append(views, map[string]any{"name": "Mine", "rule": map[string]any{}})
-	expect(t, x.send("lead", "PUT", "/api/saved-views/incidents", views), 200)
-	var after []map[string]any
-	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &after)
-	if len(after) != 3 || after[0]["name"] != "Open incidents" || after[2]["name"] != "Mine" {
-		t.Fatalf("after put: %v", after)
+	if _, err := x.store.db.Exec(`DELETE FROM klar_preferences`); err != nil {
+		t.Fatal(err)
 	}
-	if x.count("saved_views") != 4 {
-		t.Fatalf("%d view rows", x.count("saved_views"))
+	if got, there := asMap(t, x.get("engineer", "/api/session"))["preferences"]; !there || got != nil {
+		t.Fatalf("preferences %v", got)
 	}
-}
-
-// A shared view that comes back by its key without its lock is not copied.
-func TestSavedViewsSharedKeyComesBackUnlocked(t *testing.T) {
-	t.Parallel()
-	x := newTestServer(t)
-	var views []map[string]any
-	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &views)
-	for _, v := range views {
-		delete(v, "locked")
+	if w := x.do(req{as: "engineer", method: "GET", path: "/api/session", lang: "nb"}); w.Header().Get("Content-Language") != "nb" {
+		t.Errorf("the browser's language is not followed: %s", w.Header().Get("Content-Language"))
 	}
-	expect(t, x.send("lead", "PUT", "/api/saved-views/incidents", views), 200)
-	var after []map[string]any
-	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &after)
-	if len(after) != 2 || after[0]["locked"] != true || after[1]["locked"] != true {
-		t.Fatalf("the shared views were copied: %v", after)
+	// A part of them is enough, and the answer is what is stored.
+	if got := asMap(t, x.send("engineer", "PUT", "/api/preferences", map[string]string{"mode": "dark"})); len(got) != 1 || got["mode"] != "dark" {
+		t.Errorf("stored %v", got)
 	}
 }
 

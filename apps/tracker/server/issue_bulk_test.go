@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -173,7 +174,7 @@ func TestBulkTooMany(t *testing.T) {
 	expect(t, r, 422)
 	var p problemBody
 	r.into(t, &p)
-	if p.Code != "tooMany" || p.Fields["target"] != fmt.Sprint(maxBulk+1) {
+	if p.Code != "tooMany" || p.Matches != maxBulk+1 || len(p.Fields) != 0 || !strings.Contains(p.Message, fmt.Sprint(maxBulk+1)) {
 		t.Fatalf("answer: %s", r.Raw)
 	}
 }

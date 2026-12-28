@@ -9,7 +9,7 @@ The page owns its dialog and toasts; Main gives them to the shell with `overlays
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
@@ -20,6 +20,7 @@ import Copy.OrderPage as Words
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -70,9 +71,7 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , pending : Maybe Action
     , toasts : Toast.State Msg
-    , seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    , keys : KlarApi.Keys
     , dueOn : DatePicker.State
     , windowFrom : TimePicker.State
     , windowTo : TimePicker.State
@@ -82,13 +81,13 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Failure Detail)
+    = Got Int (Result Remote.Problem Detail)
     | Reload
     | TabsMsg (Tabs.Msg Tab)
     | AttemptsMsg Table.Msg
     | Ask Action
     | Run Action
-    | Done Action (Result Failure Detail)
+    | Done Action (KlarApi.Reply Detail)
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | ToastMsg Toast.Msg
@@ -112,9 +111,7 @@ init seed id =
       , dialog = ConfirmDialog.init "order-dialog"
       , pending = Nothing
       , toasts = Toast.init "order-toasts"
-      , seed = seed
-      , counter = 0
-      , attempt = Nothing
+      , keys = KlarApi.keys seed
       , dueOn = DatePicker.init "reattempt-day"
       , windowFrom = TimePicker.init "reattempt-from"
       , windowTo = TimePicker.init "reattempt-to"
@@ -173,14 +170,14 @@ load id =
 
 {-| The failure of a reply, so that Main can end the session on a 401.
 -}
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got _ (Err f) ->
             Just f
 
-        Done _ (Err f) ->
-            Just f
+        Done _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         NotesMsg inner ->
             Notes.failure inner
@@ -201,7 +198,7 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
+                ( { model | detail = Remote.settle model.detail result }, Cmd.none )
 
         Reload ->
             let
@@ -211,7 +208,7 @@ update ctx msg model =
             ( { model | detail = Remote.refresh model.detail, notes = notes }, Cmd.batch [ load model.id, Cmd.map NotesMsg ask ] )
 
         NotesMsg inner ->
-            Notes.update inner model.notes |> Tuple.mapBoth (\n -> { model | notes = n }) (Cmd.map NotesMsg)
+            Notes.update ctx inner model.notes |> Tuple.mapBoth (\n -> { model | notes = n }) (Cmd.map NotesMsg)
 
         TabsMsg inner ->
             let
@@ -265,10 +262,13 @@ update ctx msg model =
         Run action ->
             send ctx action model
 
-        Done action result ->
+        Done action reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | keys = keys }
             in
             case result of
                 Ok detail ->
@@ -286,7 +286,7 @@ update ctx msg model =
                 Err problem ->
                     if ConfirmDialog.isBusy answered.dialog then
                         -- A refused day or window lands on its picker too (422 with fields).
-                        ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem problem) answered.dialog, fields = problem.fields }
+                        ( { answered | dialog = ConfirmDialog.setFailed problem answered.dialog, fields = KlarApi.fields problem }
                         , Refused.focus [ ( "dueOn", "reattempt-day" ), ( "windowFromMin", "reattempt-from" ), ( "windowToMin", "reattempt-to" ) ] Focused problem
                         )
 
@@ -317,16 +317,6 @@ update ctx msg model =
                     Toast.update inner model.toasts
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 closeDialog : Model -> ( Model, Cmd Msg )
@@ -440,15 +430,15 @@ send ctx action model =
                                )
                         )
 
-                fresh =
-                    model.seed ++ "-order-" ++ String.fromInt model.counter
-
-                ( key, attempt ) =
-                    Ui.attemptKey fresh model.attempt (E.encode 0 body)
+                ( keys, cmd ) =
+                    Api.write ctx.locale
+                        { method = "POST", url = "/api/orders/" ++ String.fromInt detail.id ++ "/" ++ verb, body = Just body }
+                        Orders.decoder
+                        (Done action)
+                        model.keys
             in
             ( { model
-                | counter = model.counter + 1
-                , attempt = attempt
+                | keys = keys
                 , dialog =
                     if ConfirmDialog.isOpen model.dialog then
                         ConfirmDialog.setBusy model.dialog
@@ -456,7 +446,7 @@ send ctx action model =
                     else
                         model.dialog
               }
-            , Api.send "POST" ("/api/orders/" ++ String.fromInt detail.id ++ "/" ++ verb) (Just key) (Just body) Orders.decoder (Done action)
+            , cmd
             )
 
 

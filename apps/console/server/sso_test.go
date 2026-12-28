@@ -136,7 +136,11 @@ func TestSsoEnforceNeedsTestAndDomain(t *testing.T) {
 	if out["enforced"] != true || outside["count"] != float64(1) || outside["members"].([]any)[0].(map[string]any)["email"] != "kari.gjest@annet.example" {
 		t.Errorf("answer: %v", outside)
 	}
-	wantCode(t, enforce(true), 409, "ssoUnchanged", "twice")
+	version, logged := ts.count("sso_connections"), ts.count("klar_audit")
+	wantCode(t, enforce(true), 200, "", "twice")
+	if ts.count("klar_audit") != logged || ts.count("sso_connections") != version {
+		t.Error("the second press did something")
+	}
 	wantCode(t, kari.send("PUT", path, ssoBody(testCertificate(t, -1, 90), out["version"])), 409, "ssoEnforced", "edit while required")
 	wantCode(t, kari.send("DELETE", ts.secPath("domains/")+itoa(domain), nil), 409, "ssoNeedsDomain", "remove the last verified domain")
 	wantCode(t, enforce(false), 200, "", "relax")

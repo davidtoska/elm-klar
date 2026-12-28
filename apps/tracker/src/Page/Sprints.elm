@@ -10,27 +10,24 @@ module Page.Sprints exposing
 backlog to pick from, start and close) and the create and edit form.
 -}
 
-import Api exposing (Failure, Issue, Page, Sprint)
-import Api.Paging
+import Api exposing (Issue, Page, Sprint)
 import Context exposing (Context)
 import Copy
 import Copy.Project as Copy
 import Copy.Sprint as Copy
-import Dict
 import Discard
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
-import Klar.Form.Submission as Submission
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.Sprints.Form exposing (fields, form)
 import Page.Sprints.Plan as Plan
@@ -81,7 +78,8 @@ init ctx target =
             , actionProblem = Nothing
             , form = Form.init form
             , suggestion = Nothing
-            , keys = Api.newKeyBook (ctx.keySeed ++ "sprint-")
+            , keys = KlarApi.keys (ctx.keySeed ++ "sprint")
+            , forms = KlarApi.keys (ctx.keySeed ++ "sprint-form")
             , generation = 0
             , report = report
             }
@@ -161,15 +159,7 @@ follow model step =
 
 listPath : ServerList.Request -> String
 listPath request =
-    Api.Paging.listUrl "sprints"
-        { sort =
-            List.head request.query.sort
-                |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
-        , page = request.offset // max 1 request.limit + 1
-        , pageSize = request.limit
-        , search = request.query.search
-        }
-        (List.map (\( name, value ) -> Url.Builder.string name value) request.params)
+    Url.Builder.relative [ "sprints" ] (KlarApi.listParams (\_ -> []) request)
 
 
 fill : Sprint -> Form.State () -> Form.State ()
@@ -184,16 +174,11 @@ fill sprint state =
         |> Form.markClean
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -216,7 +201,7 @@ update ctx msg model =
     in
     case msg of
         ProjectsReply result ->
-            ( { model | projects = settle model.projects result }, Cmd.none, expiredOf result )
+            ( { model | projects = Remote.settle model.projects result }, Cmd.none, expiredOf result )
 
         FilterMsg inner ->
             let
@@ -250,8 +235,8 @@ update ctx msg model =
                         Ok page ->
                             Ok { rows = page.items, total = Just page.total }
 
-                        Err failure ->
-                            Err (Api.toProblem failure)
+                        Err problem ->
+                            Err problem
 
                 ( loaded, cmd ) =
                     follow model (ServerList.update (ServerList.got request answer) model.list)
@@ -316,10 +301,10 @@ update ctx msg model =
                                 else
                                     ( model.plan, Cmd.none )
                         in
-                        ( { model | sprint = settle model.sprint result, plan = plan }, Cmd.map PlanMsg planCmd, Nothing )
+                        ( { model | sprint = Remote.settle model.sprint result, plan = plan }, Cmd.map PlanMsg planCmd, Nothing )
 
                     Err _ ->
-                        ( { model | sprint = settle model.sprint result }, Cmd.none, expiredOf result )
+                        ( { model | sprint = Remote.settle model.sprint result }, Cmd.none, expiredOf result )
 
         AskStart ->
             let
@@ -355,33 +340,33 @@ update ctx msg model =
         ConfirmClose ->
             lifecycle "close" model
 
-        LifecycleReply generation result ->
-            if not (fresh generation model) then
-                ( model, Cmd.none, Nothing )
+        LifecycleReply generation reply ->
+            let
+                ( settled, result ) =
+                    Api.behind (Api.settle reply) model
+            in
+            if not (fresh generation settled) then
+                ( settled, Cmd.none, Nothing )
 
             else
                 case result of
                     Ok _ ->
                         let
                             ( startClosed, startCmd ) =
-                                ConfirmDialog.close model.startDialog
+                                ConfirmDialog.close settled.startDialog
 
                             ( closeClosed, closeCmd ) =
-                                ConfirmDialog.close model.closeDialog
+                                ConfirmDialog.close settled.closeDialog
 
                             ( loaded, cmd ) =
-                                load { model | startDialog = startClosed, closeDialog = closeClosed, actionProblem = Nothing, keys = Api.keyDone model.keys }
+                                load { settled | startDialog = startClosed, closeDialog = closeClosed, actionProblem = Nothing }
                         in
                         ( loaded, Cmd.batch [ cmd, Cmd.map StartDialogMsg startCmd, Cmd.map CloseDialogMsg closeCmd ], Nothing )
 
-                    Err failure ->
-                        let
-                            problem =
-                                Api.failureProblem failure
-                        in
-                        ( { model
-                            | startDialog = ConfirmDialog.setFailed problem model.startDialog
-                            , closeDialog = ConfirmDialog.setFailed problem model.closeDialog
+                    Err problem ->
+                        ( { settled
+                            | startDialog = ConfirmDialog.setFailed problem settled.startDialog
+                            , closeDialog = ConfirmDialog.setFailed problem settled.closeDialog
                           }
                         , Cmd.none
                         , expiredOf result
@@ -415,7 +400,7 @@ update ctx msg model =
                         )
                         model.modal
             in
-            ( { model | form = state, editing = record, modal = modal, suggestion = Nothing }
+            ( Api.newKeys { model | form = state, editing = record, modal = modal, suggestion = Nothing }
             , Cmd.batch
                 [ Cmd.map FormModalMsg cmd
                 , case ( record, projectId ) of
@@ -472,9 +457,9 @@ update ctx msg model =
             else
                 ( model, Cmd.none, Nothing )
 
-        Suggested (Err failure) ->
+        Suggested (Err problem) ->
             -- The suggestion is a help, not a need: the form stays empty and says nothing.
-            ( model, Cmd.none, expiredOf (Err failure) )
+            ( model, Cmd.none, expiredOf (Err problem) )
 
         Save ->
             let
@@ -506,63 +491,51 @@ update ctx msg model =
                                 Nothing ->
                                     ( "POST", "sprints", E.object (( "projectId", E.int v.project ) :: common) )
 
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                        ( sent, write ) =
+                            Api.write { method = method, path = path, body = Just body } Api.sprintDecoder (Replied request.ticket) { model | form = attempt.state }
                     in
-                    ( { model | form = attempt.state, keys = keys }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.send { method = method, path = path, body = Just body, key = Just key } Api.sprintDecoder (Replied request.ticket)
-                        ]
-                    , Nothing
+                    ( sent, Cmd.batch [ Cmd.map FormMsg attempt.cmd, write ], Nothing )
+
+        Replied ticket reply ->
+            case Api.settle reply model of
+                ( settled, Ok sprint ) ->
+                    let
+                        ( state, cmd ) =
+                            Form.finish ticket (Ok (Copy.saved (Settings.locale settings))) form settled.form
+
+                        ( modal, close ) =
+                            Modal.close settled.modal
+
+                        ( loaded, reload ) =
+                            load { settled | form = state, modal = modal, editing = Nothing }
+                    in
+                    ( loaded
+                    , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FormModalMsg close, reload ]
+                    , if model.editing == Nothing then
+                        Just (Saved sprint)
+
+                      else
+                        Nothing
                     )
 
-        Replied ticket (Ok sprint) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Ok (Copy.saved (Settings.locale settings))) form model.form
-            in
-            let
-                ( modal, close ) =
-                    Modal.close model.modal
+                ( settled, Err problem ) ->
+                    let
+                        ( state, cmd ) =
+                            Form.finish ticket (Err (KlarApi.submissionError problem)) form settled.form
 
-                saved =
-                    { model | form = state, keys = Api.keyDone model.keys, modal = modal, editing = Nothing }
-
-                ( loaded, reload ) =
-                    load saved
-            in
-            ( loaded
-            , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FormModalMsg close, reload ]
-            , if model.editing == Nothing then
-                Just (Saved sprint)
-
-              else
-                Nothing
-            )
-
-        Replied ticket (Err failure) ->
-            let
-                error =
-                    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-                        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
+                        failed =
+                            { settled | form = state }
+                    in
+                    if Remote.kind problem == Remote.conflict then
+                        -- Someone saved first: read the current copy, so that opening the form again edits it.
+                        let
+                            ( loaded, reload ) =
+                                load failed
+                        in
+                        ( loaded, Cmd.batch [ Cmd.map FormMsg cmd, reload ], Nothing )
 
                     else
-                        Submission.Failed (Api.failureProblem failure)
-
-                ( state, cmd ) =
-                    Form.finish ticket (Err error) form model.form
-            in
-            if failure.status == 409 then
-                -- Someone saved first: read the current copy, so that opening the form again edits it.
-                let
-                    ( loaded, reload ) =
-                        load { model | form = state }
-                in
-                ( loaded, Cmd.batch [ Cmd.map FormMsg cmd, reload ], Nothing )
-
-            else
-                ( { model | form = state }, Cmd.map FormMsg cmd, expiredOf (Err failure) )
+                        ( failed, Cmd.map FormMsg cmd, expiredOf (Err problem) )
 
 
 messages : Discard.Messages Msg
@@ -579,21 +552,9 @@ lifecycle : String -> Model -> ( Model, Cmd Msg, Maybe Event )
 lifecycle action model =
     case model.target of
         SprintsPlan id ->
-            let
-                path =
-                    "sprints/" ++ String.fromInt id ++ "/" ++ action
-
-                ( key, keys ) =
-                    Api.keyFor (E.string path) model.keys
-            in
-            ( { model
-                | keys = keys
-                , startDialog = ConfirmDialog.setBusy model.startDialog
-                , closeDialog = ConfirmDialog.setBusy model.closeDialog
-              }
-            , Api.send { method = "POST", path = path, body = Just (E.object []), key = Just key } Api.sprintDecoder (LifecycleReply model.generation)
-            , Nothing
-            )
+            { model | startDialog = ConfirmDialog.setBusy model.startDialog, closeDialog = ConfirmDialog.setBusy model.closeDialog }
+                |> Api.behind (Api.write { method = "POST", path = "sprints/" ++ String.fromInt id ++ "/" ++ action, body = Nothing } Api.sprintDecoder (LifecycleReply model.generation))
+                |> withoutEvent
 
         _ ->
             ( model, Cmd.none, Nothing )

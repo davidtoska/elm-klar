@@ -5,7 +5,6 @@ year level (a click opens the absence log) and the grade status of the term's se
 its own request, so one failing leaves the others.
 -}
 
-import Api
 import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
@@ -27,9 +26,9 @@ type alias Model =
 
 
 type Msg
-    = GotDays (Result Api.Failure (List ( String, Int )))
-    | GotYears (Result Api.Failure (List ( Int, Int )))
-    | GotStatuses (Result Api.Failure (List ( String, Int )))
+    = GotDays (Result Remote.Problem (List ( String, Int )))
+    | GotYears (Result Remote.Problem (List ( Int, Int )))
+    | GotStatuses (Result Remote.Problem (List ( String, Int )))
     | Again
     | Selected Int
 

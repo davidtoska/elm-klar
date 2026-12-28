@@ -1,15 +1,12 @@
-module Api.Shell exposing (Hit, Inbox, Note, hitRoute, hitsDecoder, inboxDecoder, unreadDecoder)
+module Api.Shell exposing (Hit, hitRoute, hitsDecoder)
 
-{-| What the frame asks the server: the global search (`GET /api/search?q=`) and the person's
-notifications (`GET /api/notifications`). A notification carries a code and parameters; the
-client words it (`Copy.Frame`).
+{-| What the frame asks the server besides the notifications (those are in `Klar.Api`): the global
+search (`GET /api/search?q=`).
 -}
 
-import Api.Json exposing (andMap, posixDecoder, req)
-import Dict exposing (Dict)
+import Api.Json exposing (andMap, req)
 import Json.Decode as Decode exposing (Decoder)
 import Route exposing (Route)
-import Time
 
 
 {-| One search result: its kind (`account`, `customer`, `invoice`, `journal`, `bank`), the record's
@@ -22,23 +19,6 @@ type alias Hit =
     , subtitle : String
     , subtitleNb : String
     , account : Int
-    }
-
-
-type alias Note =
-    { id : Int
-    , at : Time.Posix
-    , kind : String
-    , params : Dict String String
-    , entity : String
-    , entityId : Int
-    , unread : Bool
-    }
-
-
-type alias Inbox =
-    { items : List Note
-    , unread : Int
     }
 
 
@@ -81,36 +61,3 @@ hitRoute hit =
 
             else
                 Route.Bank
-
-
-inboxDecoder : Decoder Inbox
-inboxDecoder =
-    Decode.map2 Inbox
-        (Decode.field "items" (Decode.list noteDecoder))
-        unreadDecoder
-
-
-unreadDecoder : Decoder Int
-unreadDecoder =
-    Decode.oneOf [ Decode.field "unread" Decode.int, Decode.succeed 0 ]
-
-
-noteDecoder : Decoder Note
-noteDecoder =
-    Decode.succeed Note
-        |> req "id" Decode.int
-        |> req "at" posixDecoder
-        |> req "kind" Decode.string
-        |> req "params" (Decode.dict paramText)
-        |> req "entity" Decode.string
-        |> req "entityId" Decode.int
-        |> andMap (Decode.field "readAt" (Decode.nullable Decode.string) |> Decode.map ((==) Nothing))
-
-
-paramText : Decoder String
-paramText =
-    Decode.oneOf
-        [ Decode.string
-        , Decode.map String.fromInt Decode.int
-        , Decode.map String.fromFloat Decode.float
-        ]

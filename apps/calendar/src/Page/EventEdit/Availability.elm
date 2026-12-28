@@ -4,7 +4,6 @@ module Page.EventEdit.Availability exposing (Ask, Msg, State, init, sync, update
 and "2 of 4 free". It only informs; the save goes through either way.
 -}
 
-import Api exposing (Failure)
 import Api.Schedule as Schedule exposing (Answer, Person, Question, Status(..))
 import Copy.Schedule as Copy
 import Html exposing (Html)
@@ -13,7 +12,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
@@ -37,7 +36,7 @@ type alias State =
 
 
 type Msg
-    = Got Question (Result Failure Answer)
+    = Got Question (Result Problem Answer)
     | Retry
 
 
@@ -100,7 +99,7 @@ update msg state =
         Got question result ->
             -- An answer to an earlier question is dropped.
             if state.asked == Just question then
-                { state | answer = Remote.settle state.answer (Result.mapError Api.toProblem result) }
+                { state | answer = Remote.settle state.answer result }
 
             else
                 state

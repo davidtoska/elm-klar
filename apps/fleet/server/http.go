@@ -47,7 +47,6 @@ type user struct {
 	Role     string  `json:"role"`
 	DriverID *int64  `json:"driverId"`
 	Depots   []int64 `json:"-"`
-	Language string  `json:"-"` // the saved one, "" when never saved
 }
 
 // Can and AuditName make user a klar.Account.
@@ -200,14 +199,14 @@ func (s *Server) newApp(database string, files fs.FS) error {
 		LoadUser:    loadUser,
 		Credentials: credentials,
 		Session:     s.handle(s.sessionBody),
-		// The language the person saved wins over the browser's: the page, the messages and the CSV
-		// files then speak the same language, also after the switch in the top bar.
-		Language: func(c *klar.Ctx[*user]) string { return c.User.Language },
 	})
 	if err != nil {
 		return err
 	}
 	s.app, s.store = app, &Store{app.DB()}
+	app.ServePreferences(nil)
+	app.ServeViews("orders", "routes", "exceptions")
+	app.ServeNotifications()
 	return nil
 }
 

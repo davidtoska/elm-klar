@@ -134,6 +134,13 @@ func putMember(c *Ctx) (any, error) {
 	return getMember(c)
 }
 
+// asItIs answers a press that finds things as it wants them: the button pressed again after its answer was
+// lost, or after a colleague did it. Nothing is changed, and nothing is told in the log.
+func (c *Ctx) asItIs(out any, err error) (any, error) {
+	c.NoAudit()
+	return out, err
+}
+
 // deactivateMember: POST T/members/{id}/deactivate (member.deactivate).
 func deactivateMember(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
@@ -144,8 +151,12 @@ func deactivateMember(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	was := m.Active
 	if err := c.deactivate(m); err != nil {
 		return nil, err
+	}
+	if !was {
+		return c.asItIs(getMember(c))
 	}
 	return getMember(c)
 }
@@ -186,7 +197,7 @@ func reactivateMember(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if m.Active {
-		return getMember(c)
+		return c.asItIs(getMember(c))
 	}
 	var active, seats int
 	if err := c.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE tenant_id=? AND kind='member' AND active=1), seats FROM tenants WHERE id=?`, c.Tenant(), c.Tenant()).Scan(&active, &seats); err != nil {
@@ -222,6 +233,9 @@ func revokeMemberSessions(c *Ctx) (any, error) {
 		return nil, err
 	}
 	n, _ := res.RowsAffected()
+	if n == 0 {
+		return c.asItIs(map[string]any{"revoked": 0}, nil)
+	}
 	if err := c.audit("member.sessions.revoke", "user", id, c.User.Name+" ended "+strconv.FormatInt(n, 10)+" sessions of "+m.Name, map[string]any{"revoked": n}); err != nil {
 		return nil, err
 	}
@@ -319,7 +333,9 @@ func bulkMembers(c *Ctx) (any, error) {
 		}
 		results = append(results, map[string]any{"id": id, "ok": true, "changed": did})
 	}
-	if err := c.audit("member.bulk."+in.Action, "user", 0, c.User.Name+map[string]string{"setRole": " changed the role of ", "deactivate": " deactivated "}[in.Action]+plural(changed, "member", "members"),
+	if changed == 0 {
+		c.NoAudit()
+	} else if err := c.audit("member.bulk."+in.Action, "user", 0, c.User.Name+map[string]string{"setRole": " changed the role of ", "deactivate": " deactivated "}[in.Action]+plural(changed, "member", "members"),
 		map[string]any{"ids": ids, "changed": changed}); err != nil {
 		return nil, err
 	}

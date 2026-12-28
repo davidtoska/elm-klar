@@ -110,6 +110,7 @@ func (s *Server) mergeIncident(c *Ctx) (any, error) {
 const bulkIncidentLimit = 500
 
 type bulkBody struct {
+	seen
 	Action  string  `json:"action"`
 	Numbers []int64 `json:"numbers"`
 	Q       string  `json:"q"`

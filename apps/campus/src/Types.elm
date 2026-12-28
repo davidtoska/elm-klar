@@ -1,18 +1,19 @@
-module Types exposing (Auth(..), Model, Msg(..), Page(..), clockOf, env, permissions)
+module Types exposing (Auth(..), Mark, Model, Msg(..), Page(..), clockOf, env, isOfPageLeft, isOfWindow, permissions)
 
 {-| The model and the messages of the application, apart from `Main` so that the update and the
 view can be in different modules. Nothing here does anything.
 -}
 
-import Api
 import Api.Session exposing (DemoUser, Session)
 import Browser
 import Browser.Navigation as Nav
 import Chrome
 import Clock exposing (Clock)
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Page.AbsenceLog
 import Page.Admin
@@ -113,8 +114,13 @@ type Page
     | SearchPage Page.Search.Model
 
 
+{-| `keys` are the root's own (the preferences and the sign-out); a page gets a seed made of `seed` and `counter`, and
+makes keys of its own. `resume` is the session that ended with a page open, `leaving` says that a sign-out is on
+its way, and `mark` is put on every command (see `Main.update`).
+-}
 type alias Model =
     { route : Route
+    , browser : Settings
     , settings : Settings
     , shell : AppShell.State Route
     , navKey : Nav.Key
@@ -131,25 +137,37 @@ type alias Model =
     , students : Page.Students.Model
     , guard : LeaveGuard.Guard String Route
     , page : Page
+    , keys : KlarApi.Keys
+    , resume : Maybe Session
+    , leaving : Bool
+    , mark : Mark
     }
 
 
+{-| `person` counts the people who have used this window, `signIns` every sign-in, also the same person's, and
+`opened` the addresses.
+-}
+type alias Mark =
+    { person : Int, signIns : Int, opened : Int }
+
+
 type Msg
-    = LinkClicked Browser.UrlRequest
+    = From Mark Msg
+    | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | StudentFormMsg Page.StudentForm.Msg
     | ShellMsg AppShell.Msg
     | UserMenuMsg Menu.Msg
     | ChromeMsg Chrome.Msg
-    | GotSession (Result Api.Failure Session)
+    | GotSession (Result Remote.Problem Session)
     | SessionAt Session Time.Posix
-    | GotDemoUsers (Result Api.Failure (List DemoUser))
+    | GotDemoUsers (Result Remote.Problem (List DemoUser))
     | SignInMsg Page.SignIn.Msg
     | SignOutClicked
     | SwitchDemo String
-    | GotSwitched (Result Api.Failure Session)
-    | GotSignOut (Result Api.Failure ())
-    | PreferencesSaved (Result Api.Failure ())
+    | GotSwitched (Result Remote.Problem Session)
+    | GotSignOut (KlarApi.Reply ())
+    | PreferencesSaved (KlarApi.Reply ())
     | StartMsg Page.Start.Msg
     | StudentsMsg Page.Students.Msg
     | StudentMsg Page.Student.Msg
@@ -221,4 +239,71 @@ permissions model =
 -}
 env : Model -> Chrome.Env
 env model =
-    Chrome.forPerson model.settings model.seed (permissions model) model.route
+    Chrome.forPerson model.settings (permissions model) model.route
+
+
+{-| Whether an answer from before the address changed is of a page that is gone. Only the students list, the portal,
+and the board with its ranking stay open from one address to another; the rest begins anew.
+-}
+isOfPageLeft : Msg -> Bool
+isOfPageLeft msg =
+    case msg of
+        StudentsMsg _ ->
+            False
+
+        PortalMsg _ ->
+            False
+
+        AdmissionsMsg _ ->
+            False
+
+        ChromeMsg _ ->
+            False
+
+        GotSignOut _ ->
+            False
+
+        PreferencesSaved _ ->
+            False
+
+        _ ->
+            not (isOfWindow msg)
+
+
+{-| Whether a message is about the window and its session, and not about what the person who is signed in sees.
+-}
+isOfWindow : Msg -> Bool
+isOfWindow msg =
+    case msg of
+        ShellMsg _ ->
+            True
+
+        GuardMsg _ ->
+            True
+
+        UserMenuMsg _ ->
+            True
+
+        SignInMsg _ ->
+            True
+
+        GotSession _ ->
+            True
+
+        SessionAt _ _ ->
+            True
+
+        GotDemoUsers _ ->
+            True
+
+        GotSwitched _ ->
+            True
+
+        GotNow _ ->
+            True
+
+        Resized _ ->
+            True
+
+        _ ->
+            False

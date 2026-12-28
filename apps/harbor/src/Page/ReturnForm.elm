@@ -5,13 +5,15 @@ module Page.ReturnForm exposing (Exit(..), Model, Msg, init, isDirty, positions,
 `P/orders/{id}/returnable`; a line with the quantity 0 is not sent.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Quality as Quality exposing (Returnable)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
 import Copy.Quality as T
 import Dict
 import Html exposing (Html)
+import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
@@ -32,6 +34,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Narrowed
 import Route
+import Wish exposing (Wish)
 
 
 type Step
@@ -116,23 +119,23 @@ type alias Model =
     , lines : Remote (List Returnable)
     , pending : Maybe { ticket : Submission.Ticket, sent : List Int }
     , key : String
-    , sequence : Int
+    , wish : Wish
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | GotOrders String (Result Failure (List (Select.Option String)))
-    | GotLines String (Result Failure ( String, List Returnable ))
+    | GotOrders String (Result Remote.Problem (List (Select.Option String)))
+    | GotLines String (Result Remote.Problem ( String, List Returnable ))
     | Retry
     | Next
     | Back
-    | Saved (Result Failure Outcome)
+    | Saved (Result Remote.Problem Outcome)
 
 
 type Exit
     = SavedReturn String
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 init : Locale -> (String -> String) -> String -> String -> ( Model, Cmd Msg )
@@ -151,7 +154,7 @@ init locale scope key query =
                 Remote.Loading
       , pending = Nothing
       , key = key
-      , sequence = 0
+      , wish = Wish.first
       }
     , Cmd.batch [ Quality.orders scope "" (GotOrders ""), getLines scope (Maybe.withDefault "" given) ]
     )
@@ -216,7 +219,7 @@ update ctx scope msg model =
 
         GotOrders query result ->
             if query == Form.query fields.order model.form then
-                ( { model | orders = Remote.settle model.orders (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+                ( { model | orders = Remote.settle model.orders result }, Cmd.none, Nothing )
 
             else
                 ( model, Cmd.none, Nothing )
@@ -231,7 +234,7 @@ update ctx scope msg model =
                         ( { model | lines = Remote.Loaded lines, form = fill ctx order title lines model }, Cmd.none, Nothing )
 
                     Err failure ->
-                        ( { model | lines = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unauthenticated failure )
+                        ( { model | lines = Remote.Failed failure }, Cmd.none, unauthenticated failure )
 
         Retry ->
             ( { model | lines = Remote.Loading }, getLines scope (chosen model), Nothing )
@@ -308,7 +311,7 @@ save ctx scope model =
             , Cmd.batch
                 [ Cmd.map FormMsg attempt.cmd
                 , Quality.create scope
-                    (model.key ++ "-" ++ String.fromInt model.sequence)
+                    (model.key ++ "-" ++ Wish.number model.wish)
                     { order = request.values.order, lines = request.values.lines |> List.filter (\l -> l.quantity > 0) |> List.map line, notes = Maybe.withDefault "" request.values.notes }
                     Saved
                 ]
@@ -319,7 +322,7 @@ save ctx scope model =
             ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
 
-saved : Context -> Result Failure Outcome -> Model -> ( Model, Cmd Msg, Maybe Exit )
+saved : Context -> Result Remote.Problem Outcome -> Model -> ( Model, Cmd Msg, Maybe Exit )
 saved ctx result model =
     case model.pending of
         Nothing ->
@@ -338,13 +341,7 @@ saved ctx result model =
                     ( { model
                         | form = state
                         , pending = Nothing
-                        , sequence =
-                            -- A lost answer keeps the command id, so Try again sends the same command.
-                            if failure.status == 0 then
-                                model.sequence
-
-                            else
-                                model.sequence + 1
+                        , wish = Wish.settle (Err failure) model.wish
                       }
                     , Cmd.map FormMsg cmd
                     , unauthenticated failure
@@ -353,7 +350,7 @@ saved ctx result model =
 
 {-| The server numbers the lines it got; the form's rows also hold the lines that were not sent.
 -}
-inRows : List Int -> Failure -> Failure
+inRows : List Int -> Remote.Problem -> Remote.Problem
 inRows sent failure =
     let
         key name =
@@ -367,12 +364,17 @@ inRows sent failure =
                 _ ->
                     name
     in
-    { failure | fields = Dict.toList failure.fields |> List.map (Tuple.mapFirst key) |> Dict.fromList }
+    case Dict.toList (KlarApi.fields failure) of
+        [] ->
+            failure
+
+        named ->
+            Api.problem (Remote.kind failure) { code = KlarApi.code failure, message = Remote.extension "message" D.string failure |> Maybe.withDefault "", fields = List.map (Tuple.mapFirst key) named |> Dict.fromList }
 
 
-unauthenticated : Failure -> Maybe Exit
+unauthenticated : Remote.Problem -> Maybe Exit
 unauthenticated failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just (Unauthenticated failure)
 
     else

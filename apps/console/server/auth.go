@@ -222,16 +222,9 @@ func (s *Server) tenant(c *klar.Ctx[*User], asked int64) (int64, *User, error) {
 	}
 	if in.Kind == "member" && in.closedTenant() && !s.closedOK[c.R.Pattern] {
 		return 0, nil, &klar.Problem{Status: 409, Code: "tenantClosed", Fields: map[string]string{},
-			Message: say(c.R, "This organisation is closed.", "Organisasjonen er stengt.")}
+			Message: c.Say("This organisation is closed.", "Organisasjonen er stengt.")}
 	}
 	return asked, in, nil
-}
-
-func say(r *http.Request, en, nb string) string {
-	if h := r.Header.Get("Accept-Language"); len(h) >= 2 && (h[:2] == "nb" || h[:2] == "no" || h[:2] == "nn") {
-		return nb
-	}
-	return en
 }
 
 // sessionBody is Config.Session. A request that opened a session (sign-in, the demo switch,
@@ -293,7 +286,8 @@ func (s *Server) sessionAnswer(c *klar.Ctx[*User], u *User) (any, error) {
 			return nil, err
 		}
 	}
-	prefs, err := loadPreferences(db, preferenceOwner(u))
+	// The person of the session, also in a support view; nil when nothing was ever chosen.
+	prefs, err := c.Preferences()
 	if err != nil {
 		return nil, err
 	}
@@ -305,6 +299,9 @@ func (s *Server) sessionAnswer(c *klar.Ctx[*User], u *User) (any, error) {
 			return nil, err
 		}
 		if theme.Valid && theme.String != "" {
+			if prefs == nil {
+				prefs = map[string]string{}
+			}
 			prefs["theme"] = theme.String // the tenant's own theme while viewing as its member
 		}
 		extra["actor"] = map[string]any{"id": u.actor.ID, "name": u.actor.Name, "email": u.actor.Email, "staffRole": u.actor.StaffRole}
@@ -346,14 +343,6 @@ func (s *Server) sessionAnswer(c *klar.Ctx[*User], u *User) (any, error) {
 		out[k] = v
 	}
 	return out, nil
-}
-
-// preferenceOwner is the user whose preferences apply: the staff user during an impersonation.
-func preferenceOwner(u *User) int64 {
-	if u.actor != nil {
-		return u.actor.ID
-	}
-	return u.ID
 }
 
 func nullable(id int64) any {

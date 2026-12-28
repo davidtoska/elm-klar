@@ -9,7 +9,7 @@ and a 409 keeps the edits and shows a `ConflictResolver` against the server's ve
 holds the `LeaveGuard` and asks `isDirty` after every step.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Detail, Outcome)
 import Api.Sales as Sales exposing (Customer)
 import Context exposing (Context)
@@ -36,6 +36,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.TextInput as TextInput
 import Route
+import Wish exposing (Wish)
 
 
 type alias SiteFields =
@@ -176,18 +177,18 @@ type alias Model =
     , colleagues : Remote (List { id : String, label : String })
     , conflict : ConflictResolver.State
     , pending : Maybe { ticket : Submission.Ticket, values : Values }
-    , sequence : Int
+    , wish : Wish
     , revision : Int
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | Loaded (Result Failure Detail)
+    | Loaded (Result Remote.Problem Detail)
     | Save
-    | Saved (Result Failure Outcome)
-    | GotColleagues (Result Failure (List { id : String, label : String }))
-    | GotLatest (Result Failure Detail)
+    | Saved (Result Remote.Problem Outcome)
+    | GotColleagues (Result Remote.Problem (List { id : String, label : String }))
+    | GotLatest (Result Remote.Problem Detail)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
 
@@ -196,7 +197,7 @@ type Msg
 -}
 type Exit
     = SavedCustomer String
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 type FieldId
@@ -257,7 +258,7 @@ init scope visit id =
       , colleagues = Remote.Loading
       , conflict = ConflictResolver.init "customer-conflict"
       , pending = Nothing
-      , sequence = 0
+      , wish = Wish.first
       , revision = 0
       }
     , Cmd.batch
@@ -292,7 +293,7 @@ update ctx scope msg model =
                     ( { model | base = Remote.Loaded customer, revision = customer.revision, form = Form.markClean (fill (valuesOf customer) (Form.init (form ctx.locale))) }, Cmd.none, Nothing )
 
                 Err failure ->
-                    ( { model | base = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unauthenticated failure )
+                    ( { model | base = Remote.Failed failure }, Cmd.none, unauthenticated failure )
 
         Save ->
             let
@@ -325,27 +326,19 @@ update ctx scope msg model =
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
         GotColleagues result ->
-            ( { model | colleagues = Remote.settle model.colleagues (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+            ( { model | colleagues = Remote.settle model.colleagues result }, Cmd.none, Nothing )
 
         Saved result ->
             case ( model.pending, result ) of
                 ( Just _, Ok outcome ) ->
-                    finish ctx { model | revision = outcome.revision, sequence = model.sequence + 1 } (Ok outcome) |> (\( m, cmd ) -> ( m, cmd, Just (SavedCustomer outcome.record) ))
+                    finish ctx { model | revision = outcome.revision, wish = Wish.next model.wish } (Ok outcome) |> (\( m, cmd ) -> ( m, cmd, Just (SavedCustomer outcome.record) ))
 
                 ( Just _, Err failure ) ->
                     let
                         ( next, cmd ) =
-                            -- A lost answer keeps the command key, so Try again sends the same command.
-                            finish ctx
-                                (if failure.status == 0 then
-                                    model
-
-                                 else
-                                    { model | sequence = model.sequence + 1 }
-                                )
-                                (Err failure)
+                            finish ctx model (Err failure)
                     in
-                    if failure.status == 409 && model.id /= "" then
+                    if Remote.kind failure == Remote.conflict && model.id /= "" then
                         ( { next | latest = Remote.Loading }, Cmd.batch [ cmd, Sales.getCustomer scope model.id GotLatest ], Nothing )
 
                     else
@@ -355,7 +348,7 @@ update ctx scope msg model =
                     ( model, Cmd.none, Nothing )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.map Sales.customerOf result |> Result.mapError Api.failureProblem) }, Cmd.none, Nothing )
+            ( { model | latest = Remote.settle model.latest (Result.map Sales.customerOf result) }, Cmd.none, Nothing )
 
         ConflictMsg inner ->
             ConflictResolver.update inner model.conflict |> (\( c, cmd ) -> ( { model | conflict = c }, Cmd.map ConflictMsg cmd, Nothing ))
@@ -371,10 +364,10 @@ update ctx scope msg model =
 
 commandKey : Context -> Model -> String
 commandKey ctx model =
-    String.join "-" [ ctx.keySeed, "customer", String.fromInt model.visit, model.id, String.fromInt model.sequence ]
+    String.join "-" [ ctx.keySeed, "customer", String.fromInt model.visit, model.id, Wish.number model.wish ]
 
 
-finish : Context -> Model -> Result Failure Outcome -> ( Model, Cmd Msg )
+finish : Context -> Model -> Result Remote.Problem Outcome -> ( Model, Cmd Msg )
 finish ctx model result =
     case model.pending of
         Just request ->
@@ -399,9 +392,9 @@ finish ctx model result =
             ( model, Cmd.none )
 
 
-unauthenticated : Failure -> Maybe Exit
+unauthenticated : Remote.Problem -> Maybe Exit
 unauthenticated failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just (Unauthenticated failure)
 
     else

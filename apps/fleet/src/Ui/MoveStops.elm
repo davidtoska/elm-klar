@@ -1,4 +1,4 @@
-module Ui.MoveStops exposing (Model, Msg(..), close, failure, init, open, overlay, previewPath, splitBody, update)
+module Ui.MoveStops exposing (Model, Msg(..), close, failure, init, open, overlay, previewPath, splitBody, succeeded, update)
 
 {-| "Move stops" (plan 5.1, F12): a `Modal` that moves pending stops of one route to another route
 of the same depot and day. A target `Select` (free weight and stops in `withMeta`), a `Transfer`
@@ -7,7 +7,7 @@ the two-route `preview`. Confirm sends `split`; a refusal (the target would brea
 shown in the server's words and changes nothing. The route page opens it, the day plan reuses it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Routes as Routes exposing (Detail, Plan, Row)
 import Context exposing (Context)
 import Copy.Failure as Failure
@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Compare as Compare
 import Klar.Format as Format
@@ -43,11 +44,11 @@ type alias Preview =
 
 
 type alias Model =
-    { seed : String
-    , counter : Int
+    { keys : KlarApi.Keys
     , routeId : Int
     , version : Int
     , modal : Modal.State
+    , dayUrl : String
     , routes : Remote (List Row)
     , target : Select.State Int
     , transfer : Transfer.State Int
@@ -55,28 +56,28 @@ type alias Model =
     , preview : Remote Preview
     , generation : Int
     , moving : Bool
-    , refused : Maybe Failure
+    , refused : Maybe Remote.Problem
     }
 
 
 type Msg
-    = GotRoutes (Result Failure (List Row))
-    | GotPreview Int (Result Failure Preview)
+    = GotRoutes (Result Remote.Problem (List Row))
+    | GotPreview Int (Result Remote.Problem Preview)
     | ModalMsg Modal.Msg
     | TargetMsg (Select.Msg Int)
     | TransferMsg (Transfer.Msg Int)
     | Confirm
-    | Done (Result Failure Detail)
+    | Done (KlarApi.Reply Detail)
     | Retry
 
 
 init : String -> String -> Model
 init seed id =
-    { seed = seed
-    , counter = 0
+    { keys = KlarApi.keys (seed ++ "-move")
     , routeId = 0
     , version = 0
     , modal = Modal.init id
+    , dayUrl = ""
     , routes = Remote.NotAsked
     , target = Select.init (id ++ "-target")
     , transfer = Transfer.init (id ++ "-stops")
@@ -120,9 +121,13 @@ open opener detail model =
             detail.stops
                 |> List.filter (\s -> s.status == "pending")
                 |> List.map (\s -> Select.option s.orderId (s.orderNumber ++ " " ++ s.customer))
+
+        dayUrl =
+            "/api/plan/" ++ detail.route.plannedOn ++ "?depot=" ++ String.fromInt detail.route.depotId
     in
     ( { model
-        | routeId = detail.route.id
+        | dayUrl = dayUrl
+        , routeId = detail.route.id
         , version = detail.route.version
         , modal = modal
         , routes = Remote.Loading
@@ -135,9 +140,14 @@ open opener detail model =
       }
     , Cmd.batch
         [ Cmd.map ModalMsg cmd
-        , Api.get ("/api/plan/" ++ detail.route.plannedOn ++ "?depot=" ++ String.fromInt detail.route.depotId) rowsDecoder GotRoutes
+        , loadRoutes dayUrl
         ]
     )
+
+
+loadRoutes : String -> Cmd Msg
+loadRoutes dayUrl =
+    Api.get dayUrl rowsDecoder GotRoutes
 
 
 close : Model -> ( Model, Cmd Msg )
@@ -149,14 +159,29 @@ close model =
     ( { model | modal = modal }, Cmd.map ModalMsg cmd )
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotRoutes (Err f) ->
             Just f
 
+        Done reply ->
+            Ui.errorOf (KlarApi.result reply)
+
         _ ->
             Nothing
+
+
+{-| Whether the message says that the stops were moved, so that the page reads its route again.
+-}
+succeeded : Msg -> Bool
+succeeded msg =
+    case msg of
+        Done reply ->
+            Result.toMaybe (KlarApi.result reply) /= Nothing
+
+        _ ->
+            False
 
 
 targets : Model -> List Row
@@ -208,15 +233,15 @@ askPreview model =
             ( { model | generation = model.generation + 1, preview = Remote.NotAsked }, Cmd.none )
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         GotRoutes result ->
-            ( { model | routes = Remote.settle model.routes (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | routes = Remote.settle model.routes result }, Cmd.none )
 
         GotPreview generation result ->
             if generation == model.generation then
-                ( { model | preview = Remote.settle model.preview (Result.mapError Api.failureProblem result) }, Cmd.none )
+                ( { model | preview = Remote.settle model.preview result }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -264,37 +289,34 @@ update msg model =
 
         Confirm ->
             case ( Select.value model.target, Transfer.values model.transfer ) of
-                ( Just target, (_ :: _) as moved ) ->
+                ( Just target, (_ :: _) as orders ) ->
                     if model.moving then
                         ( model, Cmd.none )
 
                     else
-                        ( { model | moving = True, counter = model.counter + 1, refused = Nothing }
-                        , Api.send "POST"
-                            ("/api/routes/" ++ String.fromInt model.routeId ++ "/split")
-                            (Just (model.seed ++ "-split-" ++ String.fromInt model.counter))
-                            (Just
-                                (splitBody model.version target moved)
-                            )
+                        Api.write ctx.locale
+                            { method = "POST"
+                            , url = "/api/routes/" ++ String.fromInt model.routeId ++ "/split"
+                            , body = Just (splitBody model.version target orders)
+                            }
                             (D.field "from" Routes.decoder)
                             Done
-                        )
+                            model.keys
+                            |> Tuple.mapFirst (\keys -> { model | moving = True, keys = keys, refused = Nothing })
 
                 _ ->
                     ( model, Cmd.none )
 
-        Done (Ok _) ->
-            let
-                ( closed, cmd ) =
-                    close { model | moving = False }
-            in
-            ( closed, cmd )
+        Done reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    close { model | moving = False, keys = keys }
 
-        Done (Err f) ->
-            ( { model | moving = False, refused = Just f }, Cmd.none )
+                ( keys, Err f ) ->
+                    ( { model | moving = False, keys = keys, refused = Just f }, Cmd.none )
 
         Retry ->
-            ( { model | routes = Remote.refresh model.routes }, Cmd.none )
+            ( { model | routes = Remote.refresh model.routes }, loadRoutes model.dayUrl )
 
 
 overlay : Context -> { toMsg : Msg -> msg, onCancel : msg } -> Model -> Overlay.Overlay msg

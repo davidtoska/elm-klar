@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -50,26 +51,26 @@ type alias State =
     , busy : Maybe Int
     , notice : Maybe ( Theme.Tone, String )
     , undo : Maybe (List Int)
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Focused
-    | GotRules (Result Api.Failure (List Automation))
-    | GotPairs String (Result Api.Failure (List ( String, String )))
+    | GotRules (Result Remote.Problem (List Automation))
+    | GotPairs String (Result Remote.Problem (List ( String, String )))
     | SetTab String
     | SortMsg Sortable.Msg
     | Toggle Automation Bool
-    | Toggled (Result Api.Failure Automation)
-    | Ordered (Result Api.Failure (List Automation))
+    | Toggled (KlarApi.Reply Automation)
+    | Ordered (KlarApi.Reply (List Automation))
     | Undo
     | Dismiss
     | Retry
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { rules = Remote.NotAsked
     , options = Automations.emptyOptions
     , tab = "trigger"
@@ -77,7 +78,7 @@ init =
     , busy = Nothing
     , notice = Nothing
     , undo = Nothing
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -88,9 +89,9 @@ open l state =
     )
 
 
-expired : Api.Failure -> Out
+expired : Remote.Problem -> Out
 expired error =
-    if error.status == 401 then
+    if KlarApi.sessionEnded error then
         Expired
 
     else
@@ -107,8 +108,8 @@ inTab tab =
     List.filter (\a -> a.kind == tab)
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         Focused ->
             ( state, Cmd.none, Stay )
@@ -117,7 +118,7 @@ update l seed msg state =
             ( { state | rules = Remote.settle state.rules (Ok rules) }, Cmd.none, Stay )
 
         GotRules (Err error) ->
-            ( { state | rules = Remote.settle state.rules (Err error.problem) }, Cmd.none, expired error )
+            ( { state | rules = Remote.settle state.rules (Err error) }, Cmd.none, expired error )
 
         GotPairs name (Ok found) ->
             ( { state | options = Automations.withPair name found state.options }, Cmd.none, Stay )
@@ -153,61 +154,84 @@ update l seed msg state =
                 ( { state | sortable = sortable }, Cmd.map SortMsg cmd, Stay )
 
             else
-                ( { state
+                let
+                    ( next, saveCmd ) =
+                        saveOrder l (List.map .id after) state
+                in
+                ( { next
                     | sortable = sortable
                     , rules = Remote.map (replaceTab state.tab after) state.rules
                     , undo = Just (List.map .id before)
-                    , writes = state.writes + 1
                   }
-                , Cmd.batch [ Cmd.map SortMsg cmd, saveOrder l seed (state.writes + 1) (List.map .id after) ]
+                , Cmd.batch [ Cmd.map SortMsg cmd, saveCmd ]
                 , Stay
                 )
 
         Undo ->
             case state.undo of
                 Just previous ->
-                    ( { state | undo = Nothing, writes = state.writes + 1, rules = Remote.map (reorderTo state.tab previous) state.rules }
-                    , Cmd.batch [ saveOrder l seed (state.writes + 1) previous, Klar.focus "rules-region" Focused ]
+                    let
+                        ( next, cmd ) =
+                            saveOrder l previous state
+                    in
+                    ( { next | undo = Nothing, rules = Remote.map (reorderTo state.tab previous) state.rules }
+                    , Cmd.batch [ cmd, Klar.focus "rules-region" Focused ]
                     , Stay
                     )
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
 
-        Ordered (Ok rules) ->
-            ( { state | rules = Remote.settle state.rules (Ok rules), notice = Nothing }, Cmd.none, Stay )
+        Ordered reply ->
+            case Api.settle reply state of
+                ( next, Ok rules ) ->
+                    ( { next | rules = Remote.settle next.rules (Ok rules), notice = Nothing }, Cmd.none, Stay )
 
-        Ordered (Err error) ->
-            ( { state | notice = Just ( Theme.Warning, Copy.p l "Rekkefølgen ble ikke lagret. Listen lastes på nytt." "The order was not saved. The list is loaded again." ), undo = Nothing }
-            , Api.get l "/api/automations" Automations.list GotRules
-            , expired error
-            )
+                ( next, Err error ) ->
+                    ( { next | notice = Just ( Theme.Warning, Copy.p l "Rekkefølgen ble ikke lagret. Listen lastes på nytt." "The order was not saved. The list is loaded again." ), undo = Nothing }
+                    , Api.get l "/api/automations" Automations.list GotRules
+                    , expired error
+                    )
 
         Toggle target active ->
-            ( { state | busy = Just target.id, notice = Nothing, writes = state.writes + 1 }
-            , Api.write l
-                "PUT"
-                (seed ++ "-automation-active-" ++ String.fromInt (state.writes + 1))
-                ("/api/automations/" ++ String.fromInt target.id)
-                (E.object [ ( "active", E.bool active ), ( "version", E.int target.version ) ])
-                Automations.automation
-                Toggled
-            , Stay
-            )
+            let
+                ( next, cmd ) =
+                    Api.write l
+                        { method = "PUT"
+                        , url = "/api/automations/" ++ String.fromInt target.id
+                        , body = Just (E.object [ ( "active", E.bool active ), ( "version", E.int target.version ) ])
+                        }
+                        Automations.automation
+                        Toggled
+                        state
+            in
+            ( { next | busy = Just target.id, notice = Nothing }, cmd, Stay )
 
-        Toggled (Ok saved) ->
-            ( { state | busy = Nothing, rules = Remote.map (List.map (\r -> pick saved r)) state.rules }, Cmd.none, Stay )
+        Toggled reply ->
+            case Api.settle reply state of
+                ( next, Ok saved ) ->
+                    ( { next | busy = Nothing, rules = Remote.map (List.map (\r -> pick saved r)) next.rules }, Cmd.none, Stay )
 
-        Toggled (Err error) ->
-            ( { state | busy = Nothing, notice = Just ( Theme.Warning, Copy.p l "Noen andre har endret regelen. Listen er lastet på nytt." "Someone else changed the rule. The list is loaded again." ) }
-            , Api.get l "/api/automations" Automations.list GotRules
-            , expired error
-            )
+                ( next, Err error ) ->
+                    ( { next
+                        | busy = Nothing
+                        , notice =
+                            if Remote.kind error == Remote.conflict then
+                                Just ( Theme.Warning, Copy.p l "Noen andre har endret regelen. Listen er lastet på nytt." "Someone else changed the rule. The list is loaded again." )
+
+                            else
+                                Just ( Theme.Danger, Api.message l error )
+                      }
+                    , Api.get l "/api/automations" Automations.list GotRules
+                    , expired error
+                    )
 
 
-saveOrder : Locale -> String -> Int -> List Int -> Cmd Msg
-saveOrder l seed n order =
-    Api.write l "PUT" (seed ++ "-automation-order-" ++ String.fromInt n) "/api/automations/order" (E.object [ ( "ids", E.list E.int order ) ]) Automations.list Ordered
+{-| The order says where every rule stands, so sending it twice does no harm.
+-}
+saveOrder : Locale -> List Int -> State -> ( State, Cmd Msg )
+saveOrder l order =
+    Api.writeAnew l { method = "PUT", url = "/api/automations/order", body = Just (E.object [ ( "ids", E.list E.int order ) ]) } Automations.list Ordered
 
 
 {-| The rules of one tab replaced, in the places that tab's rules had, by a new order.

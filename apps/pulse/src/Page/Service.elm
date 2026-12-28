@@ -18,6 +18,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -76,21 +77,21 @@ type alias Model =
 
 type Msg
     = TabsMsg (Tabs.Msg Tab)
-    | GotService String (Result Api.Failure ServiceDetail)
+    | GotService String (Result Remote.Problem ServiceDetail)
     | Retry
     | DeploysMsg (ServerList.Msg Deploy)
-    | GotDeploys String ServerList.Request (Result Api.Failure (ServerList.Answer Deploy))
+    | GotDeploys String ServerList.Request (Result Remote.Problem (ServerList.Answer Deploy))
     | RangeChanged Range
     | BarMsg RangeBar.Msg
     | PickPoint Int
     | TogglePause
     | Tick Time.Posix
-    | GotSignal Int String (Result Api.Failure Query)
-    | GotRecent Int (Result Api.Failure (List Deploy))
+    | GotSignal Int String (Result Remote.Problem Query)
+    | GotRecent Int (Result Remote.Problem (List Deploy))
     | RetrySignals
-    | GotRules String (Result Api.Failure (List RuleRow))
+    | GotRules String (Result Remote.Problem (List RuleRow))
     | RetryRules
-    | GotSlos String (Result Api.Failure (List Slos.Slo))
+    | GotSlos String (Result Remote.Problem (List Slos.Slo))
     | RetrySlos
     | ActionsMsg Actions.Msg
 
@@ -164,7 +165,7 @@ init ctx key query =
             , recent = []
             , rules = Remote.Loading
             , slos = Remote.Loading
-            , actions = Actions.init
+            , actions = Actions.init ctx.keySeed
             }
     in
     ( model
@@ -242,7 +243,7 @@ fetchDeploys : Context -> String -> ServerList.Request -> Cmd Msg
 fetchDeploys ctx key request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl ("/services/" ++ key ++ "/deploys") request)
-        (Catalogue.answerDecoder Catalogue.deployDecoder)
+        (KlarApi.pageDecoder Catalogue.deployDecoder)
         (GotDeploys key request)
 
 
@@ -396,11 +397,11 @@ update ctx msg model =
                         ( { model | service = Remote.settle model.service (Ok detail) }, Cmd.none, [] )
 
                     Err failure ->
-                        if Api.endsSession failure then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | service = Remote.settle model.service (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | service = Remote.settle model.service (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | service = Remote.refresh model.service }, loadService ctx model.key, [] )
@@ -415,11 +416,11 @@ update ctx msg model =
             else
                 case result of
                     Err failure ->
-                        if Api.endsSession failure then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            followDeploys ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.deploys)
+                            followDeploys ctx model (ServerList.update (ServerList.got request (Err failure)) model.deploys)
 
                     Ok answer ->
                         followDeploys ctx model (ServerList.update (ServerList.got request (Ok answer)) model.deploys)

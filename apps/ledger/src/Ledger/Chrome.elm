@@ -1,4 +1,4 @@
-module Ledger.Chrome exposing (Auth(..), Messages, Parts, view)
+module Ledger.Chrome exposing (Auth(..), Messages, Parts, Refusal(..), view)
 
 {-| What is drawn around the screens: the checking page, the sign-in page and, for a signed-in
 person, the shell with its navigation, top bar and overlays. `Main` owns the state and passes the
@@ -20,6 +20,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
@@ -38,6 +39,13 @@ type Auth
     | SignedIn Api.Session.Session
 
 
+{-| What the user menu asked for and did not get: the person who was signed in still is, and is told.
+-}
+type Refusal
+    = SignOutFailed Remote.Problem
+    | SwitchFailed Remote.Problem
+
+
 {-| The messages of the application that the drawn parts send.
 -}
 type alias Messages msg =
@@ -49,6 +57,7 @@ type alias Messages msg =
     , settings : Content.Mappers msg
     , switchDemoUser : String -> msg
     , signOut : msg
+    , refusalRead : msg
     }
 
 
@@ -67,6 +76,7 @@ type alias Parts msg =
     , frame : Frame.Model
     , keys : List (Shortcut.Shortcut msg)
     , leave : Overlay msg
+    , refusal : Maybe Refusal
     }
 
 
@@ -150,6 +160,7 @@ shell map parts session =
         , AppShell.onSearch (map.frame Frame.OpenPalette)
         , AppShell.searchPlaceholder (Shell.search locale)
         , AppShell.actions (List.map (Html.map map.frame) (Frame.actions settings parts.frame))
+        , AppShell.banner (viewRefusal settings map.refusalRead parts.refusal)
         , AppShell.pageTitle (Route.title locale parts.route)
         , AppShell.pageKey (Route.kind parts.route)
         , AppShell.contentMaxWidth 1400
@@ -160,3 +171,24 @@ shell map parts session =
             )
         ]
         [ Content.view map.settings settings parts.seed session parts.route parts.pages parts.frame ]
+
+
+viewRefusal : Settings -> msg -> Maybe Refusal -> Html msg
+viewRefusal settings onDismiss refusal =
+    let
+        locale =
+            Settings.locale settings
+
+        alert title problem =
+            Alert.view [ Alert.banner, Alert.tone Theme.Danger, Alert.id "refusal", Alert.title title, Alert.onDismiss onDismiss, Alert.settings settings ]
+                (Remote.detail locale problem |> Maybe.withDefault (Remote.title locale problem))
+    in
+    case refusal of
+        Just (SignOutFailed problem) ->
+            alert (Shell.signOutFailed locale) problem
+
+        Just (SwitchFailed problem) ->
+            alert (Shell.switchFailed locale) problem
+
+        Nothing ->
+            Html.text ""

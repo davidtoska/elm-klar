@@ -249,6 +249,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		return nil, err
 	}
 	c.Status = 201
+	c.NoReplay() // the owner's link is a secret, and only its hash is kept: a repeated request is a 409 alreadyDone
 	return map[string]any{"id": id, "slug": in.Slug, "name": in.Name, "status": status, "ownerEmail": in.OwnerEmail,
 		"acceptLink": "/invite/" + token, "invoiceNumber": invoiceNumber, "firstInvoice": invoiceBody(estimate, in.Currency, dayOf(subStart), dayOf(firstEnd), dayOf(subStart))}, nil
 }

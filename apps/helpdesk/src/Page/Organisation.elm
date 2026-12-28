@@ -13,6 +13,7 @@ import Copy.Customers as Copy
 import Copy.Session as Copy
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -44,8 +45,8 @@ type alias State =
 
 
 type Msg
-    = GotDetail Int (Result Api.Failure Organisations.Detail)
-    | GotCustomers Int (Result Api.Failure (Api.Page Api.Customer))
+    = GotDetail Int (Result Remote.Problem Organisations.Detail)
+    | GotCustomers Int (Result Remote.Problem (Api.Page Api.Customer))
     | TicketsMsg Table.Msg
     | ContactsMsg Table.Msg
     | Retry
@@ -112,17 +113,17 @@ update context msg state =
             open context state.id state |> (\( next, cmd ) -> ( next, cmd, Nothing ))
 
 
-answered : Int -> Result Api.Failure a -> State -> (Result Remote.Problem a -> State) -> ( State, Cmd Msg, Maybe Out )
+answered : Int -> Result Remote.Problem a -> State -> (Result Remote.Problem a -> State) -> ( State, Cmd Msg, Maybe Out )
 answered id result state store =
     if id /= state.id then
         ( state, Cmd.none, Nothing )
 
     else
-        ( store (Result.mapError .problem result)
+        ( store result
         , Cmd.none
         , case result of
             Err failure ->
-                if Api.expired failure then
+                if KlarApi.sessionEnded failure then
                     Just SessionEnded
 
                 else

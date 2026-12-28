@@ -3,9 +3,10 @@ module Api.Dashboard exposing (Day, Free, Meeting, NoRoom, Requests, RoomsNow, S
 {-| `GET api/dashboard/<tile>`: one small answer for each tile, so one that fails leaves the others alone.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -51,9 +52,11 @@ type alias Site =
 
 {-| Asks for a tile by its name in the address, in the zone the person looks from.
 -}
-tile : String -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+tile : String -> String -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 tile zone name decoder =
-    Api.call { method = "GET", path = Builder.relative [ "api", "dashboard", name ] [ Builder.string "zone" zone ], key = Nothing, body = Nothing } decoder
+    Api.get
+        (Builder.relative [ "api", "dashboard", name ] [ Builder.string "zone" zone ])
+        decoder
 
 
 count : Decoder Int

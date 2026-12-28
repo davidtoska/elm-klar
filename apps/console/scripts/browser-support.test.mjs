@@ -104,6 +104,7 @@ test('J3 view as: the dialog, the banner on every route, a refused write, Stop, 
   assert.match(text, /Read-only/);
   assert.match(text, /\d+ minutes? left/);
   assert.equal(await page.evaluate('document.body.innerText.includes("Ola Hansen")'), true, 'the shell names the member');
+  assert.equal(await page.evaluate(`!!document.getElementById('bell')`), false, 'the inbox of the member is the member\'s: no bell');
   // Every route the member can open shows the banner and passes the page checks.
   const bad = [];
   for (const [path, heading] of [
@@ -120,6 +121,16 @@ test('J3 view as: the dialog, the banner on every route, a refused write, Stop, 
   }
   assert.deepEqual(bad, []);
   assert.equal(await page.evaluate(`!!document.getElementById('tenant-edit-link')`), false, 'no edit control for a read-only member');
+  // The server keeps no preference in a support view, so none is offered: the page says why, and the palette leaves them out.
+  await open('/settings/appearance');
+  await settled('Appearance');
+  await see(page, 'You can change these when you have stopped viewing.');
+  assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('main button, main input')).filter(e => !e.disabled).map(e => e.id || e.textContent)`), [], 'no choice on the page');
+  await page.key('k', 2);
+  await page.wait(`!!document.querySelector('[role=dialog]') && document.querySelector('[role=dialog]').innerText.includes('Stop impersonating')`, 'the palette with its commands');
+  assert.doesNotMatch(await page.evaluate(`document.querySelector('[role=dialog]').innerText`), /Switch to Norwegian|Toggle dark mode/);
+  await page.key('Escape');
+  await page.wait(`!document.querySelector('[role=dialog]')`, 'the palette to close');
   // A write is refused with the read-only message; a closed route says why.
   const write = await inPage('POST', `/api/tenants/${tenantId}/invitations`, { invitations: [{ email: 'x@nordlys.example', roleId: 5 }] });
   assert.equal(write.status, 403);

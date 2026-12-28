@@ -1,10 +1,9 @@
-module Page.People.Detail exposing (Model, Msg, enter, init, isDirty, quietly, update, view)
+module Page.People.Detail exposing (Model, Msg, enter, init, isDirty, left, quietly, update, view)
 
 {-| One person (screen 15, N13a): who they are and what the clock is there, their week as free and
 taken time, their days away, and their working hours, which only they change themselves.
 -}
 
-import Api exposing (Failure)
 import Api.Away as Away exposing (Stretch)
 import Api.People as People exposing (Detail, Hour, Person)
 import Api.Schedule as Schedule exposing (Answer)
@@ -28,7 +27,7 @@ import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -53,9 +52,9 @@ type alias Model =
 
 
 type Msg
-    = GotDetail String (Result Failure Detail)
-    | GotWeek String Date (Result Failure Answer)
-    | GotAway String (Result Failure (List Stretch))
+    = GotDetail String (Result Problem Detail)
+    | GotWeek String Date (Result Problem Answer)
+    | GotAway String (Result Problem (List Stretch))
     | GridMsg TimeGrid.Msg
     | Step (TimeGrid.State -> TimeGrid.State)
     | HoursMsg Hours.Msg
@@ -65,15 +64,15 @@ type Msg
     | ChangeAway
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { email = ""
     , detail = Remote.NotAsked
     , grid = TimeGrid.init "person-week" |> TimeGrid.setSpan (TimeGrid.week Time.Mon)
     , asked = Nothing
     , week = Remote.NotAsked
     , away = Remote.NotAsked
-    , hours = Hours.init ""
+    , hours = Hours.init (seed ++ "-person")
     }
 
 
@@ -87,12 +86,15 @@ isDirty model =
 enter : Context -> String -> Model -> ( Model, Cmd Msg )
 enter ctx email model =
     let
+        fresh =
+            init ""
+
         next =
             if model.email == email then
                 model
 
             else
-                { init | email = email, hours = Hours.init email, grid = TimeGrid.showDate ctx.today init.grid }
+                { fresh | email = email, hours = Hours.again model.hours, grid = TimeGrid.showDate ctx.today fresh.grid }
     in
     readAll ctx next |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, toMorning next ])
 
@@ -150,6 +152,18 @@ askWeek ctx model =
     )
 
 
+{-| An answer that came after the page was left. The page on the screen is another person's, or was read anew.
+-}
+left : Locale -> Msg -> List Out
+left l msg =
+    case msg of
+        HoursMsg inner ->
+            Hours.left l inner
+
+        _ ->
+            []
+
+
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     let
@@ -172,7 +186,7 @@ update ctx msg model =
                 let
                     next =
                         { model
-                            | detail = Remote.settle model.detail (Result.mapError Api.toProblem result)
+                            | detail = Remote.settle model.detail result
                             , hours = result |> Result.map (\d -> Hours.fill d model.hours) |> Result.withDefault model.hours
                         }
                 in
@@ -191,7 +205,7 @@ update ctx msg model =
 
             else
                 quiet
-                    ( { model | week = Remote.settle model.week (Result.mapError Api.toProblem result) }
+                    ( { model | week = Remote.settle model.week result }
                     , Cmd.none
                     )
 
@@ -200,7 +214,7 @@ update ctx msg model =
                 quiet ( model, Cmd.none )
 
             else
-                quiet ( { model | away = Remote.settle model.away (Result.mapError Api.toProblem result) }, Cmd.none )
+                quiet ( { model | away = Remote.settle model.away result }, Cmd.none )
 
         GridMsg inner ->
             let

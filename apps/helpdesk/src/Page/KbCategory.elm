@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -47,7 +48,8 @@ type alias State =
     { modal : Modal.State
     , form : Form.State ()
     , editing : Maybe Kb.Category
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -56,7 +58,7 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Cancel
-    | Answered Submission.Ticket (Result Api.Failure Int)
+    | Answered Submission.Ticket (KlarApi.Reply Int)
 
 
 form : Locale -> Form.Form () Fields Values
@@ -84,9 +86,9 @@ fillValues l values state =
         |> Form.set f.parent values.parent
 
 
-init : Locale -> State
-init l =
-    { modal = Modal.init "category-dialog", form = Form.init (form l), editing = Nothing, writes = 0 }
+init : KlarApi.Keys -> Locale -> State
+init keys l =
+    { modal = Modal.init "category-dialog", form = Form.init (form l), editing = Nothing, keys = keys, forms = keys }
 
 
 isOpen : State -> Bool
@@ -111,7 +113,7 @@ open l opener editing state =
                 Nothing ->
                     { nameNb = "", name = "", parent = Nothing }
     in
-    ( { state | modal = modal, editing = editing, form = Form.init (form l) |> fillValues l values |> Form.markClean }, Cmd.map ModalMsg cmd )
+    ( Api.newKeys { state | modal = modal, editing = editing, form = Form.init (form l) |> fillValues l values |> Form.markClean }, Cmd.map ModalMsg cmd )
 
 
 update : Context -> Msg -> State -> ( State, Cmd Msg, Out )
@@ -167,44 +169,40 @@ update context msg state =
 
                                 Nothing ->
                                     ( "POST", "/api/kb/categories", 0 )
-                    in
-                    ( { state | form = attempt.state, writes = state.writes + 1 }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l
-                            method
-                            (context.keySeed ++ "-cat-" ++ String.fromInt (state.writes + 1))
-                            path
-                            (E.object
+
+                        body =
+                            E.object
                                 [ ( "name", E.string request.values.name )
                                 , ( "nameNb", E.string request.values.nameNb )
                                 , ( "parentId", Maybe.map E.int request.values.parent |> Maybe.withDefault E.null )
                                 , ( "version", E.int version )
                                 ]
-                            )
-                            (D.field "id" D.int)
-                            (Answered request.ticket)
-                        ]
-                    , Stay
-                    )
 
-        Answered ticket result ->
+                        ( next, cmd ) =
+                            Api.write l { method = method, url = path, body = Just body } (D.field "id" D.int) (Answered request.ticket) state
+                    in
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
+
+        Answered ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok _ ->
                     let
                         ( closed, closing ) =
-                            close { state | form = next }
+                            close { settled | form = next }
                     in
                     ( closed, Cmd.batch [ Cmd.map FormMsg cmd, closing ], Saved )
 
                 Err error ->
-                    ( { state | form = next }
+                    ( { settled | form = next }
                     , Cmd.map FormMsg cmd
-                    , if Api.expired error then
+                    , if KlarApi.sessionEnded error then
                         Expired
 
                       else

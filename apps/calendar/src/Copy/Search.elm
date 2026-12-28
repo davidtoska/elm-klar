@@ -1,4 +1,4 @@
-module Copy.Search exposing (actions, agenda, allResults, calendarGroup, calendarView, comfortable, compact, createEvent, dark, day, declinedEvents, deleteEvent, demoUsers, density, display, emptyHelp, emptyTitle, english, events, fieldLabel, findTime, general, goTo, goToDate, goToDateHelp, goToDateOf, goToWeek, goToWeekHelp, goToWeekOf, goToday, hiddenByHours, language, leaveDraftFirst, light, minutes, mode, month, nextPeriod, normal, norwegian, openPalette, openSearch, outOfOffice, paletteHint, people, placeholder, previousPeriod, refresh, repeats, roomFacts, rooms, showInGrid, showKeys, slotHeading, startHelp, startTitle, subtitle, switchFailed, system, title, view, viewNotSaved, week, weekends, workWeek, workingHoursOnly)
+module Copy.Search exposing (actions, agenda, allResults, calendarGroup, calendarView, comfortable, compact, createEvent, dark, day, declinedEvents, deleteEvent, demoUsers, density, display, emptyHelp, emptyTitle, english, events, fieldLabel, findTime, general, goTo, goToDate, goToDateHelp, goToDateOf, goToWeek, goToWeekHelp, goToWeekOf, goToday, hiddenByHours, language, leaveDraftFirst, light, minutes, mode, month, nextPeriod, normal, norwegian, openPalette, openSearch, outOfOffice, paletteHint, people, placeholder, previousPeriod, refresh, repeats, roomFacts, rooms, showInGrid, showKeys, slotHeading, startHelp, startTitle, stillSignedIn, subtitle, switchFailed, system, title, view, viewNotSaved, week, weekends, workWeek, workingHoursOnly)
 
 {-| The words of the search page, the command palette, the keys and the "View" menu, in English and Norwegian.
 -}
@@ -314,6 +314,11 @@ leaveDraftFirst l =
 switchFailed : Locale -> String -> String
 switchFailed l reason =
     Locale.pick l { en = "The user could not be switched: " ++ reason, nb = "Kunne ikke bytte bruker: " ++ reason }
+
+
+stillSignedIn : Locale -> String -> String
+stillSignedIn l reason =
+    Locale.pick l { en = "You are still signed in. " ++ reason, nb = "Du er fortsatt innlogget. " ++ reason }
 
 
 outOfOffice : Locale -> String

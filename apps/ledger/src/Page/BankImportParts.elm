@@ -8,7 +8,6 @@ import Api
 import Api.Bank
 import Copy.Bank as T
 import Copy.Reconcile as Reconcile
-import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -16,6 +15,7 @@ import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
@@ -26,25 +26,16 @@ import Ui
 
 {-| What the server said went wrong: its message and the text of each field.
 -}
-failureAlert : Settings -> String -> Maybe Api.Failure -> Html msg
+failureAlert : Settings -> String -> Maybe Remote.Problem -> Html msg
 failureAlert settings title failure =
     case failure of
         Nothing ->
             Html.text ""
 
-        Just f ->
-            let
-                reasons =
-                    Dict.values f.fields
-            in
+        Just problem ->
             Alert.view
                 [ Alert.tone Theme.Danger, Alert.title title, Alert.id "bank-import-failure", Alert.settings settings ]
-                (if List.isEmpty reasons then
-                    f.message
-
-                 else
-                    String.join " " reasons
-                )
+                (Api.explain (Settings.locale settings) problem)
 
 
 problemsAlert : Settings -> Api.Bank.Import -> Html msg

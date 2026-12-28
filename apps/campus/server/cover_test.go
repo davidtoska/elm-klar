@@ -77,7 +77,7 @@ func TestCoverListsUncoveredLessons(t *testing.T) {
 	if u := a.coverOf(coverDay)["uncovered"].(float64); u != j["uncovered"].(float64)-1 {
 		t.Errorf("uncovered after assigning: %v", u)
 	}
-	if n := a.one(`SELECT count(*) FROM notifications WHERE kind='coverAssigned' AND link=?`, fmt.Sprintf("/attendance/lessons/%v", mine["lessonId"])); hasUser && n != 1 {
+	if n := a.one(`SELECT count(*) FROM klar_notifications WHERE kind='coverAssigned' AND entity='lesson' AND entity_id=?`, int64(mine["lessonId"].(float64))); hasUser && n != 1 {
 		t.Errorf("%d notifications for the substitute, want 1", n)
 	}
 	// the absence can be changed with its version and deleted

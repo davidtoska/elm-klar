@@ -8,7 +8,7 @@ that asks for one of these changes nothing, and the page says why. The keys and 
 edge of the day, so the page follows the grid to the day it shows.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.Failure as Failure
@@ -19,6 +19,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
@@ -46,9 +47,8 @@ type alias Model =
     , refocus : Maybe Int
     , page : Int
     , moving : Maybe ( Int, Int )
-    , refused : Maybe Failure
-    , seed : String
-    , counter : Int
+    , refused : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     }
 
 
@@ -58,11 +58,11 @@ type EventId
 
 
 type Msg
-    = Got Date (Result Failure Data)
+    = Got Date (Result Remote.Problem Data)
     | GridMsg TimeGrid.Msg
     | PageTo Int
     | Retry
-    | Moved (Result Failure Routes.Detail)
+    | Moved (KlarApi.Reply Routes.Detail)
 
 
 {-| What the page does after an update: nothing, says why a gesture came to nothing, or shows another day.
@@ -112,8 +112,10 @@ eventIds =
         }
 
 
-init : String -> Date -> Model
-init seed day =
+{-| Another depot starts again with the keys as they are: a key is never given out twice.
+-}
+init : KlarApi.Keys -> Date -> Model
+init keys day =
     { grid = TimeGrid.init "vehicle-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate day
     , day = day
     , data = Remote.Loading
@@ -122,8 +124,7 @@ init seed day =
     , page = 1
     , moving = Nothing
     , refused = Nothing
-    , seed = seed ++ "-vehicles"
-    , counter = 0
+    , keys = keys
     }
 
 
@@ -158,27 +159,14 @@ load depot day model =
     )
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
-    let
-        ended result =
-            case result of
-                Err f ->
-                    if f.status == 401 then
-                        Just f
-
-                    else
-                        Nothing
-
-                Ok _ ->
-                    Nothing
-    in
     case msg of
         Got _ r ->
-            ended r
+            Ui.errorOf r
 
-        Moved r ->
-            ended r
+        Moved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -189,8 +177,8 @@ failure msg =
 -- so a new event is answered with `NotMadeHere`.
 
 
-update : Int -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update depot msg model =
+update : Context -> Int -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update ctx depot msg model =
     let
         quiet ( next, cmd ) =
             ( next, cmd, Quiet )
@@ -205,7 +193,7 @@ update depot msg model =
                 ( model, Cmd.none, Quiet )
 
             else
-                ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result), refocus = Nothing }
+                ( { model | data = Remote.settle model.data result, refocus = Nothing }
                 , Maybe.map focusRoute model.refocus |> Maybe.withDefault Cmd.none
                 , Quiet
                 )
@@ -239,16 +227,19 @@ update depot msg model =
                                 )
 
                             else
-                                ( { model | grid = grid, moving = Just ( route.id, vehicle ), refused = Nothing, counter = model.counter + 1 }
-                                , Cmd.batch
-                                    [ gridCmd
-                                    , Api.send "PUT"
-                                        ("/api/routes/" ++ String.fromInt route.id)
-                                        (Just (model.seed ++ "-" ++ String.fromInt model.counter))
-                                        (Just (E.object [ ( "version", E.int route.version ), ( "vehicleId", E.int vehicle ), ( "strict", E.bool True ) ]))
-                                        Routes.decoder
-                                        Moved
-                                    ]
+                                let
+                                    ( keys, write ) =
+                                        Api.write ctx.locale
+                                            { method = "PUT"
+                                            , url = "/api/routes/" ++ String.fromInt route.id
+                                            , body = Just (E.object [ ( "version", E.int route.version ), ( "vehicleId", E.int vehicle ), ( "strict", E.bool True ) ])
+                                            }
+                                            Routes.decoder
+                                            Moved
+                                            model.keys
+                                in
+                                ( { model | grid = grid, moving = Just ( route.id, vehicle ), refused = Nothing, keys = keys }
+                                , Cmd.batch [ gridCmd, write ]
                                 , Quiet
                                 )
 
@@ -278,34 +269,40 @@ update depot msg model =
         Retry ->
             load depot model.day { model | refused = Nothing } |> quiet
 
-        Moved (Ok detail) ->
-            load depot
-                model.day
-                { model
-                    | moving = Nothing
-                    , data =
-                        Remote.map
-                            (\d ->
-                                { d
-                                    | routes =
-                                        List.map
-                                            (\r ->
-                                                if r.id == detail.route.id then
-                                                    detail.route
+        Moved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    load depot
+                        model.day
+                        { model
+                            | moving = Nothing
+                            , keys = keys
+                            , data =
+                                Remote.map
+                                    (\d ->
+                                        { d
+                                            | routes =
+                                                List.map
+                                                    (\r ->
+                                                        if r.id == detail.route.id then
+                                                            detail.route
 
-                                                else
-                                                    r
-                                            )
-                                            d.routes
-                                }
-                            )
-                            model.data
-                }
-                |> quiet
+                                                        else
+                                                            r
+                                                    )
+                                                    d.routes
+                                        }
+                                    )
+                                    model.data
+                        }
+                        |> quiet
 
-        Moved (Err f) ->
-            -- the route is drawn from the data again: it springs back
-            load depot model.day { model | moving = Nothing, refused = Just f, refocus = Maybe.map Tuple.first model.moving, grid = TimeGrid.withdraw model.grid } |> quiet
+                ( keys, Err f ) ->
+                    -- the route is drawn from the data again: it springs back
+                    load depot
+                        model.day
+                        { model | moving = Nothing, keys = keys, refused = Just f, refocus = Maybe.map Tuple.first model.moving, grid = TimeGrid.withdraw model.grid }
+                        |> quiet
 
 
 routeOf : Model -> EventId -> Maybe Routes.Row
@@ -349,7 +346,7 @@ view ctx canPlan model =
         [ case model.refused of
             Just f ->
                 Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "vehicle-refused", Alert.title (word "routeStays"), Alert.settings ctx.settings ]
-                    (Dict.values f.fields |> List.head |> Maybe.withDefault (Failure.text ctx.locale f))
+                    (Failure.text ctx.locale f)
 
             Nothing ->
                 Html.text ""

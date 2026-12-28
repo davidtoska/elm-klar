@@ -10,7 +10,7 @@ module Page.Project exposing
 chart of the last 30 days, the people, the description and the newest activity.
 -}
 
-import Api exposing (Failure, Page, ProjectDetail)
+import Api exposing (Page, ProjectDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Activity as CopyActivity
@@ -19,6 +19,7 @@ import Copy.ProjectPages as T
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -63,9 +64,9 @@ type alias Model =
 
 
 type Msg
-    = GotDetail (Result Failure ProjectDetail)
-    | GotOverview (Result Failure Overview)
-    | GotFeed (Result Failure (Page FeedRow))
+    = GotDetail (Result Remote.Problem ProjectDetail)
+    | GotOverview (Result Remote.Problem Overview)
+    | GotFeed (Result Remote.Problem (Page FeedRow))
     | Reload
 
 
@@ -115,25 +116,20 @@ update _ msg model =
             ( next, cmd, Nothing )
 
         GotDetail result ->
-            ( { model | detail = settle model.detail result }, Cmd.none, expired result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, expired result )
 
         GotOverview result ->
-            ( { model | overview = settle model.overview result }, Cmd.none, expired result )
+            ( { model | overview = Remote.settle model.overview result }, Cmd.none, expired result )
 
         GotFeed result ->
-            ( { model | feed = settle model.feed result }, Cmd.none, expired result )
+            ( { model | feed = Remote.settle model.feed result }, Cmd.none, expired result )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expired : Result Failure a -> Maybe Event
+expired : Result Remote.Problem a -> Maybe Event
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Event.Expired
 
             else

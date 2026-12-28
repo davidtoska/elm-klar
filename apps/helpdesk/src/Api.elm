@@ -1,49 +1,44 @@
 module Api exposing
     ( Customer
     , CustomerDetail
-    , Failure
     , Organisation
     , Page
     , SlaPreview
+    , behind
     , customer
     , customerDetail
     , empty
-    , error
-    , expired
-    , fieldProblem
+    , filterParams
     , get
-    , listUrl
     , maybeMoment
+    , message
     , moment
+    , newKeys
     , organisation
     , page
+    , parts
+    , query
+    , settle
     , slaPreview
-    , toProblem
-    , toSubmission
-    , upload
     , write
+    , writeAnew
     )
 
-{-| The HTTP boundary: the requests to the Go server, the shared decoders and the list
-address. Every failure becomes one `Failure`; a write always carries an `Idempotency-Key`;
-every request carries `Accept-Language` from the person's locale, so the server's
-messages come back in the language the screen shows. The tickets are in `Api.Tickets`,
-the people in `Api.Session`.
+{-| What the requests to the Go server share: the decoders of the records that many pages show, and
+`Klar.Api` in the language of the settings. A page keeps a `Klar.Api.Keys` in its state for the writes
+it makes; `write` and `writeAnew` give the next one back with the command. The tickets are in
+`Api.Tickets`, the people in `Api.Session`.
 -}
 
-import Copy.Names as Names
-import Dict exposing (Dict)
-import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
-import Klar.Form.Submission as Submission
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Api as KlarApi
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote
-import Klar.Rule as Rule
-import Klar.ServerList as ServerList
-import Klar.Table as Table
+import Klar.Rule as Rule exposing (Rule)
 import Time
+import Transport
 import Url.Builder as Builder
 
 
@@ -75,18 +70,6 @@ type alias Organisation =
 
 type alias Page a =
     { items : List a, total : Int, page : Int, pageSize : Int }
-
-
-{-| What a failed request tells: the status, the stable code, a message and the
-messages of fields, keyed by the JSON field name.
--}
-type alias Failure =
-    { status : Int
-    , code : String
-    , message : String
-    , fields : Dict String String
-    , problem : Remote.Problem
-    }
 
 
 
@@ -205,261 +188,103 @@ empty =
 -- REQUESTS
 
 
-{-| A read. The locale goes out as `Accept-Language`.
+get : Locale -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+get l url decoder =
+    Transport.send l (KlarApi.get url decoder)
+
+
+{-| A question that needs a body, and the two sign-ins: `POST` without a key.
 -}
-get : Locale -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-get l path decoder receive =
-    send l "GET" [] path Http.emptyBody decoder receive
+query : Locale -> String -> E.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+query l url body decoder =
+    Transport.send l (KlarApi.query url body decoder)
 
 
-{-| A write (POST, PUT, DELETE). The key lets the server answer a repeat with the first
-reply. Sign-in passes an empty key: it is the one write the server takes without one.
+{-| A write that adds something, or that carries the version its own change raises, with the keys of a
+page's state. The same write sent again after a lost answer keeps its key.
 -}
-write : Locale -> String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-write l method key path body decoder receive =
-    send l
-        method
-        (if key == "" then
-            []
-
-         else
-            [ Http.header "Idempotency-Key" key ]
-        )
-        path
-        (Http.jsonBody body)
-        decoder
-        receive
+write : Locale -> { method : String, url : String, body : Maybe E.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+write l what decoder toMsg state =
+    KlarApi.write what decoder state.keys
+        |> Tuple.mapBoth (\keys -> { state | keys = keys }) (\request -> Transport.send l request toMsg)
 
 
-{-| Send files: a multipart form with its own key. The tracker names the request, for
-`Http.track` (the bytes sent) and `Http.cancel`. A file gets two minutes, not the fifteen
-seconds of the other requests.
+{-| A write that says how something shall be and may be done twice: a new key at every press.
 -}
-upload : Locale -> String -> String -> String -> List Http.Part -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-upload l key tracker path parts decoder receive =
-    Http.request
-        { method = "POST"
-        , headers = [ Http.header "Accept-Language" (Locale.toCode l), Http.header "Idempotency-Key" key ]
-        , url = path
-        , body = Http.multipartBody parts
-        , expect = Http.expectStringResponse receive (resolve l decoder)
-        , timeout = Just 120000
-        , tracker = Just tracker
-        }
+writeAnew : Locale -> { method : String, url : String, body : Maybe E.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+writeAnew l what decoder toMsg state =
+    KlarApi.writeAnew what decoder state.keys
+        |> Tuple.mapBoth (\keys -> { state | keys = keys }) (\request -> Transport.send l request toMsg)
 
 
-{-| The problem of a failure that has no form field to stand on: with the server's text for
-that field when it refused one, else as it is.
+{-| The answer to a write, and the state with the keys that go on.
 -}
-fieldProblem : String -> Failure -> Remote.Problem
-fieldProblem name failed =
-    case Dict.get name failed.fields of
-        Just text ->
-            Remote.withDetail text failed.problem
-
-        Nothing ->
-            failed.problem
+settle : KlarApi.Reply a -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Result Remote.Problem a )
+settle reply state =
+    KlarApi.settle reply state.keys |> Tuple.mapFirst (\keys -> { state | keys = keys })
 
 
-{-| The session is gone: the page hands the person back to the sign-in screen.
+{-| A write of the page behind a dialog, or the answer to it, with the keys of `forms`: `newKeys` leaves
+them alone, so a write whose answer was lost is still the same write after a dialog was opened.
+
+    Api.behind (Api.write l what decoder toMsg) state
+
+    Api.behind (Api.settle reply) state
+
 -}
-expired : Failure -> Bool
-expired failed =
-    failed.status == 401
+behind : ({ keys : KlarApi.Keys } -> ( { keys : KlarApi.Keys }, a )) -> { state | forms : KlarApi.Keys } -> ( { state | forms : KlarApi.Keys }, a )
+behind act state =
+    act { keys = state.forms } |> Tuple.mapFirst (\behindIt -> { state | forms = behindIt.keys })
 
 
-send : Locale -> String -> List Http.Header -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send l method headers path body decoder receive =
-    Http.request
-        { method = method
-        , headers = Http.header "Accept-Language" (Locale.toCode l) :: headers
-        , url = path
-        , body = body
-        , expect = Http.expectStringResponse receive (resolve l decoder)
-        , timeout = Just 15000
-        , tracker = Nothing
-        }
+{-| Keys that no write has had, for a form that is opened again: what is saved there is a new wish, also
+when it reads as the one before. `forms` gives them their names, and keeps the keys of the page behind.
+-}
+newKeys : { state | keys : KlarApi.Keys, forms : KlarApi.Keys } -> { state | keys : KlarApi.Keys, forms : KlarApi.Keys }
+newKeys state =
+    let
+        ( forms, part ) =
+            parts state.forms
+    in
+    { state | keys = part "form", forms = forms }
 
 
-failure : Remote.Kind -> Int -> String -> String -> Dict String String -> Failure
-failure kind status code text fields =
-    { status = status
-    , code = code
-    , message = text
-    , fields = fields
-    , problem =
-        Remote.problem kind
-            |> Remote.withDetail text
-            |> (if status >= 500 then
-                    -- What a person reads aloud to support; "notFound" says nothing the text does not.
-                    Remote.withCode code
+{-| Keys for each page of the application or each part of a page, by a short word of its own, so that no
+two of them ever send the same key. The first part takes the place of the keys that were given.
+-}
+parts : KlarApi.Keys -> ( KlarApi.Keys, String -> KlarApi.Keys )
+parts keys =
+    KlarApi.newKey keys
+        |> Tuple.mapSecond
+            (\name word ->
+                if name == "" then
+                    -- no seed: still no key, which the server refuses out loud
+                    KlarApi.keys ""
 
                 else
-                    identity
-               )
-    }
+                    KlarApi.keys (name ++ "-" ++ word)
+            )
 
 
-{-| Keep the answer's JSON in the failure's problem, so a screen can read the server's own
-members (`Remote.extension "current"`) without asking again.
+{-| What a failure says in one line: the server's own words, else the title of its kind.
 -}
-withBody : String -> Failure -> Failure
-withBody body failed =
-    case D.decodeString D.value body of
-        Ok value ->
-            { failed | problem = Remote.withBody value failed.problem }
-
-        Err _ ->
-            failed
+message : Locale -> Remote.Problem -> String
+message l problem =
+    Remote.detail l problem |> Maybe.withDefault (Remote.title l problem)
 
 
-{-| A 422 is the server's message per field; anything else is a failure of the whole request.
+{-| The filters of a list for `Klar.Api.listParams`: of the filter bar's `fields`, the ones the server
+takes as a parameter of the same name.
 -}
-toSubmission : Failure -> Submission.Error
-toSubmission cause =
-    if cause.status == 422 then
-        Submission.Rejected (Dict.toList cause.fields |> List.map (\( name, text ) -> { field = name, message = text }))
-
-    else
-        Submission.Failed cause.problem
-
-
-{-| The problem the library's views show for this failure.
--}
-toProblem : Failure -> Remote.Problem
-toProblem failed =
-    failed.problem
-
-
-error : Remote.Kind -> String -> Failure
-error kind text =
-    failure kind 0 "client" text Dict.empty
-
-
-{-| The address of a server list: the server's own parameters for a `ServerList.Request`.
-Search, sort, page and size are the same for every list; `fields` are the filter bar's
-fields and `filterIds` the ones sent as a parameter of the same name.
--}
-listUrl : String -> List (Rule.Field row) -> List String -> List Builder.QueryParameter -> ServerList.Request -> String
-listUrl path fields filterIds extra request =
-    let
-        query =
-            request.query
-
-        search =
-            if String.isEmpty (String.trim query.search) then
-                []
-
-            else
-                [ Builder.string "q" (String.trim query.search) ]
-
-        sort =
-            case query.sort of
-                ( column, direction ) :: _ ->
-                    [ Builder.string "sort" (Table.columnName column)
-                    , Builder.string "dir"
-                        (if direction == Table.Ascending then
-                            "asc"
-
-                         else
-                            "desc"
-                        )
-                    ]
-
-                [] ->
-                    []
-
-        filter name =
-            case Rule.valuesOf fields name request.rule of
+filterParams : List (Rule.Field row) -> List String -> Rule -> List Builder.QueryParameter
+filterParams fields filterIds rule =
+    List.filterMap
+        (\name ->
+            case Rule.valuesOf fields name rule of
                 Just ((_ :: _) as values) ->
-                    [ Builder.string name (String.join "," values) ]
+                    Just (Builder.string name (String.join "," values))
 
                 _ ->
-                    []
-    in
-    Builder.absolute [ "api", path ]
-        (Builder.int "page" query.page
-            :: Builder.int "pageSize" query.pageSize
-            :: search
-            ++ sort
-            ++ List.concatMap filter filterIds
-            ++ extra
+                    Nothing
         )
-
-
-{-| A refusal names the permission the role lacks by its code; the reader gets its name.
--}
-permissionInWords : Locale -> Int -> String -> String
-permissionInWords l status text =
-    if status == 403 then
-        List.foldl (\code -> String.replace (" " ++ code ++ ".") (Locale.pick l { nb = " «" ++ Names.permission l code ++ "».", en = " \"" ++ Names.permission l code ++ "\"." })) text Names.permissions
-
-    else
-        text
-
-
-resolve : Locale -> Decoder a -> Http.Response String -> Result Failure a
-resolve l decoder response =
-    let
-        say nb en =
-            Locale.pick l { nb = nb, en = en }
-    in
-    case response of
-        Http.BadUrl_ _ ->
-            Err (failure Remote.unknown 0 "badUrl" (say "Adressen til forespørselen er ugyldig." "The request address is invalid.") Dict.empty)
-
-        Http.Timeout_ ->
-            Err (failure Remote.timeout 0 "timeout" (say "Tjeneren brukte for lang tid på å svare." "The server took too long to answer.") Dict.empty)
-
-        Http.NetworkError_ ->
-            Err (failure Remote.network 0 "network" (say "Fikk ikke kontakt med Helpdesk-tjeneren." "Could not reach the Helpdesk server.") Dict.empty)
-
-        Http.BadStatus_ metadata body ->
-            let
-                parsed =
-                    D.decodeString
-                        (D.map3 (\a b c -> ( a, b, c ))
-                            (D.field "code" D.string)
-                            (D.field "message" D.string)
-                            (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
-                        )
-                        body
-                        |> Result.withDefault ( "unknown", say "Tjeneren kunne ikke gjøre det." "The server could not do that.", Dict.empty )
-
-                ( code, text, fields ) =
-                    parsed
-
-                kind =
-                    case metadata.statusCode of
-                        401 ->
-                            Remote.unauthorized
-
-                        403 ->
-                            Remote.forbidden
-
-                        404 ->
-                            Remote.notFound
-
-                        409 ->
-                            Remote.conflict
-
-                        422 ->
-                            Remote.validation
-
-                        429 ->
-                            Remote.tooManyRequests
-
-                        _ ->
-                            Remote.server
-            in
-            Err (withBody body (failure kind metadata.statusCode code (permissionInWords l metadata.statusCode text) fields))
-
-        Http.GoodStatus_ metadata body ->
-            D.decodeString decoder
-                (if metadata.statusCode == 204 then
-                    "null"
-
-                 else
-                    body
-                )
-                |> Result.mapError (\_ -> failure Remote.unknown 0 "badReply" (say "Tjeneren sendte et uventet svar." "The server sent an unexpected reply.") Dict.empty)
+        filterIds

@@ -17,7 +17,7 @@ errors on the fields, one Idempotency-Key per distinct write, the version check 
 another", and a draft that a lost session gives back.
 -}
 
-import Api exposing (Failure, IssueDetail)
+import Api exposing (IssueDetail)
 import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Copy
@@ -28,6 +28,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
 import Klar.DatePicker as DatePicker
@@ -36,6 +37,7 @@ import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
@@ -75,7 +77,7 @@ type alias Model =
     , epics : Remote (List Api.Issue)
     , labels : Remote (List Api.Label)
     , scopeFor : Maybe Int
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     , generation : Int
     , conflict : Maybe IssueDetail
     , resolver : ConflictResolver.State
@@ -88,14 +90,14 @@ type alias Model =
 type Msg
     = FormMsg Form.Msg
     | Save Bool
-    | Replied Submission.Ticket Bool (Result Failure IssueDetail)
-    | GotRecord Int (Result Failure IssueDetail)
-    | GotProjects (Result Failure (List Api.Project))
-    | GotUsers (Result Failure (List Api.User))
-    | GotProject Int (Result Failure Api.ProjectDetail)
-    | GotSprints Int (Result Failure (Api.Page Api.Sprint))
-    | GotReleases Int (Result Failure (List Release))
-    | GotEpics Int (Result Failure (Api.Page Api.Issue))
+    | Replied Submission.Ticket Bool (KlarApi.Reply IssueDetail)
+    | GotRecord Int (Result Remote.Problem IssueDetail)
+    | GotProjects (Result Remote.Problem (List Api.Project))
+    | GotUsers (Result Remote.Problem (List Api.User))
+    | GotProject Int (Result Remote.Problem Api.ProjectDetail)
+    | GotSprints Int (Result Remote.Problem (Api.Page Api.Sprint))
+    | GotReleases Int (Result Remote.Problem (List Release))
+    | GotEpics Int (Result Remote.Problem (Api.Page Api.Issue))
     | Reload
     | ResolverMsg ConflictResolver.Msg
     | Merged (List ( Conflict.FieldId, Maybe String ))
@@ -138,7 +140,7 @@ init ctx target draft =
             , epics = Remote.NotAsked
             , labels = Remote.NotAsked
             , scopeFor = Nothing
-            , keys = Api.newKeyBook ctx.keySeed
+            , keys = KlarApi.keys (ctx.keySeed ++ "form")
             , generation = 0
             , conflict = Nothing
             , resolver = ConflictResolver.init "issue-conflict"
@@ -283,9 +285,6 @@ update ctx msg model =
                                     }
                                     request.values
 
-                            ( key, keys ) =
-                                Api.keyFor body model.keys
-
                             ( method, path ) =
                                 case model.target of
                                     Create ->
@@ -293,69 +292,20 @@ update ctx msg model =
 
                                     Edit _ ->
                                         ( "PUT", "issues/" ++ String.fromInt (Remote.toMaybe model.record |> Maybe.map (.issue >> .id) |> Maybe.withDefault 0) )
+
+                            ( sent, write ) =
+                                { model | form = attempt.state, another = again, restored = False }
+                                    |> Api.write { method = method, path = path, body = Just body } Api.issueDetailDecoder (Replied request.ticket again)
                         in
-                        ( { model | form = attempt.state, keys = keys, another = again, restored = False }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.send { method = method, path = path, body = Just body, key = Just key } Api.issueDetailDecoder (Replied request.ticket again)
-                            ]
-                        , Nothing
-                        )
+                        ( sent, Cmd.batch [ Cmd.map FormMsg attempt.cmd, write ], Nothing )
 
-        Replied ticket again (Ok detail) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Ok (Copy.saved locale)) form model.form
-            in
-            if again && model.target == Create then
-                let
-                    project =
-                        Form.get fields.project state
+        Replied ticket again reply ->
+            case Api.settle reply model of
+                ( settled, Ok detail ) ->
+                    wasSaved locale ticket again detail settled
 
-                    next =
-                        Spec.fresh |> Form.set fields.project project |> Form.markClean
-                in
-                ( { model | form = next, keys = Api.keyDone model.keys }
-                , Cmd.map FormMsg (Cmd.batch [ cmd, Form.focus fields.title ])
-                , Just (SavedAnother detail)
-                )
-
-            else
-                ( { model | form = Form.markClean state, keys = Api.keyDone model.keys }
-                , Cmd.map FormMsg cmd
-                , Just (Saved model.target detail)
-                )
-
-        Replied ticket _ (Err failure) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
-
-                current =
-                    if failure.status == 409 && model.target /= Create then
-                        Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure)
-
-                    else
-                        Nothing
-            in
-            ( { model
-                | form = state
-                , conflict = current
-                , resolver =
-                    if current == Nothing then
-                        model.resolver
-
-                    else
-                        ConflictResolver.reset model.resolver
-              }
-            , if current == Nothing then
-                Cmd.map FormMsg cmd
-
-              else
-                -- The form went away with its Save button.
-                Klar.focus "issue-conflict" NoOp
-            , expiredEvent failure
-            )
+                ( settled, Err problem ) ->
+                    notSaved ticket problem settled
 
         Reload ->
             ( { model | record = Remote.refresh model.record, conflict = Nothing, generation = model.generation + 1 }
@@ -442,10 +392,10 @@ update ctx msg model =
                         in
                         ( next, cmd, Nothing )
 
-                    Err failure ->
-                        ( { model | record = Remote.settle model.record (Err (Api.failureProblem failure)) }
+                    Err problem ->
+                        ( { model | record = Remote.settle model.record (Err problem) }
                         , Cmd.none
-                        , expiredEvent failure
+                        , expiredEvent problem
                         )
 
         GotProjects result ->
@@ -491,11 +441,11 @@ update ctx msg model =
                     in
                     ( next, cmd, Nothing )
 
-                Err failure ->
-                    ( { model | projects = Remote.settle model.projects (Err (Api.failureProblem failure)) }, Cmd.none, expiredEvent failure )
+                Err problem ->
+                    ( { model | projects = Remote.settle model.projects (Err problem) }, Cmd.none, expiredEvent problem )
 
         GotUsers result ->
-            ( { model | users = Remote.settle model.users (result |> Result.mapError Api.failureProblem) }
+            ( { model | users = Remote.settle model.users result }
             , Cmd.none
             , Nothing
             )
@@ -515,15 +465,15 @@ update ctx msg model =
                         , Nothing
                         )
 
-                    Err failure ->
-                        ( { model | labels = Remote.settle model.labels (Err (Api.failureProblem failure)) }, Cmd.none, Nothing )
+                    Err problem ->
+                        ( { model | labels = Remote.settle model.labels (Err problem) }, Cmd.none, Nothing )
 
         GotSprints projectId result ->
             if Form.get fields.project model.form /= Just projectId then
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | sprints = Remote.settle model.sprints (result |> Result.map .items |> Result.mapError Api.failureProblem) }
+                ( { model | sprints = Remote.settle model.sprints (Result.map .items result) }
                 , Cmd.none
                 , Nothing
                 )
@@ -533,22 +483,81 @@ update ctx msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | releases = Remote.settle model.releases (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+                ( { model | releases = Remote.settle model.releases result }, Cmd.none, Nothing )
 
         GotEpics projectId result ->
             if Form.get fields.project model.form /= Just projectId then
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | epics = Remote.settle model.epics (result |> Result.map .items |> Result.mapError Api.failureProblem) }
+                ( { model | epics = Remote.settle model.epics (Result.map .items result) }
                 , Cmd.none
                 , Nothing
                 )
 
 
-expiredEvent : Failure -> Maybe Event
-expiredEvent failure =
-    if failure.status == 401 then
+wasSaved : Locale -> Submission.Ticket -> Bool -> IssueDetail -> Model -> ( Model, Cmd Msg, Maybe Event )
+wasSaved locale ticket again detail model =
+    let
+        ( state, cmd ) =
+            Form.finish ticket (Ok (Copy.saved locale)) form model.form
+    in
+    if again && model.target == Create then
+        let
+            project =
+                Form.get fields.project state
+
+            next =
+                Spec.fresh |> Form.set fields.project project |> Form.markClean
+        in
+        ( { model | form = next }
+        , Cmd.map FormMsg (Cmd.batch [ cmd, Form.focus fields.title ])
+        , Just (SavedAnother detail)
+        )
+
+    else
+        ( { model | form = Form.markClean state }
+        , Cmd.map FormMsg cmd
+        , Just (Saved model.target detail)
+        )
+
+
+notSaved : Submission.Ticket -> Remote.Problem -> Model -> ( Model, Cmd Msg, Maybe Event )
+notSaved ticket problem model =
+    let
+        ( state, cmd ) =
+            Form.finish ticket (Err (KlarApi.submissionError problem)) form model.form
+
+        current =
+            if Remote.kind problem == Remote.conflict && model.target /= Create then
+                Remote.extension "current" Api.issueDetailDecoder problem
+
+            else
+                Nothing
+    in
+    ( { model
+        | form = state
+        , conflict = current
+        , resolver =
+            if current == Nothing then
+                model.resolver
+
+            else
+                ConflictResolver.reset model.resolver
+      }
+    , if current == Nothing then
+        Cmd.map FormMsg cmd
+
+      else
+        -- The form went away with its Save button.
+        Klar.focus "issue-conflict" NoOp
+    , expiredEvent problem
+    )
+
+
+expiredEvent : Remote.Problem -> Maybe Event
+expiredEvent problem =
+    if KlarApi.sessionEnded problem then
         Just Expired
 
     else

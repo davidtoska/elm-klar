@@ -7,7 +7,7 @@ its field (`reorder.0.quantity` included); a 409 keeps what was typed and compar
 stored version. The currency is a field of its own: the two amounts are read in it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Catalog as Catalog exposing (Categories, Product)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -38,6 +38,7 @@ import Klar.TagInput as TagInput
 import Klar.Text as Text
 import Klar.TreeSelect as TreeSelect
 import Route
+import Wish exposing (Wish)
 
 
 type alias ReorderFields =
@@ -225,21 +226,21 @@ type alias Model =
     , products : Options
     , pending : Maybe { ticket : Submission.Ticket, values : Values }
     , key : String
-    , sequence : Int
+    , wish : Wish
     , revision : Int
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | Loaded (Result Failure Product)
-    | GotCategories (Result Failure Categories)
-    | GotWarehouses (Result Failure (List (Select.Option String)))
-    | GotSuppliers String (Result Failure (List (Select.Option String)))
-    | GotProducts String (Result Failure (List (Select.Option String)))
+    | Loaded (Result Remote.Problem Product)
+    | GotCategories (Result Remote.Problem Categories)
+    | GotWarehouses (Result Remote.Problem (List (Select.Option String)))
+    | GotSuppliers String (Result Remote.Problem (List (Select.Option String)))
+    | GotProducts String (Result Remote.Problem (List (Select.Option String)))
     | Save
-    | Saved (Result Failure Outcome)
-    | GotLatest (Result Failure Product)
+    | Saved (Result Remote.Problem Outcome)
+    | GotLatest (Result Remote.Problem Product)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
 
@@ -248,7 +249,7 @@ type Msg
 -}
 type Exit
     = SavedProduct String
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 type FieldId
@@ -315,7 +316,7 @@ init scope key id =
       , products = Remote.Loading
       , pending = Nothing
       , key = key
-      , sequence = 0
+      , wish = Wish.first
       , revision = 0
       }
     , Cmd.batch
@@ -332,7 +333,7 @@ init scope key id =
     )
 
 
-getProduct : (String -> String) -> String -> (Result Failure Product -> Msg) -> Cmd Msg
+getProduct : (String -> String) -> String -> (Result Remote.Problem Product -> Msg) -> Cmd Msg
 getProduct scope id toMsg =
     Api.get (scope ("products/" ++ id)) Catalog.productDecoder toMsg
 
@@ -346,7 +347,7 @@ update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Mayb
 update ctx scope msg model =
     let
         settle remote result =
-            Remote.settle remote (Result.mapError Api.failureProblem result)
+            Remote.settle remote result
     in
     case msg of
         FormMsg inner ->
@@ -358,7 +359,7 @@ update ctx scope msg model =
                     ( { model | base = Remote.Loaded product, revision = product.revision, form = fromProduct product }, Cmd.none, Nothing )
 
                 Err failure ->
-                    ( { model | base = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unauthenticated failure )
+                    ( { model | base = Remote.Failed failure }, Cmd.none, unauthenticated failure )
 
         GotCategories result ->
             ( { model | categories = settle model.categories result }, Cmd.none, Nothing )
@@ -397,7 +398,7 @@ update ctx scope msg model =
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
                         , Catalog.send scope
-                            { key = String.join "-" [ model.key, model.id, String.fromInt model.sequence ]
+                            { key = String.join "-" [ model.key, model.id, Wish.number model.wish ]
                             , id = model.id
                             , revision = model.revision
                             , fields = commandFields request.values
@@ -425,15 +426,11 @@ update ctx scope msg model =
                             ( { next | form = Form.markClean state }, Cmd.map FormMsg cmd, Just (SavedProduct outcome.record) )
 
                         Err failure ->
-                            if failure.status == 0 then
-                                -- A lost answer keeps the command id, so Try again sends the same command.
-                                ( next, Cmd.map FormMsg cmd, Nothing )
-
-                            else if failure.status == 409 && model.id /= "" then
-                                ( { next | sequence = model.sequence + 1, latest = Remote.Loading }, Cmd.batch [ Cmd.map FormMsg cmd, getProduct scope model.id GotLatest ], Nothing )
+                            if Remote.kind failure == Remote.conflict && model.id /= "" then
+                                ( { next | latest = Remote.Loading }, Cmd.batch [ Cmd.map FormMsg cmd, getProduct scope model.id GotLatest ], Nothing )
 
                             else
-                                ( { next | sequence = model.sequence + 1 }, Cmd.map FormMsg cmd, unauthenticated failure )
+                                ( next, Cmd.map FormMsg cmd, unauthenticated failure )
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
@@ -490,9 +487,9 @@ formStep ctx scope inner model =
     )
 
 
-unauthenticated : Failure -> Maybe Exit
+unauthenticated : Remote.Problem -> Maybe Exit
 unauthenticated failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just (Unauthenticated failure)
 
     else

@@ -10,6 +10,7 @@ module Copy.Shell exposing
     , inboxLabel
     , inboxTitle
     , inviteMembers
+    , markFailed
     , newTenant
     , notificationBody
     , notificationTitle
@@ -47,6 +48,7 @@ server, the sentence is made here.
 import Copy.Billing as Billing
 import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 
 
 
@@ -66,6 +68,20 @@ inboxTitle locale =
 inboxLabel : Locale -> String
 inboxLabel locale =
     Locale.pick locale { nb = "Innboks med varsler", en = "Notification inbox" }
+
+
+{-| A mark or a dismissal that failed, and why. When the answer never came it may have gone through.
+-}
+markFailed : Locale -> Remote.Problem -> String
+markFailed locale problem =
+    Locale.pick locale
+        (if List.member (Remote.kind problem) [ Remote.network, Remote.timeout ] then
+            { nb = "Det er ikke sikkert at varslene ble endret. ", en = "It is not certain that the notifications were changed. " }
+
+         else
+            { nb = "Varslene ble ikke endret. ", en = "The notifications were not changed. " }
+        )
+        ++ (Remote.detail locale problem |> Maybe.withDefault (Remote.title locale problem))
 
 
 notificationTitle : Locale -> String -> String -> String

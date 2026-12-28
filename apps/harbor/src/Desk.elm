@@ -1,10 +1,10 @@
-module Desk exposing (Env, Model, Msg, Out(..), created, decided, discuss, discussion, enter, init, overlays, queryChanged, recordHref, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), created, decided, discuss, discussion, enter, init, isOfPage, overlays, queryChanged, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Finance exposing (Invoice)
 import Api.Records exposing (Action)
 import Catalogue
@@ -61,7 +61,7 @@ type Msg
     = AuditMsg Page.Audit.Msg
     | DiscussionMsg Discussion.Msg
     | HomeMsg Page.Home.Msg
-    | InvoiceReply String (Result Failure Invoice)
+    | InvoiceReply String (Result Remote.Problem Invoice)
     | MatchingMsg Page.Matching.Msg
     | PeopleMsg Page.People.Msg
     | CatalogueMsg Catalogue.Msg
@@ -84,7 +84,7 @@ type Out
     | Open String
     | Act Action
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 {-| `record`: the record of the address. `locked`: a form with input is open.
@@ -605,18 +605,45 @@ update env msg model =
             )
 
 
-settled : (Remote a -> Model) -> Model -> Remote a -> Result Failure a -> ( Model, Cmd Msg, Out )
+settled : (Remote a -> Model) -> Model -> Remote a -> Result Remote.Problem a -> ( Model, Cmd Msg, Out )
 settled put model current result =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( put (Remote.settle current (Err (Api.failureProblem failure))), Cmd.none, Stay )
+                ( put (Remote.settle current (Err failure)), Cmd.none, Stay )
 
         Ok value ->
             ( put (Remote.Loaded value), Cmd.none, Stay )
+
+
+{-| Whether a message belongs to a record or a form that starts anew when its page is left (`App.isOfPage`).
+-}
+isOfPage : Msg -> Bool
+isOfPage msg =
+    case msg of
+        CatalogueMsg _ ->
+            True
+
+        QualityMsg _ ->
+            True
+
+        PricingMsg _ ->
+            True
+
+        SourcingMsg _ ->
+            True
+
+        VendorMsg _ ->
+            True
+
+        RecoveryMsg _ ->
+            True
+
+        _ ->
+            False
 
 
 {-| The record a business action is about on this screen: kind, id and revision.

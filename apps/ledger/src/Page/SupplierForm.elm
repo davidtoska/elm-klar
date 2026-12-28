@@ -31,6 +31,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
@@ -231,22 +232,22 @@ type alias Model =
     , base : Maybe Supplier
     , latest : Remote Supplier
     , conflict : ConflictResolver.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , accounts : Remote (List Api.Accounts.Account)
     }
 
 
 type Msg
-    = GotSupplier (Result Api.Failure Supplier)
-    | GotAccounts (Result Api.Failure (List Api.Accounts.Account))
+    = GotSupplier (Result Remote.Problem Supplier)
+    | GotAccounts (Result Remote.Problem (List Api.Accounts.Account))
     | Reload
     | FormMsg Form.Msg
-    | GotLatest (Result Api.Failure Supplier)
+    | GotLatest (Result Remote.Problem Supplier)
     | ConflictMsg ConflictResolver.Msg
     | Merged
     | ReloadLatest
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Supplier)
+    | Saved Submission.Ticket (KlarApi.Reply Supplier)
 
 
 init : String -> Mode -> Maybe Int -> ( Model, Cmd Msg )
@@ -258,7 +259,7 @@ init seed mode id =
       , base = Nothing
       , latest = Remote.NotAsked
       , conflict = ConflictResolver.init "supplier-conflict"
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
       , accounts = Remote.NotAsked |> Remote.refresh
       }
     , Cmd.batch
@@ -372,47 +373,47 @@ update settings msg model =
                     attempt =
                         Form.submit (Settings.locale settings) form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     send r =
-                        Api.requestIn (Settings.locale settings)
+                        Ui.write (Settings.locale settings)
                             { method =
                                 if model.mode == New then
                                     "POST"
 
                                 else
                                     "PUT"
-                            , path =
+                            , url =
                                 case model.id of
                                     Just id ->
                                         "/api/suppliers/" ++ String.fromInt id
 
                                     Nothing ->
                                         "/api/suppliers"
-                            , key = key
                             , body =
                                 Just
                                     (body (model.base |> Maybe.map .revision |> Maybe.withDefault 0) r.values)
-                            , decoder = Api.Suppliers.supplierDecoder
-                            , toMsg = Saved r.ticket
                             }
+                            Api.Suppliers.supplierDecoder
+                            (Saved r.ticket)
+                            model.keys
+
+                    ( keys, sent ) =
+                        Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
                 in
                 ( { model | form = attempt.state, keys = keys, latest = Remote.NotAsked, conflict = ConflictResolver.reset model.conflict }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
-
-                keys =
-                    Api.settleKey result model.keys
             in
             case result of
                 Ok saved ->
@@ -422,8 +423,8 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
-                        case Api.current Api.Suppliers.supplierDecoder failure of
+                    if Remote.kind failure == Remote.conflict then
+                        case Remote.extension "current" Api.Suppliers.supplierDecoder failure of
                             Just theirs ->
                                 ( { model | form = state, keys = keys, latest = Remote.settle (Remote.refresh model.latest) (Ok theirs) }
                                 , Cmd.map FormMsg cmd

@@ -269,4 +269,29 @@ CREATE INDEX logs_fingerprint ON logs(fingerprint, ts) WHERE fingerprint IS NOT 
 	{Version: 14, Name: "episode-before", SQL: `
 ALTER TABLE fault_episodes ADD COLUMN event_before INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE fault_episodes ADD COLUMN pending_before TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(pending_before));`},
+	{Version: 15, Name: "preferences, saved views and notifications kept by klar-go", SQL: personalSQL},
 }
+
+// personalSQL moves what each person keeps into the tables of klar-go. Only JSON that no client could
+// read is left behind, also one view of a list: the old client skipped it, and the new one refuses the whole
+// list for it. The rows of saved_views without a user were the seed's shared views, which are
+// constants of the client now. A notice from before this keeps its finished sentence, as the params
+// title and body; no new kind uses those names, so the client can tell. The notices are written again in
+// the order they came, since the id is the order of klar-go's inbox and a part of the seed that was
+// added later gave an old notice a high id. Nothing refers to a notice by its id.
+const personalSQL = `
+INSERT INTO klar_preferences(user_id,json) SELECT user_id,json FROM preferences
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='object' AND json<>'{}' ELSE 0 END;
+DROP TABLE preferences;
+INSERT INTO klar_saved_views(user_id,list,views) SELECT user_id,list,(
+    SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(saved_views.json)
+      WHERE CASE WHEN type='object' THEN json_type(value,'$.rule')='object' AND json_type(value,'$.name')='text'
+        AND trim(json_extract(value,'$.name'),char(9,10,13,32))<>'' AND NOT (ifnull(json_type(value,'$.v'),'')='integer' AND json_extract(value,'$.v')>1) ELSE 0 END ORDER BY key))
+  FROM saved_views
+  WHERE user_id IS NOT NULL AND CASE WHEN json_valid(json) THEN json_type(json)='array' ELSE 0 END;
+DROP TABLE saved_views;
+INSERT INTO klar_notifications(user_id,at,kind,params,entity,entity_id,read_at,dismissed_at)
+  SELECT user_id,at,kind,json_object('title',title,'body',body),entity,CAST(entity_id AS INTEGER),read_at,dismissed_at
+  FROM notifications ORDER BY at,id;
+DROP TABLE notifications;
+`

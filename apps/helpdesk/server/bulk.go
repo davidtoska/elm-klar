@@ -191,6 +191,9 @@ func bulkTickets(c *Ctx) (any, error) {
 		c.NoAudit() // rolled back above: nothing was written
 		return map[string]any{"wouldChange": len(changed), "wouldSendReplies": replies, "skipped": skipped}, nil
 	}
+	if len(changed) == 0 {
+		return c.asItIs(map[string]any{"changed": changed, "skipped": skipped, "sentReplies": 0, "previous": previous}, nil)
+	}
 	if err = c.Audit("ticket.bulk", "ticket", 0, "Bulk "+in.Action+": "+strconv.Itoa(len(changed))+" tickets", nil); err != nil {
 		return nil, err
 	}

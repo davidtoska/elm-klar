@@ -4,7 +4,7 @@ module AdminScreens exposing (Env, Model, Msg, Step, dirty, enter, init, overlay
 holds one `Model`, hands it an `Env` and takes back a `Step`, as for the driver screens.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin
 import Context exposing (Context)
 import Dict exposing (Dict)
@@ -35,10 +35,10 @@ type alias Model =
 type Msg
     = AuditMsg Audit.Msg
     | UsersMsg Users.Msg
-    | GotRoles (Result Failure Admin.Roles)
+    | GotRoles (Result Remote.Problem Admin.Roles)
     | MatrixMsg Matrix.Msg
-    | GotRules (Result Failure (Dict String Int))
-    | GotDepots (Result Failure (List Admin.Depot))
+    | GotRules (Result Remote.Problem (Dict String Int))
+    | GotDepots (Result Remote.Problem (List Admin.Depot))
     | Retry Route
 
 
@@ -47,7 +47,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, out : Lists.Out, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, out : Lists.Out, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -111,9 +111,6 @@ enter env route model =
 update : Env -> Context -> Msg -> Model -> Step
 update env ctx msg model =
     let
-        settle old result =
-            Remote.settle old (Result.mapError Api.failureProblem result)
-
         answered result next =
             let
                 step =
@@ -144,13 +141,13 @@ update env ctx msg model =
             { step | expired = Users.failure inner }
 
         GotRoles result ->
-            answered (Result.map (always ()) result) { model | roles = settle model.roles result }
+            answered (Result.map (always ()) result) { model | roles = Remote.settle model.roles result }
 
         GotRules result ->
-            answered (Result.map (always ()) result) { model | rules = settle model.rules result }
+            answered (Result.map (always ()) result) { model | rules = Remote.settle model.rules result }
 
         GotDepots result ->
-            answered (Result.map (always ()) result) { model | depots = settle model.depots result }
+            answered (Result.map (always ()) result) { model | depots = Remote.settle model.depots result }
 
         MatrixMsg inner ->
             let

@@ -122,7 +122,7 @@ func TestDunningSchedule(t *testing.T) {
 	if ts.one(`SELECT COUNT(*) FROM payments WHERE invoice_id=? AND status='failed' AND failure_code='card_declined'`, id) < 3 {
 		t.Fatal("failed payments are not recorded with their code")
 	}
-	if ts.one(`SELECT COUNT(*) FROM notifications WHERE kind='paymentFailed' AND tenant_id=?`, ts.tenantID("nordlys")) == 0 {
+	if ts.one(`SELECT COUNT(*) FROM klar_notifications WHERE kind='paymentFailed' AND json_extract(params,'$.tenantId')=?`, ts.tenantID("nordlys")) == 0 {
 		t.Fatal("no payment failed notification")
 	}
 }
@@ -263,15 +263,15 @@ func TestTrialSweep(t *testing.T) {
 		}
 	}
 	run(ends.Add(-48 * time.Hour))
-	if ts.one(`SELECT COUNT(*) FROM notifications WHERE kind='trialEnding' AND tenant_id=?`, tid) != 1 {
+	if ts.one(`SELECT COUNT(*) FROM klar_notifications WHERE kind='trialEnding' AND json_extract(params,'$.tenantId')=?`, tid) != 1 {
 		t.Fatal("no trial ending notification")
 	}
 	run(ends.Add(-47 * time.Hour))
-	if ts.one(`SELECT COUNT(*) FROM notifications WHERE kind='trialEnding' AND tenant_id=?`, tid) != 1 {
+	if ts.one(`SELECT COUNT(*) FROM klar_notifications WHERE kind='trialEnding' AND json_extract(params,'$.tenantId')=?`, tid) != 1 {
 		t.Fatal("the warning repeats")
 	}
 	run(ends.Add(time.Hour))
-	if ts.oneText(`SELECT status||plan_key FROM tenants WHERE id=?`, tid) != "activefree" || ts.one(`SELECT COUNT(*) FROM notifications WHERE kind='trialMovedToFree' AND tenant_id=?`, tid) != 1 {
+	if ts.oneText(`SELECT status||plan_key FROM tenants WHERE id=?`, tid) != "activefree" || ts.one(`SELECT COUNT(*) FROM klar_notifications WHERE kind='trialMovedToFree' AND json_extract(params,'$.tenantId')=?`, tid) != 1 {
 		t.Fatalf("not moved to Free: %s", ts.oneText(`SELECT status||plan_key FROM tenants WHERE id=?`, tid))
 	}
 	// The paid branch: a trial with a card becomes active and gets its first invoice.

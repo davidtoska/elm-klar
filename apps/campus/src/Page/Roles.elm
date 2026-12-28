@@ -4,7 +4,6 @@ module Page.Roles exposing (Model, Msg, init, update, view)
 page has no way to change them and a caption says so.
 -}
 
-import Api
 import Api.Admin exposing (Roles)
 import Context exposing (Context)
 import Copy
@@ -26,7 +25,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Roles)
+    = Got (Result Remote.Problem Roles)
     | Reload
     | MatrixMsg PermissionMatrix.Msg
 

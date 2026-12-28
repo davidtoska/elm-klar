@@ -5,7 +5,6 @@ revenue, the invoices, the statement of open items for a range of dates, the his
 documents and changes, and the notes edited in place. The form is `Page.CustomerForm`.
 -}
 
-import Api
 import Api.Customers
 import Api.Invoices
 import Api.Json
@@ -17,6 +16,7 @@ import Copy.Reminders as R
 import Copy.Trail
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -63,14 +63,14 @@ type alias Model =
     , invoiceTable : Table.State Int
     , statementTable : Table.State Int
     , notes : InlineEdit.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDetail (Result Api.Failure Api.Customers.Detail)
-    | GotInvoices (Result Api.Failure ( List Api.Invoices.InvoiceRow, Int ))
-    | GotStatement ( String, String ) (Result Api.Failure Api.Customers.Statement)
+    = GotDetail (Result Remote.Problem Api.Customers.Detail)
+    | GotInvoices (Result Remote.Problem ( List Api.Invoices.InvoiceRow, Int ))
+    | GotStatement ( String, String ) (Result Remote.Problem Api.Customers.Statement)
     | Reload
     | ReloadInvoices
     | ReloadStatement
@@ -79,7 +79,7 @@ type Msg
     | InvoiceTableMsg Table.Msg
     | StatementTableMsg Table.Msg
     | NotesMsg InlineEdit.Msg
-    | NotesSaved (Result Api.Failure Api.Customers.Customer)
+    | NotesSaved (KlarApi.Reply Api.Customers.Customer)
 
 
 init : Settings -> String -> Int -> String -> ( Model, Cmd Msg )
@@ -98,7 +98,7 @@ init settings seed id query =
       , invoiceTable = Table.init "customer-invoice-table"
       , statementTable = Table.init "customer-statement-table"
       , notes = InlineEdit.init "customer-notes" ""
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
       }
     , Cmd.batch [ loadDetail id, loadInvoices id, loadStatement id days ]
     )
@@ -211,7 +211,7 @@ loadStatement id days =
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
-update _ msg model =
+update settings msg model =
     case msg of
         GotDetail result ->
             let
@@ -299,52 +299,43 @@ update _ msg model =
 
                 startsSaving =
                     InlineEdit.isSaving notes && not (InlineEdit.isSaving model.notes)
-
-                ( key, keys ) =
-                    Api.takeKey model.keys
             in
             case ( startsSaving, InlineEdit.pending notes, Remote.toMaybe model.detail ) of
                 ( True, Just text, Just detail ) ->
-                    ( { model | notes = notes, keys = keys }
-                    , Cmd.batch
-                        [ Cmd.map NotesMsg cmd
-                        , Api.request
-                            { method = "PUT"
-                            , path = "/api/customers/" ++ String.fromInt model.id
-                            , key = key
-                            , body = Just (Api.Customers.encode (withNotes text detail.customer))
-                            , decoder = Api.Customers.customerDecoder
-                            , toMsg = NotesSaved
-                            }
-                        ]
-                    , NoEffect
-                    )
+                    let
+                        ( keys, send ) =
+                            Ui.write (Settings.locale settings)
+                                { method = "PUT"
+                                , url = "/api/customers/" ++ String.fromInt model.id
+                                , body = Just (Api.Customers.encode (withNotes text detail.customer))
+                                }
+                                Api.Customers.customerDecoder
+                                NotesSaved
+                                model.keys
+                    in
+                    ( { model | notes = notes, keys = keys }, Cmd.batch [ Cmd.map NotesMsg cmd, send ], NoEffect )
 
                 _ ->
                     ( { model | notes = notes }, Cmd.map NotesMsg cmd, NoEffect )
 
-        NotesSaved (Ok saved) ->
-            ( { model
-                | notes = InlineEdit.saved model.notes
-                , keys = Api.settleKey (Ok saved) model.keys
-                , detail = Remote.map (\d -> { d | customer = saved }) model.detail
-              }
-            , loadDetail model.id
-            , NoEffect
-            )
+        NotesSaved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok saved ) ->
+                    ( { model
+                        | notes = InlineEdit.saved model.notes
+                        , keys = keys
+                        , detail = Remote.map (\d -> { d | customer = saved }) model.detail
+                      }
+                    , loadDetail model.id
+                    , NoEffect
+                    )
 
-        NotesSaved (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, Unauthorized )
+                ( keys, Err failure ) ->
+                    if KlarApi.sessionEnded failure then
+                        ( { model | keys = keys }, Cmd.none, Unauthorized )
 
-            else
-                ( { model
-                    | notes = InlineEdit.failed (Api.toProblem failure) model.notes
-                    , keys = Api.settleKey (Err failure) model.keys
-                  }
-                , Cmd.none
-                , NoEffect
-                )
+                    else
+                        ( { model | notes = InlineEdit.failed failure model.notes, keys = keys }, Cmd.none, NoEffect )
 
 
 nokMinor : Int -> Money.Money

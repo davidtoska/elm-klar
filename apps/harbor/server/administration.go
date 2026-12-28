@@ -47,6 +47,17 @@ func (c *Ctx) getPreferences() (any, error) {
 	return prefs, nil
 }
 
+// quietWhenKept leaves the log alone when the count says that what is saved is already kept: the page
+// sends the same choice, views or draft again with a new key after an answer that was lost.
+func (c *Ctx) quietWhenKept(count string, args ...any) error {
+	n := 0
+	e := c.db.QueryRow(count, args...).Scan(&n)
+	if n > 0 {
+		c.kc.NoAudit()
+	}
+	return e
+}
+
 // putPreferences takes any of locale, mode and density; each must be one of its tokens, and a
 // key that is left out keeps its stored value.
 func (c *Ctx) putPreferences() (any, error) {
@@ -67,6 +78,9 @@ func (c *Ctx) putPreferences() (any, error) {
 		current[key] = value
 	}
 	text := encoded(current)
+	if e = c.quietWhenKept(`SELECT count(*) FROM preferences WHERE org=? AND actor=? AND json=?`, c.a.Org, c.a.ID, text); e != nil {
+		return nil, e
+	}
 	if _, e = c.db.Exec(`INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(org,actor) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, text); e != nil {
 		return nil, e
 	}

@@ -160,6 +160,9 @@ func verifyDomain(c *Ctx) (any, error) {
 	if _, err := c.DB.Exec(`UPDATE domains SET status=?,checked_at=? WHERE id=?`, status, stamp(c.Now()), id); err != nil {
 		return nil, err
 	}
+	if status == d.Status {
+		return c.asItIs(c.loadDomain(id)) // another look that found the same: only its time is new
+	}
 	if err := c.audit("domain.verify", "domain", id, c.User.Name+" checked the domain "+d.Name+": "+status, map[string]any{"status": status}); err != nil {
 		return nil, err
 	}

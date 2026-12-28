@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Copy
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Popover as Popover
@@ -31,7 +32,7 @@ type alias State =
 type Msg
     = PopoverMsg Popover.Msg
     | SelectMsg (Select.Msg Int)
-    | Got String (Result Api.Failure (List Kb.Article))
+    | Got String (Result Remote.Problem (List Kb.Article))
     | Open
     | Retry
 
@@ -127,7 +128,7 @@ update context msg state =
                         stay { state | found = Remote.Loaded list } Cmd.none
 
                     Err error ->
-                        { state = { state | found = Remote.settle state.found (Err error.problem) }, cmd = Cmd.none, insert = Nothing, expired = Api.expired error }
+                        { state = { state | found = Remote.settle state.found (Err error) }, cmd = Cmd.none, insert = Nothing, expired = KlarApi.sessionEnded error }
 
         Retry ->
             stay { state | found = Remote.Loading } (fetch context state.text)

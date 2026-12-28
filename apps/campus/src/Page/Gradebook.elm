@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.ConflictResolver as ConflictResolver
 import Klar.DataGrid as Grid
 import Klar.Remote as Remote exposing (Remote)
@@ -42,7 +43,7 @@ init context nonce id =
       , changed = False
       , failure = Nothing
       , sent = []
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       , tab = Tabs.init "gradebook-tabs" ScoresTab
       , final = final
       , finalSeen = False
@@ -76,19 +77,19 @@ startSave : Context -> Model -> ( Model, Cmd Msg, Effect )
 startSave context model =
     if canSave context model then
         let
-            ( key, keys ) =
-                Api.takeKey model.keys
+            ( keys, sending ) =
+                Api.write
+                    { language = Context.language context.settings
+                    , method = "PUT"
+                    , path = "/api/sections/" ++ String.fromInt model.id ++ "/scores"
+                    , body = Just (Encode.object [ ( "cells", Encode.list identity (cellsToSend context model) ) ])
+                    , decoder = Scores.bookDecoder
+                    , toMsg = Saved
+                    }
+                    model.keys
         in
         ( { model | busy = True, failure = Nothing, sent = unsavedKeys context model, keys = keys }
-        , Api.request
-            { language = Context.language context.settings
-            , method = "PUT"
-            , path = "/api/sections/" ++ String.fromInt model.id ++ "/scores"
-            , key = key
-            , body = Just (Encode.object [ ( "cells", Encode.list identity (cellsToSend context model) ) ])
-            , decoder = Scores.bookDecoder
-            , toMsg = Saved
-            }
+        , sending
         , ClearNotices
         )
 
@@ -270,7 +271,22 @@ step context msg model =
             else
                 ( model, Cmd.none, NoEffect )
 
-        Saved (Ok book) ->
+        Saved reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            saved context result { model | keys = keys }
+
+
+saved : Context -> Result Remote.Problem Scores.Book -> Model -> ( Model, Cmd Msg, Effect )
+saved context result model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case result of
+        Ok book ->
             let
                 ( final, finalCmd ) =
                     Final.refresh context model.final
@@ -284,7 +300,6 @@ step context msg model =
                         , changed = False
                         , pending = Dict.empty
                         , conflict = Nothing
-                        , keys = Api.settleKey (Ok book) model.keys
                     }
             in
             ( { done | grid = Grid.accept (attributes context done) done.grid }
@@ -292,16 +307,19 @@ step context msg model =
             , Notice (text locale "Poeng lagret" "Scores saved") (Plural.count locale (List.length model.sent) { nb = ( "celle", "celler" ), en = ( "cell", "cells" ) })
             )
 
-        Saved (Err failure) ->
+        Err failure ->
             let
+                late =
+                    Remote.kind failure == Remote.conflict
+
                 conflict =
-                    failure.status == 409 && failure.code == "conflict"
+                    late && KlarApi.code failure == "conflict"
 
                 cells =
-                    Scores.conflictCells failure.body
+                    Api.current Scores.conflictDecoder failure |> Maybe.withDefault []
 
                 refused =
-                    refusals model failure.fields
+                    refusals model (KlarApi.fields failure)
 
                 -- the first refused cell gets the focus, so its panel is open beside the message
                 ( grid, focusCmd ) =
@@ -315,7 +333,6 @@ step context msg model =
             ( { model
                 | busy = False
                 , grid = grid
-                , keys = Api.settleKey (Err failure) model.keys
                 , changed = conflict && List.isEmpty cells
                 , conflict =
                     if conflict && not (List.isEmpty cells) then
@@ -329,24 +346,21 @@ step context msg model =
                         Nothing
 
                     else
+                        -- the sentences of the cells say what is wrong, and where
                         Just
-                            (if String.isEmpty failure.message then
-                                text locale "Kunne ikke lagre." "Could not save."
+                            (if List.isEmpty refused then
+                                Api.reason locale failure
 
                              else
-                                String.join " " (failure.message :: List.map Tuple.second refused)
+                                String.join " " (List.map Tuple.second refused)
                             )
               }
-            , if failure.status == 409 then
+            , if late then
                 load context model.id
 
               else
                 Cmd.map GridMsg focusCmd
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
+            , Ui.ended result
             )
 
 

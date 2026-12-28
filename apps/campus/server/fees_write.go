@@ -378,12 +378,12 @@ func (s *Server) paymentCreate(c *Ctx) (any, error) {
 	if err = c.settle(v.ID); err != nil {
 		return nil, err
 	}
-	what := fmt.Sprintf("Payment of %s %s on %s", minor(in.Amount), v.Currency, v.Number)
-	if err = c.Audit("payment.create", "invoice", v.ID, what, nil); err != nil {
+	paid := minor(in.Amount) + " " + v.Currency
+	if err = c.Audit("payment.create", "invoice", v.ID, "Payment of "+paid+" on "+v.Number, nil); err != nil {
 		return nil, err
 	}
 	if c.User.Role != roleBursar { // the bursar knows what the bursar recorded
-		if err = notifyRole(c.DB, c.Now(), roleBursar, "paymentReceived", "Payment received: "+v.Number, what, fmt.Sprintf("/fees/invoices/%d", v.ID)); err != nil {
+		if err = notifyRole(c.DB, c.Now(), roleBursar, "paymentReceived", map[string]any{"number": v.Number, "sum": paid}, "invoice", v.ID); err != nil {
 			return nil, err
 		}
 	}

@@ -40,19 +40,14 @@ func (s *Server) routes() {
 // registerTable is the route table: every API route that needs a session, each with the
 // permission it needs.
 func (s *Server) registerTable() {
-	s.write("PUT /api/preferences", anySignedIn, s.savePreferences)
 	s.write("PUT /api/preferences/ui", anySignedIn, s.saveUI)
 	s.write("PUT /api/session/password", anySignedIn, s.changePassword)
 	s.read("GET /api/rules", anySignedIn, s.rules)
 	s.read("GET /api/changes", anySignedIn, s.changes)
-	s.read("GET /api/notifications", anySignedIn, s.notificationList)
-	s.write("POST /api/notifications/read", anySignedIn, s.notificationRead)
 	s.read("GET /api/orders", "order.read", s.orderList)
 	s.read("GET /api/orders/export.csv", "export.csv", s.orderExport)
 	s.read("GET /api/vehicles/export.csv", "export.csv", s.vehicleExport)
 	s.write("POST /api/orders/bulk", "order.write", s.ordersBulk)
-	s.read("GET /api/views/{list}", anySignedIn, s.viewsGet)
-	s.write("PUT /api/views/{list}", anySignedIn, s.viewsPut)
 	s.read("GET /api/orders/{id}", "order.read", s.orderDetail)
 	s.write("POST /api/orders", "order.write", s.orderCreate)
 	s.upload("POST /api/imports", "order.import", maxImportBytes, s.importCreate)

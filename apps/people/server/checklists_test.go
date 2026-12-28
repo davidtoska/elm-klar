@@ -230,7 +230,11 @@ func TestDecisionLoopsOnce(t *testing.T) {
 	if got := r.hr.write("POST", path, map[string]any{"label": "Nonsense"}); got.status != 422 {
 		t.Fatalf("an unknown label: %d", got.status)
 	}
-	got := r.hr.write("POST", path, map[string]any{"label": "Extended"})
+	steps := len(detail(t, r.hr, run["id"])["steps"].([]any))
+	if got := r.hr.write("POST", path, map[string]any{"label": "Extended", "steps": steps - 1}); got.status != 409 || got.body["code"] != "movedOn" {
+		t.Fatalf("an answer to the step before: %d %s", got.status, got.raw)
+	}
+	got := r.hr.write("POST", path, map[string]any{"label": "Extended", "steps": steps})
 	if got.status != 200 || got.body["activeNode"] != "month1" {
 		t.Fatalf("extended: %d %s", got.status, got.raw)
 	}

@@ -6,7 +6,7 @@ parameter of the list, the whole query in the address and the CSV link with the 
 Three states per row: fulfilment (the record's status), financial and exception (its flags).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Delivery as Delivery
 import Api.Records exposing (Action)
 import Command
@@ -33,6 +33,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -42,6 +43,7 @@ import Route
 import Ui
 import Url.Builder
 import Views
+import Wish exposing (Wish)
 
 
 type alias Row =
@@ -72,7 +74,7 @@ type alias Model =
     , pending : List String
     , released : Maybe ( String, List Delivery.Released )
     , action : String
-    , sequence : Int
+    , wish : Wish
     , create : Maybe Action
     }
 
@@ -80,14 +82,14 @@ type alias Model =
 type Msg
     = ViewsMsg Views.Msg
     | ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Row, Maybe Action ))
     | SetQuick String
     | ClearFilters
     | Ask String
     | ConfirmRelease
     | CancelRelease
     | DialogMsg ConfirmDialog.Msg
-    | ReleaseReply (Result Failure (List Delivery.Released))
+    | ReleaseReply (Result Remote.Problem (List Delivery.Released))
     | DismissReleased
     | NoOp
 
@@ -111,7 +113,7 @@ init =
     , pending = []
     , released = Nothing
     , action = "release"
-    , sequence = 0
+    , wish = Wish.first
     , create = Nothing
     }
 
@@ -153,8 +155,8 @@ update ctx env msg model =
                 ( views, Views.Stay ) ->
                     ( { model | views = views }, Cmd.none, Ok Nothing )
 
-                ( _, Views.SignedOut ) ->
-                    ( model, Cmd.none, Err () )
+                ( views, Views.SignedOut ) ->
+                    ( { model | views = views }, Cmd.none, Err () )
 
         ListMsg inner ->
             follow env model (ServerList.update inner model.list)
@@ -162,11 +164,11 @@ update ctx env msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, create ) ->
                     follow env { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -184,14 +186,14 @@ update ctx env msg model =
                         ( dialog, cmd ) =
                             ConfirmDialog.open "orders-release" model.dialog
                     in
-                    ( { model | dialog = dialog, pending = ids, released = Nothing, action = action }, Cmd.map DialogMsg cmd, Ok Nothing )
+                    ( { model | dialog = dialog, pending = ids, released = Nothing, action = action, wish = Wish.next model.wish }, Cmd.map DialogMsg cmd, Ok Nothing )
 
                 _ ->
                     ( model, Cmd.none, Ok Nothing )
 
         ConfirmRelease ->
-            ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
-            , Delivery.bulk env.scope "orders" model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ String.fromInt model.sequence) model.pending ReleaseReply
+            ( { model | dialog = ConfirmDialog.setBusy model.dialog }
+            , Delivery.bulk env.scope "orders" model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ Wish.number model.wish) model.pending ReleaseReply
             , Ok Nothing
             )
 
@@ -223,11 +225,14 @@ update ctx env msg model =
             ( refreshed, Cmd.batch [ closeCmd, listCmd, Klar.focus "orders-release-result" NoOp ], out )
 
         ReleaseReply (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, Err () )
+            ( { model | dialog = ConfirmDialog.setFailed failure model.dialog }
+            , Cmd.none
+            , if Api.endsSession failure then
+                Err ()
 
-            else
-                ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Ok Nothing )
+              else
+                Ok Nothing
+            )
 
         DismissReleased ->
             ( { model | released = Nothing }, Klar.focus "orders-search" NoOp, Ok Nothing )
@@ -294,29 +299,24 @@ quickOf params =
 {-| The server's names: `late=true` is the time filter every dated kind has, the others are
 `quick=<name>`.
 -}
-serverParams : List ( String, String ) -> List Url.Builder.QueryParameter
+serverParams : List ( String, String ) -> List ( String, String )
 serverParams params =
     case quickOf params of
         "late" ->
-            Url.Builder.string "late" "true" :: Narrowed.parameters (List.filter (\( name, _ ) -> name /= "quick") params)
+            ( "late", "true" ) :: List.filter (\( name, _ ) -> name /= "quick") params
 
         _ ->
-            Narrowed.parameters params
+            params
 
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    case serverParams request.params of
-        [] ->
-            Api.listUrl "orders" request.query
-
-        own ->
-            Api.listUrl "orders" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
+    Api.listUrl "orders" { request | params = serverParams request.params }
 
 
 exportPath : Model -> String
 exportPath model =
-    Url.Builder.relative [ "orders", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: serverParams (ServerList.params model.list))
+    Url.Builder.relative [ "orders", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: Narrowed.parameters (serverParams (ServerList.params model.list)))
 
 
 answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )

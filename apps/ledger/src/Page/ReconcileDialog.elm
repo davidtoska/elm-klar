@@ -14,9 +14,9 @@ import Copy
 import Copy.ReconcileParts as T
 import Dict
 import Html exposing (Html)
-import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -52,9 +52,9 @@ type alias Model =
     , rows : List Split.Row
     , query : String
     , results : Remote (List Invoices.InvoiceRow)
-    , failure : Maybe Api.Failure
+    , failure : Maybe String
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -68,7 +68,7 @@ type Msg
     = NoOp
     | ModalMsg Modal.Msg
     | Close
-    | GotMeta (Result Api.Failure Lines.Meta)
+    | GotMeta (Result Remote.Problem Lines.Meta)
     | AccountMsg (Select.Msg String)
     | VatMsg (Select.Msg String)
     | MemoInput String
@@ -78,10 +78,10 @@ type Msg
     | AddRow
     | RemoveRow Int
     | Query String
-    | Searched String (Result Api.Failure ( List Invoices.InvoiceRow, Int ))
+    | Searched String (Result Remote.Problem ( List Invoices.InvoiceRow, Int ))
     | Pick Invoices.InvoiceRow
     | Submit
-    | Done Int (Result Api.Failure R.Detail)
+    | Done Int (KlarApi.Reply R.Detail)
 
 
 init : String -> Model
@@ -98,7 +98,7 @@ init seed =
     , results = Remote.NotAsked
     , failure = Nothing
     , busy = False
-    , keys = Api.initKeys (seed ++ "-parts")
+    , keys = KlarApi.keys (seed ++ "-parts")
     }
 
 
@@ -204,7 +204,7 @@ update settings msg model =
             same { model | meta = Remote.Loaded meta }
 
         GotMeta (Err failure) ->
-            ( { model | meta = Remote.Failed (Api.toProblem failure) }, Cmd.none, unauthorized failure )
+            ( { model | meta = Remote.Failed failure }, Cmd.none, unauthorized failure )
 
         AccountMsg inner ->
             let
@@ -252,7 +252,7 @@ update settings msg model =
                         same { model | results = Remote.Loaded items }
 
                     Err failure ->
-                        ( { model | results = Remote.Failed (Api.toProblem failure) }, Cmd.none, unauthorized failure )
+                        ( { model | results = Remote.Failed failure }, Cmd.none, unauthorized failure )
 
         Pick invoice ->
             case model.line of
@@ -288,11 +288,11 @@ update settings msg model =
                                         model
 
                                 Nothing ->
-                                    same { model | failure = Just (local (T.chooseAccount locale)) }
+                                    same { model | failure = Just (T.chooseAccount locale) }
 
                         Splitting ->
                             if Split.difference minor model.rows /= 0 then
-                                same { model | failure = Just (local (T.differenceText locale (leftText locale (Split.difference minor model.rows)))) }
+                                same { model | failure = Just (T.differenceText locale (leftText locale (Split.difference minor model.rows))) }
 
                             else
                                 case Split.toParts minor model.rows of
@@ -300,15 +300,15 @@ update settings msg model =
                                         send locale parts model
 
                                     Err _ ->
-                                        same { model | failure = Just (local (T.noRows locale)) }
+                                        same { model | failure = Just (T.noRows locale) }
 
                         Finding ->
                             same model
 
-        Done id result ->
+        Done id reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok detail ->
@@ -322,33 +322,28 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | keys = keys, busy = False, failure = Just (partMessage failure) }, Cmd.none, unauthorized failure )
+                    ( { model | keys = keys, busy = False, failure = Just (partMessage locale failure) }, Cmd.none, unauthorized failure )
 
 
-unauthorized : Api.Failure -> Outcome
+unauthorized : Remote.Problem -> Outcome
 unauthorized failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         SignedOut
 
     else
         Stay
 
 
-local : String -> Api.Failure
-local message =
-    { status = 0, code = "local", message = message, fields = Dict.empty, body = Encode.null }
-
-
 {-| The first message of a refused part, else the message of the answer.
 -}
-partMessage : Api.Failure -> Api.Failure
-partMessage failure =
-    case Dict.toList failure.fields |> List.filter (\( k, _ ) -> String.startsWith "parts" k) |> List.head of
+partMessage : Locale -> Remote.Problem -> String
+partMessage locale failure =
+    case Dict.toList (KlarApi.fields failure) |> List.filter (\( k, _ ) -> String.startsWith "parts" k) |> List.head of
         Just ( _, message ) ->
-            { failure | message = message }
+            message
 
         Nothing ->
-            failure
+            Api.explain locale failure
 
 
 amountId : Int -> String
@@ -379,20 +374,14 @@ send locale parts model =
     case ( model.line, model.busy ) of
         ( Just line, False ) ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, cmd ) =
+                    Ui.write locale
+                        { method = "POST", url = "/api/bank/transactions/" ++ String.fromInt line.id ++ "/match", body = Just (R.encodeMatch line.version parts) }
+                        R.detailDecoder
+                        (Done line.id)
+                        model.keys
             in
-            ( { model | busy = True, keys = keys, failure = Nothing }
-            , Api.requestIn locale
-                { method = "POST"
-                , path = "/api/bank/transactions/" ++ String.fromInt line.id ++ "/match"
-                , key = key
-                , body = Just (R.encodeMatch line.version parts)
-                , decoder = R.detailDecoder
-                , toMsg = Done line.id
-                }
-            , Stay
-            )
+            ( { model | busy = True, keys = keys, failure = Nothing }, cmd, Stay )
 
         _ ->
             ( model, Cmd.none, Stay )
@@ -473,7 +462,7 @@ body settings model =
         failure =
             case model.failure of
                 Just f ->
-                    [ Alert.view [ Alert.tone Theme.Danger, Alert.id "reconcile-dialog-failure", Alert.settings settings ] f.message ]
+                    [ Alert.view [ Alert.tone Theme.Danger, Alert.id "reconcile-dialog-failure", Alert.settings settings ] f ]
 
                 Nothing ->
                     []

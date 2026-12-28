@@ -6,7 +6,6 @@ departments, leave requests: the first three of each kind and "All results"), an
 last five records that were opened.
 -}
 
-import Api exposing (Failure)
 import Api.Home exposing (SearchResult)
 import Copy.Leave as C
 import Klar.CommandPalette as CommandPalette
@@ -47,7 +46,7 @@ type alias Model =
 type Msg
     = Open
     | Inner CommandPalette.Msg
-    | GotHits String (Result Failure SearchResult)
+    | GotHits String (Result Remote.Problem SearchResult)
     | Retry
     | OpenHelp
     | HelpMsg ShortcutHelp.Msg
@@ -104,7 +103,7 @@ update lang msg model =
         GotHits asked result ->
             -- An answer to a text that is no longer the palette's comes too late.
             if asked == String.trim (CommandPalette.query model.palette) then
-                ( { model | hits = Ui.settle model.hits result }, Cmd.none, Ui.expired result )
+                ( { model | hits = Remote.settle model.hits result }, Cmd.none, Ui.expired result )
 
             else
                 ( model, Cmd.none, False )

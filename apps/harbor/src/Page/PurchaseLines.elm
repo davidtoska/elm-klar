@@ -6,7 +6,7 @@ to remove a line, and Save as ONE `set-lines` command. The server checks every l
 answers `lines.<n>.<field>`; each problem is put on its cell and listed above the grid.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records
 import Api.Supply exposing (Line)
 import Context exposing (Context)
@@ -18,6 +18,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Date as Date
@@ -30,6 +31,7 @@ import Klar.Select as Select
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Url.Builder
+import Wish exposing (Wish)
 
 
 type alias Row =
@@ -48,7 +50,7 @@ type alias Model =
     , base : List Row
     , next : Int
     , saving : Bool
-    , sequence : Int
+    , wish : Wish
     , problems : List { field : String, message : String }
     , cells : List { field : String, row : String, column : Grid.ColumnId }
     , notice : Maybe String
@@ -60,9 +62,9 @@ type alias Model =
 type Msg
     = GridMsg Grid.Msg
     | ProductMsg (Select.Msg String)
-    | Found String (Result Failure (List (Select.Option String)))
+    | Found String (Result Remote.Problem (List (Select.Option String)))
     | Save
-    | SaveReply (Result Failure Api.Records.Outcome)
+    | SaveReply (Result Remote.Problem Api.Records.Outcome)
     | Remove String
     | Discard
     | FocusCell String
@@ -72,7 +74,7 @@ type Msg
 type Out
     = Idle
     | Saved
-    | Unauthorized Failure
+    | Unauthorized Remote.Problem
 
 
 type alias Problem =
@@ -91,7 +93,7 @@ type alias Config msg =
 
 init : String -> Model
 init id =
-    { grid = Grid.init id, rows = [], base = [], next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked }
+    { grid = Grid.init id, rows = [], base = [], next = 1, saving = False, wish = Wish.first, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked }
 
 
 rowsOf : List Line -> List Row
@@ -264,7 +266,7 @@ update ctx currency env msg model =
                         ( { model | found = Remote.settle model.found (Ok options) }, Cmd.none, Idle )
 
                     Err failure ->
-                        ( { model | found = Remote.settle model.found (Err (Api.failureProblem failure)) }, Cmd.none, Idle )
+                        ( { model | found = Remote.settle model.found (Err failure) }, Cmd.none, Idle )
 
         Remove id ->
             let
@@ -288,33 +290,31 @@ update ctx currency env msg model =
                     sent =
                         current attrs model
 
-                    id =
-                        String.join "-" [ env.keySeed, String.replace "/" "-" env.path, String.fromInt env.revision, String.fromInt model.sequence ]
+                    key =
+                        String.join "-" [ env.keySeed, "lines", Wish.number model.wish ]
 
-                    body =
-                        E.object
-                            [ ( "id", E.string id )
-                            , ( "action", E.string "set-lines" )
-                            , ( "revision", E.int env.revision )
-                            , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list encodeRow sent)) ) ] )
-                            ]
+                    parts =
+                        [ ( "action", E.string "set-lines" )
+                        , ( "revision", E.int env.revision )
+                        , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list encodeRow sent)) ) ] )
+                        ]
                 in
-                ( { model | saving = True, sequence = model.sequence + 1, notice = Nothing, rows = sent, grid = Grid.accept attrs model.grid }
-                , Api.command id (env.scope env.path) body Api.Records.outcomeDecoder SaveReply
+                ( { model | saving = True, notice = Nothing, rows = sent, grid = Grid.accept attrs model.grid }
+                , Api.repeatable key (env.scope env.path) parts Api.Records.outcomeDecoder SaveReply
                 , Idle
                 )
 
         SaveReply (Ok _) ->
-            ( { model | saving = False, base = model.rows, problems = [], cells = [] }, Cmd.none, Saved )
+            ( { model | saving = False, wish = Wish.next model.wish, base = model.rows, problems = [], cells = [] }, Cmd.none, Saved )
 
         SaveReply (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( { model | saving = False }, Cmd.none, Unauthorized failure )
 
             else
                 let
                     found =
-                        Dict.toList failure.fields |> List.filterMap (lineProblem model.rows)
+                        Dict.toList (KlarApi.fields failure) |> List.filterMap (lineProblem model.rows)
 
                     grid =
                         Grid.rejected attrs (List.map (\f -> { row = f.row, column = f.column, problem = f.message }) found) model.grid

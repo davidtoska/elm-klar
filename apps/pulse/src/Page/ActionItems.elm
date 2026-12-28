@@ -6,7 +6,6 @@ with many. Won't fix asks for the reason first, and marking done can be undone.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Postmortems as Postmortems exposing (ActionItem, Summary)
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Incidents
@@ -14,6 +13,7 @@ import Copy.Postmortems as Copy
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -58,16 +58,16 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , pending : Maybe ( String, List ( String, E.Value ) )
     , busy : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg ActionItem)
-    | Got ServerList.Request (Result Api.Failure (ServerList.Answer ActionItem))
-    | GotSummary (Result Api.Failure Summary)
+    | Got ServerList.Request (Result Remote.Problem (ServerList.Answer ActionItem))
+    | GotSummary (Result Remote.Problem Summary)
     | RetrySummary
-    | GotPeople (Result Api.Failure (List (Select.Option Int)))
+    | GotPeople (Result Remote.Problem (List (Select.Option Int)))
     | RetryPeople
     | One String ActionItem
     | AskWontfix ActionItem
@@ -77,8 +77,8 @@ type Msg
     | PersonMsg (Select.Msg Int)
     | Reason String
     | Apply
-    | Changed (Result Api.Failure ActionItem)
-    | BulkDone String (Result Api.Failure (List Int))
+    | Changed (KlarApi.Reply ActionItem)
+    | BulkDone String (KlarApi.Reply (List Int))
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
 
@@ -109,7 +109,7 @@ init ctx query =
                 , confirm = ConfirmDialog.init "items-confirm"
                 , pending = Nothing
                 , busy = False
-                , counter = 0
+                , keys = KlarApi.keys ctx.keySeed
                 }
                 (if List.isEmpty asked.requests then
                     ServerList.refresh asked.state
@@ -144,7 +144,7 @@ follow ctx model step =
                 (\request ->
                     Api.get (Settings.locale ctx.settings)
                         (Api.listUrl "/action-items" request)
-                        (Catalogue.answerDecoder Postmortems.itemDecoder)
+                        (KlarApi.pageDecoder Postmortems.itemDecoder)
                         (Got request)
                 )
                 step.requests
@@ -173,20 +173,17 @@ update ctx msg model =
     let
         l =
             Settings.locale ctx.settings
-
-        key kind =
-            ctx.keySeed ++ "-" ++ kind ++ "-" ++ String.fromInt model.counter
     in
     case msg of
         ListMsg inner ->
             follow ctx model (ServerList.update inner model.list)
 
         Got request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         Got request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -279,10 +276,11 @@ update ctx msg model =
         Apply ->
             case ( model.dialog, Select.value model.person ) of
                 ( Just (Wontfix item), _ ) ->
-                    ( { model | busy = True, counter = model.counter + 1 }
-                    , Postmortems.changeItem l (key "item") item [ ( "status", E.string "wontfix" ), ( "reason", E.string model.reason ) ] Changed
-                    , []
-                    )
+                    let
+                        ( keys, cmd ) =
+                            Postmortems.changeItem l item [ ( "status", E.string "wontfix" ), ( "reason", E.string model.reason ) ] Changed model.keys
+                    in
+                    ( { model | busy = True, keys = keys }, cmd, [] )
 
                 ( Just (Owner target), Just person ) ->
                     send ctx "assign" (( "ownerId", E.int person ) :: target) { model | busy = True }
@@ -293,45 +291,11 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Changed (Ok _) ->
-            closed ctx (Notify Theme.Success (Copy.changed l)) model
+        Changed reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> changed ctx l result { model | keys = keys })
 
-        Changed (Err failure) ->
-            if Api.endsSession failure then
-                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
-
-            else
-                case Dict.get "reason" failure.fields of
-                    Just text ->
-                        ( { model | busy = False, fieldError = Just text }, Cmd.none, [] )
-
-                    Nothing ->
-                        -- somebody else changed it: the list shows it as it is now
-                        closed ctx (Notify Theme.Danger failure.message) model
-
-        BulkDone action (Ok ids) ->
-            closed ctx
-                (if action == "done" && not (List.isEmpty ids) then
-                    Undoable (Copy.bulkResult l action (List.length ids))
-                        { key = key "undo"
-                        , path = "/action-items/bulk"
-                        , body = E.object [ ( "action", E.string "open" ), ( "ids", E.list E.int ids ) ]
-                        }
-
-                 else
-                    Notify Theme.Success (Copy.bulkResult l action (List.length ids))
-                )
-                { model | list = (ServerList.mapTable Table.clearSelection model.list).state }
-
-        BulkDone _ (Err failure) ->
-            if Api.endsSession failure then
-                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
-
-            else if ConfirmDialog.isOpen model.confirm then
-                ( { model | busy = False, confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
-
-            else
-                ( { model | busy = False }, Cmd.none, [ Notify Theme.Danger (Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message) ] )
+        BulkDone action reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> bulkDone ctx l action result { model | keys = keys })
 
         ConfirmMsg inner ->
             let
@@ -349,6 +313,53 @@ update ctx msg model =
                     ( model, Cmd.none, [] )
 
 
+bulkDone : Context -> Locale -> String -> Result Remote.Problem (List Int) -> Model -> ( Model, Cmd Msg, List Out )
+bulkDone ctx l action result model =
+    case result of
+        Ok ids ->
+            closed ctx
+                (if action == "done" && not (List.isEmpty ids) then
+                    Undoable (Copy.bulkResult l action (List.length ids))
+                        { path = "/action-items/bulk"
+                        , body = E.object [ ( "action", E.string "open" ), ( "ids", E.list E.int ids ) ]
+                        }
+
+                 else
+                    Notify Theme.Success (Copy.bulkResult l action (List.length ids))
+                )
+                { model | list = (ServerList.mapTable Table.clearSelection model.list).state }
+
+        Err failure ->
+            if KlarApi.sessionEnded failure then
+                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
+
+            else if ConfirmDialog.isOpen model.confirm then
+                ( { model | busy = False, confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, [] )
+
+            else
+                ( { model | busy = False }, Cmd.none, [ Notify Theme.Danger (Api.explain l failure) ] )
+
+
+changed : Context -> Locale -> Result Remote.Problem ActionItem -> Model -> ( Model, Cmd Msg, List Out )
+changed ctx l result model =
+    case result of
+        Ok _ ->
+            closed ctx (Notify Theme.Success (Copy.changed l)) model
+
+        Err failure ->
+            if KlarApi.sessionEnded failure then
+                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
+
+            else
+                case Dict.get "reason" (KlarApi.fields failure) of
+                    Just text ->
+                        ( { model | busy = False, fieldError = Just text }, Cmd.none, [] )
+
+                    Nothing ->
+                        -- somebody else changed it: the list shows it as it is now
+                        closed ctx (Notify Theme.Danger (Api.explain l failure)) model
+
+
 openDialog : String -> Dialog -> Model -> ( Model, Cmd Msg, List Out )
 openDialog opener dialog model =
     let
@@ -360,13 +371,14 @@ openDialog opener dialog model =
 
 send : Context -> String -> List ( String, E.Value ) -> Model -> ( Model, Cmd Msg, List Out )
 send ctx action target model =
-    ( { model | counter = model.counter + 1 }
-    , Postmortems.bulk (Settings.locale ctx.settings)
-        (ctx.keySeed ++ "-items-" ++ String.fromInt model.counter)
-        (( "action", E.string action ) :: target)
-        (BulkDone action)
-    , []
-    )
+    let
+        seen =
+            Api.seenRows (ServerList.total model.list) (Remote.withDefault [] (ServerList.rows model.list) |> List.map (\item -> ( item.id, item.version )))
+
+        ( keys, cmd ) =
+            Postmortems.bulk (Settings.locale ctx.settings) (( "action", E.string action ) :: seen :: target) (BulkDone action) model.keys
+    in
+    ( { model | keys = keys }, cmd, [] )
 
 
 {-| After an answer: the dialogs close, the rows and tiles are asked for again, and the person is told.
@@ -381,7 +393,7 @@ closed ctx out model =
             ConfirmDialog.close model.confirm
 
         ( next, cmd, outs ) =
-            reload ctx { model | busy = False, modal = modal, confirm = confirm, pending = Nothing, counter = model.counter + 1 }
+            reload ctx { model | busy = False, modal = modal, confirm = confirm, pending = Nothing }
 
         -- without a dialog the choice came from the menu of a row or the bulk bar: the row moves, the bar goes
         focus =
@@ -458,7 +470,7 @@ view ctx model =
             Settings.locale ctx.settings
 
         csv =
-            "/api" ++ (model.last |> Maybe.map (\request -> Api.listUrl "/action-items/export.csv" { request | offset = 0 }) |> Maybe.withDefault "/action-items/export.csv")
+            "/api" ++ (model.last |> Maybe.map (Api.listUrl "/action-items/export.csv") |> Maybe.withDefault "/action-items/export.csv")
 
         tile id label rule read =
             Stat.view

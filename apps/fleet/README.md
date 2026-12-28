@@ -79,6 +79,10 @@ database seeded under one clock is not adjusted when it is opened under an earli
 
 The server binds to a loopback address only; a proxy in front of it gives TLS and the public name.
 
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`fleet.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 12 moves the preferences, the saved views and the notifications into
+klar-go's tables and drops the application's own; an older build cannot open the file afterwards.
+
 ## Speed
 
 `npm run perf` builds, seeds the full size into a temporary database, starts the server twice and prints every
@@ -211,8 +215,11 @@ the stored answer (`Idempotent-Replay: true`), the same key with another request
 - `GET /api/session`: id, email, name, role, `driverId`, `depotIds`, `permissions`, `preferences`
   (the `{locale, mode, density}` object), `ui` (text, at most 2 KiB), `zone` (arguments of
   `Time.customZone`), `now` (Unix ms), `demo`
-- `PUT /api/preferences`, `PUT /api/preferences/ui`, `PUT /api/session/password` (any signed-in
+- `PUT /api/preferences` (klar-go's: only the fields that are sent change, and the answer is the whole object, `null` in the
+  session for a person who never chose), `PUT /api/preferences/ui`, `PUT /api/session/password` (any signed-in
   user, with a key; the password change ends the user's other sessions), `GET /api/rules`
+- `GET|PUT /api/saved-views/{list}` (klar-go's, `{views, default}`, lists `orders`, `routes` and `exceptions`; `views` is `null`
+  for a person who never saved one)
 - Messages follow `Accept-Language` (`nb`, `no`, `nn` give Norwegian, anything else English); the
   answer carries `Content-Language`. Codes are never translated.
 - `GET /api/orders` (sorts `number, customer, dueOn, status, id`; filters `status, priority, service` as lists, `depot, customer, import` as ids, `planned, cooled, code` as yes/no, `from, to, window=all, q`; `failedOn=<area id>,<weekday, 0 is Monday>,<from>,<to>` for the orders with a failed attempt there and then, whatever happened to them later; `q` of the form `NF-1042` is a number prefix) and `GET /api/orders/{id}` (`order.read`; a driver sees only own orders)
@@ -224,7 +231,7 @@ the stored answer (`Idempotent-Replay: true`), the same key with another request
 - `GET /api/dashboard/tiles|on-time|status|hourly|at-risk|manager?depot=` (`report.read`; one endpoint per dashboard part, F16)
 - `POST /api/imports?customer=<id>` (multipart `file`), `GET /api/imports`, `GET /api/imports/{id}`, `PUT /api/imports/{id}/rows` `{version, rows}`, `POST /api/imports/{id}/commit|discard` `{version}`, `GET /api/imports/{id}/problems.csv`, `GET /api/imports/template.csv` (`order.import`)
 - `GET /api/search?q=` (any signed-in user): orders, customers, routes, drivers and vehicles, at most 8 of each kind, only the kinds the role may read; a driver finds the own routes and their orders
-- The language of messages and files is the one the person saved (`PUT /api/preferences`), else the browser's `Accept-Language`.
+- The language of messages and files is the one the person saved (`PUT /api/preferences`), else the browser's `Accept-Language`. The page does the same: somebody who never chose gets the browser's language, also after somebody else has used the page.
 - `GET|POST /api/users`, `PUT /api/users/{id}`, `POST /api/users/{id}/deactivate|reactivate|password`, `GET /api/roles` (`user.admin`)
 - `GET /api/audit/options` (`audit.read`: users and actions for the filters), `GET /api/audit/export.csv` (`export.csv` too)
 - `GET /api/audit` (`audit.read`: admin and manager)
@@ -236,40 +243,51 @@ Permissions and roles are in `server/perms.go`.
 
 A database seeded days ago is brought to today by the day roll (`server/dayroll*.go`). It runs at startup with `--demo --simulate` and again when the ticker sees the local date change; without `--simulate` the file keeps the day it was seeded on (delete `data/fleet.sqlite*` to seed again). `meta.rolled_to` is the last day rolled to. For each day after it the roll: finishes the days that passed (drafts are cancelled and their orders are due today; the other routes are sent out, their stops recorded with the plan's times and the seed's rates of about 4 % failed and 7 % late, then completed; a failed stop opens its exception); extends every driver's shifts to 14 days ahead from the weekdays the driver worked in at least two of the last four weeks, confirming those within 2 days; tops up each depot's orders for the next 7 days (about four fifths of its recent daily number, through `POST /api/orders` as System); plans a day that has no route for a depot (`/api/plan/{date}/suggest` and `/publish`) for today and tomorrow; on the last day sends out the published routes whose departure has passed and records the stops due before now; resolves as System, with a fitting resolution, exceptions more than 2 hours past due in a depot where no person acted in the last 10 minutes, until at most 6 are open there; and keeps the demo conditions of the Oslo depot true (a free loading bay, one published route whose shift is only planned, a draft route tomorrow). A Sunday has no shifts to plan on, so it has no routes and the last condition may be missing then. While it rebuilds a past day the roll pins the server clock to that day's morning (`Server.pinned`), which is only ever visible at startup, before the server listens.
 
-Notifications (`GET /api/notifications?limit=&unread=1` gives `{items, unread}`, `POST /api/notifications/read` takes `{ids}` or `{all: true}`; own rows only) are written for: an exception opened (the dispatchers of its depot), a route published (its driver), an import committed, a work order due, a calendar plan or standing order whose dates run out within 4 weeks (the day roll; mechanics and dispatchers). `GET /api/changes` names the entity `notification` when the signed-in user has one written since the `since` row. The top bar's bell (`Notices.elm`) shows the unread count; the drawer is a `NotificationCenter`; opening an item marks it read and goes to its record.
+Notifications are klar-go's (`GET /api/notifications` gives `{items, unread}`, `POST /api/notifications/read` and `/dismiss` take `{ids}` and answer the inbox; own rows only). A row holds a kind and the parts of its sentence (`params`), and the client words it in the reader's language (`Copy/Notices.elm`); rows from before migration 12 hold an English `title` and `body`, which are translated. They are written for: an exception opened (the dispatchers of its depot), a route published (its driver), an import committed, a work order due, a calendar plan or standing order whose dates run out within 4 weeks (the day roll; mechanics and dispatchers). Every answer of `GET /api/changes` says how many are unread and the id of the newest (`unread`, `newestNotification`); the bell (`Notices.elm`) reads the inbox again when it shows anything else, once per answer. The drawer is a `NotificationCenter`; opening an item marks it read and goes to its record, and an item can be dismissed.
 
 ## Migrations
 
 1 `core`, 2 `route version`, 3 `infra` (F1: `idempotency` and `audit_log` made again in
 their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 `planning_rules`), 4 `auth` (F2: `users` with `password`, `active`, `version`; `sessions` by
-`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). 7 `closeout` (D1: `vehicle_checks`, `route_closeouts`), 8 `driver_seen` (D2: what the driver last saw of a changed route). 9 `notes` (D6), 10 `speed` (F34: the indexes the full seed asked for). Migrations are never edited once committed. 6 `klar_tables` (K1: audit rows move to `klar_audit`; `audit_log`, `sessions` and `idempotency` are dropped).
+`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). 7 `closeout` (D1: `vehicle_checks`, `route_closeouts`), 8 `driver_seen` (D2: what the driver last saw of a changed route). 9 `notes` (D6), 10 `speed` (F34: the indexes the full seed asked for). 12 `personal` (27 Dec 2026: `preferences`, `saved_views` and `notifications` move to klar-go's `klar_preferences`, `klar_saved_views` and `klar_notifications`; the interface text of `PUT /api/preferences/ui` gets the table `user_ui`; the notifications are numbered afresh in the order they came). Migrations are never edited once committed. 6 `klar_tables` (K1: audit rows move to `klar_audit`; `audit_log`, `sessions` and `idempotency` are dropped).
 
 ### On klar-go (K1, 16 Dec 2026)
 
-The server's frame (open and migrate, sign-in and sessions, permissions per route, request checks, one transaction per change, Idempotency-Key replay, audit, lists, error body, headers, the built client) is the `klar-go` package. It keeps `schema_migrations`, `klar_sessions`, `klar_idempotency` and `klar_audit` in Fleet's database; Fleet reads only `klar_audit`. Non-test Go in `server/`: 9 934 lines before, 9 372 after.
+The server's frame (open and migrate, sign-in and sessions, permissions per route, request checks, one transaction per change, Idempotency-Key replay, audit, lists, error body, headers, the built client) is the `klar-go` package. It keeps `schema_migrations`, `klar_sessions`, `klar_idempotency`, `klar_audit`, `klar_preferences`, `klar_saved_views` and `klar_notifications` in Fleet's database; Fleet reads `klar_audit`, and looks in `klar_notifications` for a notice that is unread already. Non-test Go in `server/`: 9 934 lines before, 9 372 after.
 
-The application no longer wraps the App: `Content-Language`, the saved language (`Config.Language`), `App.Serve`, inline files and a fact that outlives a refusal (`Ctx.OnRefusal`) are all in klar-go.
+The application no longer wraps the App: `Content-Language`, the language a person saved, `App.Serve`, inline files and a fact that outlives a refusal (`Ctx.OnRefusal`) are all in klar-go.
 
-## Against the bar (plan section 11), measured 24 Dec 2026, line, test and case counts 26 Dec
+### On `Klar.Api` (27 Dec 2026)
+
+`src/Transport.elm` is the one module that sends. `Klar.Api` makes the requests, reads every answer as a `Remote.Problem` and
+keeps the `Idempotency-Key`s: each page has one `Keys`, started from the seed of the visit, and `settle` says after every answer
+whether the key is kept for a retry (a dialog that is opened again, and a button that means "whatever there is to do now", take
+new ones: `Klar.Api.newKeys`, `Api.writeAnew`). A file has a key of its own (`newKey`), and so has a recording of the driver that waits
+for the network (`src/Outbox.elm`). `src/Api.elm` holds `get`, `write` and the shared records. The saved views of a list go
+through `src/Page/ListViews.elm`: nothing is saved before the views have been read, and a save that failed is told and can be
+tried again. A session that ends keeps the page and its draft for the same person; for anybody else, and after a sign-out or a
+demo switch, `Main` starts with empty pages and drops the answers that were asked for before (`Main.update`).
+
+## Against the bar (plan section 11), measured 24 Dec 2026, line, test and case counts 27 Dec
 
 | Measure | Target | Now | |
 | --- | --- | --- | --- |
 | Routed screens | 29, 31 with D1 and D5, and settings, search, print, Not found, No access | 31 and those (`Route.elm` has 50 addresses) | yes |
-| Elm, without tests | 13 000 lines | 50 200 in `src` | yes |
-| Go, without tests; tests | 10 000; 3 500 lines | 21 000; 9 300 | yes |
+| Elm, without tests | 13 000 lines | 50 700 in `src` | yes |
+| Go, without tests; tests | 10 000; 3 500 lines | 20 800; 9 400 | yes |
 | Seed, full: rows | 101 000 orders | 101 800 orders, 6 200 exceptions, 8 600 routes | yes |
 | Seed, full: time and size | 15 s, 80 MB | 50 to 98 s on a busy machine, 256 MB | **no** |
 | Seed, small | under 1 s, at most 600 stops, all fixtures | under 0.2 s, about 510 stops, all fixtures | yes |
 | Roles, permissions, demo users | 6, 27, 8 | 6, 28, 8 | yes |
-| Go tests | 113, coverage 70 % | 258 (24 Dec: 83 % with `-short`) | yes |
+| Go tests | 113, coverage 70 % | 261 (24 Dec: 83 % with `-short`) | yes |
 | `go test -short` | under 20 s idle | 44 to 64 s on a busy machine; never measured idle | not shown |
-| elm-test | 22 cases | 151 | yes |
-| Browser cases | 30 | 140 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
+| elm-test | 22 cases | 192 | yes |
+| Browser cases | 30 | 144 in 26 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
 | Browser time | 4 minutes a file, 6 for all | the longest are `-walk` (4 to 6 minutes) and `browser` (2 min 20 s); together about 35 minutes, for four times the cases | **no** |
 | Speed | COMMON 2.6, plan 6.4 | all but one, see "Speed" | nearly |
 | Lint and format | clean | klar-lint (one finding verified by hand), elm-format, gofmt, vet and check-text clean | yes |
-| Module sizes | Elm 800, Go 600 lines | the largest 795 and 595 | yes |
+| Module sizes | Elm 800, Go 600 lines | the largest 814 (`Page/MyStop.elm`) and 594 | **no**, one Elm module |
 | `main.js` | 3.5 MB | 7.5 MB (1.2 MB gzipped); the other example applications 6.2 to 7.4 | **no** |
 | Klar modules | 90 | 96, no CSS beyond `print.css`, one port file | yes |
 | Product checks | the tour on a Sunday and a weekday, both languages, light and dark | `browser-walk` opens every page as every role on both days; the tour's journeys pass with both clocks | yes |

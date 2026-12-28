@@ -1,4 +1,4 @@
-module Copy.Trail exposing (action, detail, entities, entity)
+module Copy.Trail exposing (action, change, detail, entities, entity)
 
 {-| What a line of a record's history says happened. The audit log itself keeps the codes, which is
 what its search and its filter use.
@@ -53,6 +53,8 @@ objects =
     , ( "period", { en = "Period", nb = "Periode" } )
     , ( "user", { en = "User", nb = "Bruker" } )
     , ( "company", { en = "Company", nb = "Firma" } )
+    , ( "preferences", { en = "Preferences", nb = "Innstillinger" } )
+    , ( "savedViews", { en = "Saved views", nb = "Lagrede visninger" } )
     , ( "system", { en = "System", nb = "System" } )
     ]
 
@@ -104,6 +106,12 @@ fixed locale text =
     if List.all (\part -> Dict.member part preferences) parts then
         parts |> List.filterMap (\part -> Dict.get part preferences) |> List.map ((|>) locale) |> String.join ", "
 
+    else if text == "Preferences changed" then
+        pick text "Innstillingene er endret"
+
+    else if String.startsWith "Saved views changed: " text then
+        String.replace "Saved views changed: " (pick "Saved views changed: " "Lagrede visninger endret: ") text
+
     else
         case String.split " " text of
             [ "header", "row", number ] ->
@@ -133,16 +141,45 @@ fixed locale text =
                 signIn pick ending text
 
 
+{-| One changed field, for the drawer. The preferences are told in the words of the settings page; the
+fields of the other objects keep their names and values.
+-}
+change : Locale -> String -> { field : String, from : Maybe String, to : Maybe String } -> { label : String, before : Maybe String, after : Maybe String }
+change locale entityCode { field, from, to } =
+    case ( entityCode, Dict.get field settingsPage ) of
+        ( "preferences", Just setting ) ->
+            let
+                word code =
+                    if code == "" then
+                        Nothing
+
+                    else
+                        Dict.get code setting.choices |> Maybe.map ((|>) locale) |> Maybe.withDefault code |> Just
+            in
+            { label = setting.label locale, before = Maybe.andThen word from, after = Maybe.andThen word to }
+
+        _ ->
+            { label = field, before = from, after = to }
+
+
+{-| The preferences and their values, by the codes klar-go stores.
+-}
+settingsPage : Dict String { label : Locale -> String, choices : Dict String (Locale -> String) }
+settingsPage =
+    Dict.fromList
+        [ ( "locale", { label = Shell.language, choices = Dict.fromList [ ( "en", Shell.english ), ( "nb", Shell.norwegian ) ] } )
+        , ( "mode", { label = Shell.appearance, choices = Dict.fromList [ ( "light", Shell.modeLight ), ( "dark", Shell.modeDark ), ( "system", Shell.modeSystem ) ] } )
+        , ( "density", { label = Shell.density, choices = Dict.fromList [ ( "compact", Shell.densityCompact ), ( "normal", Shell.densityNormal ), ( "comfortable", Shell.densityComfortable ) ] } )
+        ]
+
+
 {-| What the log says about a change of the settings, in the words of the settings page. The key is
-the English text the server writes (`Preferences.words`).
+the English text the server writes (`preferenceWords`).
 -}
 preferences : Dict String (Locale -> String)
 preferences =
-    [ ( Shell.language, [ Shell.english, Shell.norwegian ] )
-    , ( Shell.appearance, [ Shell.modeLight, Shell.modeDark, Shell.modeSystem ] )
-    , ( Shell.density, [ Shell.densityCompact, Shell.densityNormal, Shell.densityComfortable ] )
-    ]
-        |> List.concatMap (\( setting, choices ) -> List.map (\choice locale -> setting locale ++ ": " ++ choice locale) choices)
+    Dict.values settingsPage
+        |> List.concatMap (\setting -> List.map (\choice locale -> setting.label locale ++ ": " ++ choice locale) (Dict.values setting.choices))
         |> List.map (\words -> ( words Locale.en, words ))
         |> Dict.fromList
 
@@ -227,6 +264,8 @@ names =
         , ( "product.create", { en = "Created", nb = "Opprettet" } )
         , ( "product.update", { en = "Changed", nb = "Endret" } )
         , ( "company.update", { en = "Changed", nb = "Endret" } )
+        , ( "preferences.update", { en = "Changed", nb = "Endret" } )
+        , ( "savedViews.update", { en = "Changed", nb = "Endret" } )
         , ( "supplier.create", { en = "Created", nb = "Opprettet" } )
         , ( "supplier.update", { en = "Changed", nb = "Endret" } )
         , ( "vat.reopen", { en = "Reopened for correction", nb = "Åpnet for rettelse" } )

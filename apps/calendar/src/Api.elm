@@ -1,19 +1,19 @@
 module Api exposing
     ( AclRule
-    , Failure
     , GoogleImport
     , Session
     , User
+    , Write
     , aclDelete
     , aclInsert
     , aclList
     , calendarBody
     , calendarList
     , calendarsUrl
-    , call
     , config
     , connection
     , connectionWrite
+    , connectionWriteAnew
     , createCalendar
     , createCalendarOnce
     , deleteCalendar
@@ -21,6 +21,8 @@ module Api exposing
     , demoLogin
     , eventById
     , events
+    , fromGoogle
+    , get
     , googleImport
     , importEvent
     , insertEvent
@@ -36,60 +38,77 @@ module Api exposing
     , putPreferences
     , register
     , respond
+    , serverText
     , session
-    , toProblem
-    , toSubmission
     , unsubscribe
     , workplace
     , workplaceWrite
+    , workplaceWriteAnew
+    , write
+    , writeAnew
+    , writeUndoable
     )
 
 {-| The requests of the calendar. Everything under `/calendar/v3` has the paths
 and the JSON of the Google Calendar API v3, so the same requests work against
-`https://www.googleapis.com` with an access token; `/auth` and `/api` are the
-server's own (people, and the import of a whole Google calendar).
+`https://www.googleapis.com` with an access token; `/auth`, `/api/workplace`, `/api/connections`,
+`/api/collaboration` and `/api/import` have the errors of that API too. The other routes under `/api` answer as
+klar-go does: `get`, `write` and `writeAnew`. `Transport` sends, and `Klar.Api` reads every answer.
 -}
 
-import Dict exposing (Dict)
 import Gcal exposing (AccessRole, CalendarEntry, Event)
-import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
-import Klar.Form.Submission as Submission
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Problem)
+import Klar.Rule exposing (Rule)
 import Klar.ServerList as ServerList
-import Klar.Table as Table
 import Task exposing (Task)
+import Transport
 import Url
 import Url.Builder as Builder
 
 
 workplace : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 workplace method path body decoder toMsg =
-    request { method = method, url = "/api/workplace" ++ path, body = body, token = Nothing } toMsg decoder
+    request { method = method, url = "/api/workplace" ++ path, body = body } toMsg decoder
 
 
-{-| A workplace write (POST) with its `Idempotency-Key` (see WriteKey): Save pressed
-again after a lost reply is answered with the first reply, not done twice.
+{-| A workplace write (POST): Save pressed again after a lost reply is answered with the first
+reply, not done twice.
 -}
-workplaceWrite : String -> String -> Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
-workplaceWrite key path body decoder toMsg =
-    create key ("/api/workplace" ++ path) body toMsg decoder
+workplaceWrite : String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+workplaceWrite path =
+    create ("/api/workplace" ++ path)
 
 
-{-| A connections or collaboration write (POST) with its `Idempotency-Key` (see WriteKey):
-the same write sent again after a lost reply is answered with the first reply.
+{-| The same for one that sets what a person is: each press is new, and the server looks first.
 -}
-connectionWrite : String -> String -> Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
-connectionWrite key path body decoder toMsg =
-    create key ("/api/" ++ path) body toMsg decoder
+workplaceWriteAnew : String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+workplaceWriteAnew path =
+    createAnew ("/api/workplace" ++ path)
+
+
+{-| A connections or collaboration write (POST), as `workplaceWrite`.
+-}
+connectionWrite : String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+connectionWrite path =
+    create ("/api/" ++ path)
+
+
+{-| One that sets how things shall be (connected or not, everything read, an invitation that waits): the
+server looks first whether they are so, and each press is new.
+-}
+connectionWriteAnew : String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+connectionWriteAnew path =
+    createAnew ("/api/" ++ path)
 
 
 connection : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 connection method path body decoder toMsg =
-    request { method = method, url = "/api/" ++ path, body = body, token = Nothing } toMsg decoder
+    request { method = method, url = "/api/" ++ path, body = body } toMsg decoder
 
 
 type alias User =
@@ -117,49 +136,22 @@ type alias GoogleImport =
 -- PROBLEMS
 
 
-{-| A code tells who reads a log which fault of the server it was. A refusal has its reason in words, and
-the code beside it is noise.
+{-| A Google error (`{ "error": { "code", "message" } }`) in the form `Klar.Api` reads: its words are
+the explanation of the problem.
 -}
-withCode : String -> Remote.Kind -> Problem -> Problem
-withCode code kind problem =
-    if kind == Remote.server || kind == Remote.unknown then
-        Remote.withCode code problem
+fromGoogle : KlarApi.Answer -> KlarApi.Answer
+fromGoogle answer =
+    case answer of
+        KlarApi.Answered status text ->
+            case Decode.decodeString (Decode.at [ "error", "message" ] Decode.string) text of
+                Ok words ->
+                    KlarApi.Answered status (Encode.encode 0 (Encode.object [ ( "message", Encode.string words ) ]))
 
-    else
-        problem
+                Err _ ->
+                    answer
 
-
-{-| A Google error (`{ "error": { "code", "message" } }`) as a `Remote.Problem`
-with the message as its detail.
--}
-legacyProblem : Int -> String -> Problem
-legacyProblem status body =
-    let
-        kind =
-            if status == 401 then
-                Remote.unauthorized
-
-            else if status == 403 then
-                Remote.forbidden
-
-            else if status == 404 then
-                Remote.notFound
-
-            else if status == 409 then
-                Remote.conflict
-
-            else if status >= 400 && status < 500 then
-                Remote.validation
-
-            else
-                Remote.server
-    in
-    case Decode.decodeString (Decode.at [ "error", "message" ] Decode.string) body of
-        Ok text ->
-            Remote.problem kind |> Remote.withDetail text |> withCode (String.fromInt status) kind
-
-        Err _ ->
-            Remote.problem kind |> withCode (String.fromInt status) kind
+        _ ->
+            answer
 
 
 {-| The text to show for a problem: the server's own message when it gave one.
@@ -170,112 +162,67 @@ message l problem =
         |> Maybe.withDefault (Remote.title l problem)
 
 
-resolve : Decoder a -> Http.Response String -> Result Problem a
-resolve decoder response =
-    case response of
-        Http.GoodStatus_ _ body ->
-            if String.isEmpty body then
-                Decode.decodeString decoder "null"
-                    |> Result.mapError (\_ -> Remote.problem Remote.server |> Remote.withDetail "The answer was empty.")
-
-            else
-                Decode.decodeString decoder body
-                    |> Result.mapError (\e -> Remote.problem Remote.server |> Remote.withDetail (Decode.errorToString e))
-
-        Http.BadStatus_ meta body ->
-            Err (legacyProblem meta.statusCode body)
-
-        Http.NetworkError_ ->
-            Err (Remote.problem Remote.network)
-
-        Http.Timeout_ ->
-            Err (Remote.problem Remote.timeout)
-
-        Http.BadUrl_ url ->
-            Err (Remote.problem Remote.unknown |> Remote.withDetail ("Bad address: " ++ url))
-
-
-expect : (Result Problem a -> msg) -> Decoder a -> Http.Expect msg
-expect toMsg decoder =
-    Http.expectStringResponse toMsg (resolve decoder)
-
-
-request : { method : String, url : String, body : Maybe Encode.Value, token : Maybe String } -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
-request r toMsg decoder =
-    Http.request
-        { method = r.method
-        , headers = authorization r.token
-        , url = localUrl r.url
-        , body = Maybe.map Http.jsonBody r.body |> Maybe.withDefault Http.emptyBody
-        , expect = expect toMsg decoder
-        , timeout = Just 30000
-        , tracker = Nothing
-        }
-
-
-task : { method : String, url : String, body : Maybe Encode.Value, token : Maybe String } -> Decoder a -> Task Problem a
-task r decoder =
-    Http.task
-        { method = r.method
-        , headers = authorization r.token
-        , url = localUrl r.url
-        , body = Maybe.map Http.jsonBody r.body |> Maybe.withDefault Http.emptyBody
-        , resolver = Http.stringResolver (resolve decoder)
-        , timeout = Just 60000
-        }
-
-
-{-| Resolve local API paths beside the application, so the same client works at
-the standalone root and under the showcase's /calendar-app/ mount. Absolute
-Google API URLs keep their origin.
+{-| The server's own words about a refusal, for a page that has better ones when there are none.
 -}
-localUrl : String -> String
-localUrl url =
-    if String.startsWith "/" url then
-        String.dropLeft 1 url
+serverText : Problem -> Maybe String
+serverText problem =
+    Remote.extension "message" Decode.string problem
+        |> Maybe.map String.trim
+        |> Maybe.andThen
+            (\text ->
+                if text == "" then
+                    Nothing
 
-    else
-        url
-
-
-authorization : Maybe String -> List Http.Header
-authorization token =
-    case token of
-        Just t ->
-            [ Http.header "Authorization" ("Bearer " ++ t) ]
-
-        Nothing ->
-            []
+                else
+                    Just text
+            )
 
 
-get : String -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
-get url =
-    request { method = "GET", url = url, body = Nothing, token = Nothing }
+{-| A request to a Google-shaped route.
+-}
+old : { method : String, url : String, body : Maybe Encode.Value } -> Decoder a -> KlarApi.Request (Result Problem a)
+old r decoder =
+    { method = r.method, url = r.url, headers = [], body = r.body, read = fromGoogle >> KlarApi.read decoder }
+
+
+request : { method : String, url : String, body : Maybe Encode.Value } -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
+request r toMsg decoder =
+    Transport.sendOld (old r decoder) toMsg
+
+
+getOld : String -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
+getOld url =
+    request { method = "GET", url = url, body = Nothing }
 
 
 send : String -> String -> Encode.Value -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
 send method url body =
-    request { method = method, url = url, body = Just body, token = Nothing }
+    request { method = method, url = url, body = Just body }
 
 
-{-| A create (POST) the user may send again, with its `Idempotency-Key` (see WriteKey).
+{-| A create (POST) the user may send again, with its `Idempotency-Key`: the answer is a `Reply` for
+`KlarApi.settle`.
 -}
-create : String -> String -> Encode.Value -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
-create key url body toMsg decoder =
-    Http.request
-        { method = "POST"
-        , headers = Http.header "Idempotency-Key" key :: authorization Nothing
-        , url = localUrl url
-        , body = Http.jsonBody body
-        , expect = expect toMsg decoder
-        , timeout = Just 30000
-        , tracker = Nothing
-        }
+create : String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+create url body decoder toMsg keys =
+    KlarApi.write { method = "POST", url = url, body = Just body } decoder keys
+        |> Tuple.mapSecond (\r -> sendOldWrite r toMsg)
+
+
+createAnew : String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+createAnew url body decoder toMsg keys =
+    KlarApi.writeAnew { method = "POST", url = url, body = Just body } decoder keys
+        |> Tuple.mapSecond (\r -> sendOldWrite r toMsg)
+
+
+sendOldWrite : KlarApi.Request answer -> (answer -> msg) -> Cmd msg
+sendOldWrite r =
+    Transport.sendOld { method = r.method, url = r.url, headers = r.headers, body = r.body, read = fromGoogle >> r.read }
 
 
 remove : String -> (Result Problem () -> msg) -> Cmd msg
 remove url toMsg =
-    request { method = "DELETE", url = url, body = Nothing, token = Nothing } toMsg (Decode.succeed ())
+    request { method = "DELETE", url = url, body = Nothing } toMsg (Decode.succeed ())
 
 
 {-| `/calendar/v3/calendars/<id>/...`, the id percent-encoded (Google ids hold
@@ -300,7 +247,7 @@ runs with `--demo`.
 -}
 config : (Result Problem { googleClientId : String, demo : List User } -> msg) -> Cmd msg
 config toMsg =
-    get "/config.json"
+    getOld "/config.json"
         toMsg
         (Decode.map3 (\id demo more -> { googleClientId = id, demo = demo ++ more })
             (Decode.field "googleClientId" Decode.string)
@@ -318,7 +265,7 @@ demoLogin email toMsg =
 
 me : (Result Problem User -> msg) -> Cmd msg
 me toMsg =
-    get "/auth/me" toMsg userDecoder
+    getOld "/auth/me" toMsg userDecoder
 
 
 login : { email : String, password : String } -> (Result Problem User -> msg) -> Cmd msg
@@ -348,7 +295,7 @@ logout toMsg =
 
 people : (Result Problem (List User) -> msg) -> Cmd msg
 people toMsg =
-    get "/api/users" toMsg (Decode.field "items" (Decode.list userDecoder))
+    getOld "/api/users" toMsg (Decode.field "items" (Decode.list userDecoder))
 
 
 
@@ -357,7 +304,7 @@ people toMsg =
 
 calendarList : (Result Problem (List CalendarEntry) -> msg) -> Cmd msg
 calendarList toMsg =
-    get "/calendar/v3/users/me/calendarList" toMsg (Decode.field "items" (Decode.list Gcal.calendarEntryDecoder))
+    getOld "/calendar/v3/users/me/calendarList" toMsg (Decode.field "items" (Decode.list Gcal.calendarEntryDecoder))
 
 
 patchListEntry : String -> List ( String, Encode.Value ) -> (Result Problem CalendarEntry -> msg) -> Cmd msg
@@ -377,9 +324,9 @@ createCalendar r toMsg =
 
 {-| `createCalendar` with an `Idempotency-Key`: the dialog's Save may be pressed again.
 -}
-createCalendarOnce : String -> { summary : String, description : String, timeZone : String } -> (Result Problem String -> msg) -> Cmd msg
-createCalendarOnce key r toMsg =
-    create key calendarsUrl (calendarBody r) toMsg (Decode.field "id" Decode.string)
+createCalendarOnce : { summary : String, description : String, timeZone : String } -> (KlarApi.Reply String -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+createCalendarOnce r =
+    create calendarsUrl (calendarBody r) (Decode.field "id" Decode.string)
 
 
 calendarsUrl : String
@@ -435,7 +382,7 @@ aclDecoder =
 
 aclList : String -> (Result Problem (List AclRule) -> msg) -> Cmd msg
 aclList id toMsg =
-    get (calendarUrl id [ "acl" ] []) toMsg (Decode.field "items" (Decode.list aclDecoder))
+    getOld (calendarUrl id [ "acl" ] []) toMsg (Decode.field "items" (Decode.list aclDecoder))
 
 
 aclInsert : String -> { email : String, role : AccessRole } -> (Result Problem AclRule -> msg) -> Cmd msg
@@ -465,7 +412,7 @@ series (`singleEvents=false`), the times written in `zone`.
 -}
 events : { calendarId : String, from : Date, to : Date, zone : String } -> (Result Problem (List Event) -> msg) -> Cmd msg
 events r toMsg =
-    get
+    getOld
         (calendarUrl r.calendarId
             [ "events" ]
             [ Builder.string "timeMin" (Date.toIso (Date.addDays -1 r.from) ++ "T00:00:00Z")
@@ -479,19 +426,18 @@ events r toMsg =
         (Decode.field "items" (Decode.list Gcal.eventDecoder))
 
 
-{-| Adds an event; `key` is its `Idempotency-Key`, so Save pressed again after a lost
-reply does not add it twice.
+{-| Adds an event. Save pressed again after a lost reply does not add it twice.
 -}
-insertEvent : String -> String -> String -> Event -> (Result Problem Event -> msg) -> Cmd msg
-insertEvent key calendarId zone event toMsg =
-    create key (calendarUrl calendarId [ "events" ] [ Builder.string "timeZone" zone ]) (Gcal.encodeEvent event) toMsg Gcal.eventDecoder
+insertEvent : String -> String -> Event -> (KlarApi.Reply Event -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+insertEvent calendarId zone event =
+    create (calendarUrl calendarId [ "events" ] [ Builder.string "timeZone" zone ]) (Gcal.encodeEvent event) Gcal.eventDecoder
 
 
 {-| `events.get`: one event with everything the person may read of it.
 -}
 eventById : String -> String -> String -> (Result Problem Event -> msg) -> Cmd msg
 eventById calendarId eventId zone toMsg =
-    get (calendarUrl calendarId [ "events", eventId ] [ Builder.string "timeZone" zone ]) toMsg Gcal.eventDecoder
+    getOld (calendarUrl calendarId [ "events", eventId ] [ Builder.string "timeZone" zone ]) toMsg Gcal.eventDecoder
 
 
 patchEvent : String -> String -> String -> Encode.Value -> (Result Problem Event -> msg) -> Cmd msg
@@ -528,8 +474,8 @@ deleteEvent calendarId eventId =
 -}
 importEvent : String -> Event -> Task Problem ()
 importEvent calendarId event =
-    task { method = "POST", url = calendarUrl calendarId [ "events", "import" ] [], body = Just (Gcal.encodeEvent event), token = Nothing }
-        (Decode.succeed ())
+    old { method = "POST", url = calendarUrl calendarId [ "events", "import" ] [], body = Just (Gcal.encodeEvent event) } (Decode.succeed ())
+        |> Transport.sendTask
 
 
 
@@ -541,7 +487,7 @@ calendar of them.
 -}
 googleImport : CalendarEntry -> List Encode.Value -> Task Problem GoogleImport
 googleImport source items =
-    task
+    old
         { method = "POST"
         , url = "/api/import/google"
         , body =
@@ -559,7 +505,6 @@ googleImport source items =
                     , ( "items", Encode.list identity items )
                     ]
                 )
-        , token = Nothing
         }
         (Decode.map4 GoogleImport
             (Decode.field "calendarId" Decode.string)
@@ -567,187 +512,61 @@ googleImport source items =
             (Decode.field "imported" Decode.int)
             (Decode.field "skipped" Decode.int)
         )
+        |> Transport.sendTask
 
 
 
 -- THE NEW ROUTES (COMMON 1.11): problem JSON, idempotent writes, lists
 
 
-{-| What went wrong on a new route: the server's own error body when there is one.
-Status 0 is no network, -1 a timeout, 200 with code `decode` a body the decoder refused.
+get : String -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
+get url decoder =
+    Transport.send (KlarApi.get url decoder)
+
+
+{-| One change, as the module of its route describes it; the page sends it with its own `Keys`.
 -}
-type alias Failure =
-    { status : Int
-    , code : String
-    , message : String
-    , fields : Dict String String
-    , current : String
-    }
+type alias Write a =
+    { method : String, path : String, body : Encode.Value, decoder : Decoder a }
 
 
-{-| The Klar problem for a failure, once, at the boundary.
+{-| For what adds something, or sends a record with its version: pressed again after a lost answer it is
+the same write to the server. The answer is a `Reply` for `KlarApi.settle`.
 -}
-toProblem : Failure -> Problem
-toProblem failure =
-    let
-        kind =
-            if failure.status == 0 then
-                Remote.network
-
-            else if failure.status == -1 then
-                Remote.timeout
-
-            else if failure.status == 401 then
-                Remote.unauthorized
-
-            else if failure.status == 403 then
-                Remote.forbidden
-
-            else if failure.status == 404 then
-                Remote.notFound
-
-            else if failure.status == 409 then
-                Remote.conflict
-
-            else if failure.status == 422 then
-                Remote.validation
-
-            else if failure.status == 429 then
-                Remote.tooManyRequests
-
-            else if failure.status >= 500 then
-                Remote.server
-
-            else
-                Remote.unknown
-
-        problem =
-            Remote.problem kind |> withCode failure.code kind
-    in
-    if String.isEmpty failure.message then
-        problem
-
-    else
-        Remote.withDetail failure.message problem
+write : Write a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+write w toMsg keys =
+    KlarApi.write { method = w.method, url = w.path, body = Just w.body } w.decoder keys
+        |> Tuple.mapSecond (\r -> Transport.send r toMsg)
 
 
-{-| The 422 of a form becomes the Klar submission error with the server's field names;
-every other failure is a transport problem.
+{-| `write` of an event: the message also gets the `Idempotency-Key` it went with, which Undo names
+(`undoOf`) to take the write back.
 -}
-toSubmission : Failure -> Submission.Error
-toSubmission failure =
-    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        Submission.Rejected
-            (failure.fields
-                |> Dict.toList
-                |> List.map (\( field, text ) -> { field = field, message = text })
+writeUndoable : Write a -> (String -> KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+writeUndoable w toMsg keys =
+    KlarApi.write { method = w.method, url = w.path, body = Just w.body } w.decoder keys
+        |> Tuple.mapSecond
+            (\r ->
+                Transport.send r
+                    (toMsg (r.headers |> List.filter (\( name, _ ) -> name == "Idempotency-Key") |> List.map Tuple.second |> List.head |> Maybe.withDefault ""))
             )
 
-    else if failure.status == 422 then
-        Submission.Rejected [ { field = "", message = failure.message } ]
 
-    else
-        Submission.Failed (toProblem failure)
-
-
-{-| The address of one page of a server list, from the list's own request. The library's
-`limit` and `offset` are the server's `pageSize` and 1-based `page`; this is the only place
-that maps them.
+{-| For a press that sets how things shall be: each one is new, and the server looks first whether they are so.
 -}
-listUrl : String -> List ( String, String ) -> ServerList.Request -> String
+writeAnew : Write a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+writeAnew w toMsg keys =
+    KlarApi.writeAnew { method = w.method, url = w.path, body = Just w.body } w.decoder keys
+        |> Tuple.mapSecond (\r -> Transport.send r toMsg)
+
+
+{-| The address of one page of a server list, from the list's own request; `filters` makes the parameters
+of the filter bar's rule.
+-}
+listUrl : String -> (Rule -> List ( String, String )) -> ServerList.Request -> String
 listUrl path filters r =
-    let
-        sort =
-            case r.query.sort of
-                ( column, direction ) :: _ ->
-                    [ Builder.string "sort" (Table.columnName column)
-                    , Builder.string "dir"
-                        (if direction == Table.Descending then
-                            "desc"
-
-                         else
-                            "asc"
-                        )
-                    ]
-
-                [] ->
-                    []
-
-        search =
-            if String.isEmpty (String.trim r.query.search) then
-                []
-
-            else
-                [ Builder.string "q" (String.trim r.query.search) ]
-    in
-    Builder.absolute [ "api", path ]
-        ([ Builder.int "page" (r.offset // max 1 r.limit + 1), Builder.int "pageSize" r.limit ]
-            ++ sort
-            ++ search
-            ++ (filters |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Builder.string name value))
-        )
-
-
-failureFrom : Int -> String -> Failure
-failureFrom status body =
-    Decode.decodeString
-        (Decode.map4 (\code text fields current -> { status = status, code = code, message = text, fields = fields, current = current })
-            (Decode.field "code" Decode.string)
-            (Decode.field "message" Decode.string)
-            (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
-            (Decode.oneOf [ Decode.field "current" (Decode.value |> Decode.map (Encode.encode 0)), Decode.succeed "" ])
-        )
-        body
-        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty, current = "" }
-
-
-resolveNew : Decoder a -> Http.Response String -> Result Failure a
-resolveNew decoder response =
-    case response of
-        Http.BadUrl_ url ->
-            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty, current = "" }
-
-        Http.Timeout_ ->
-            Err { status = -1, code = "timeout", message = "", fields = Dict.empty, current = "" }
-
-        Http.NetworkError_ ->
-            Err { status = 0, code = "network", message = "", fields = Dict.empty, current = "" }
-
-        Http.BadStatus_ metadata body ->
-            Err (failureFrom metadata.statusCode body)
-
-        Http.GoodStatus_ _ body ->
-            -- A 204 has no body.
-            Decode.decodeString decoder
-                (if String.isEmpty body then
-                    "null"
-
-                 else
-                    body
-                )
-                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, current = "" })
-
-
-{-| One request to a new route. A change carries its `Idempotency-Key`; the address is
-relative, so the page works under the showcase's mount.
--}
-call : { method : String, path : String, key : Maybe String, body : Maybe Encode.Value } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-call r decoder toMsg =
-    Http.request
-        { method = r.method
-        , headers = r.key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault []
-        , url = localUrl r.path
-        , body =
-            case r.body of
-                Just value ->
-                    Http.jsonBody value
-
-                Nothing ->
-                    Http.emptyBody
-        , expect = Http.expectStringResponse toMsg (resolveNew decoder)
-        , timeout = Just 20000
-        , tracker = Nothing
-        }
+    Builder.relative [ "api", path ]
+        (KlarApi.listParams (filters >> List.filter (\( _, value ) -> value /= "") >> List.map (\( name, value ) -> Builder.string name value)) r)
 
 
 {-| What `GET api/session` tells the page after sign-in.
@@ -763,9 +582,9 @@ type alias Session =
     }
 
 
-session : (Result Failure Session -> msg) -> Cmd msg
+session : (Result Problem Session -> msg) -> Cmd msg
 session toMsg =
-    call { method = "GET", path = "api/session", key = Nothing, body = Nothing }
+    get "api/session"
         (Decode.map7 Session
             (Decode.field "role" Decode.string)
             (Decode.field "permissions" (Decode.list Decode.string))
@@ -780,8 +599,6 @@ session toMsg =
 
 {-| `PUT api/preferences` with the object `Settings.encodePreferences` writes.
 -}
-putPreferences : String -> Encode.Value -> (Result Failure () -> msg) -> Cmd msg
-putPreferences key preferences toMsg =
-    call { method = "PUT", path = "api/preferences", key = Just key, body = Just preferences }
-        (Decode.succeed ())
-        toMsg
+putPreferences : Encode.Value -> Write ()
+putPreferences preferences =
+    { method = "PUT", path = "api/preferences", body = preferences, decoder = Decode.succeed () }

@@ -42,7 +42,6 @@ module Copy.Deliveries exposing
     , resendTitle
     , scopeNote
     , searchPlaceholder
-    , sharedViewName
     , showAll
     , signatureNote
     , statusName
@@ -50,6 +49,8 @@ module Copy.Deliveries exposing
     , tabRequest
     , tabResponse
     , tableLabel
+    , viewFailed
+    , viewRetrying
     , viewsLabel
     )
 
@@ -105,17 +106,14 @@ viewsLabel locale =
     Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
 
 
-sharedViewName : Locale -> String -> String -> String
-sharedViewName locale key name =
-    case key of
-        "failed" ->
-            Locale.pick locale { nb = "Mislyktes", en = "Failed" }
+viewFailed : Locale -> String
+viewFailed locale =
+    Locale.pick locale { nb = "Mislyktes", en = "Failed" }
 
-        "retrying" ->
-            Locale.pick locale { nb = "Prøver på nytt", en = "Retrying" }
 
-        _ ->
-            name
+viewRetrying : Locale -> String
+viewRetrying locale =
+    Locale.pick locale { nb = "Prøver på nytt", en = "Retrying" }
 
 
 colTime : Locale -> String

@@ -54,6 +54,19 @@
 // with its audit rows and the stored answer, so a repeated request gets the first answer
 // back and changes nothing. [App.Query] is for a POST that only reads.
 //
+// A route on one record reads its {id} with [Ctx.PathID], which answers 404 when it is no
+// number. When there is no such record the query gives sql.ErrNoRows, and a handler that
+// returns that error as it is answers 500: say [Ctx.NotFound].
+//
+//	id, err := c.PathID("id") // of "POST /api/orders/{id}/close"
+//	if err != nil {
+//		return nil, err
+//	}
+//	err = c.DB.QueryRow(`SELECT status FROM orders WHERE id=?`, id).Scan(&status)
+//	if errors.Is(err, sql.ErrNoRows) {
+//		return nil, c.NotFound()
+//	}
+//
 // The 1 MiB of JSON is fixed: a file goes through [App.Upload], never as text in JSON.
 //
 // A route has one permission. When the permission depends on the change itself (closing an
@@ -77,10 +90,30 @@
 // yesterday's key. With another body that is a 422 "idempotencyKeyReused"; with the same
 // body it is worse, the old answer again and nothing written.
 //
+// So the same request may carry the old key only when it is the same wish. What adds
+// something (an order, a payment, a comment) or carries a revision keeps its key while its
+// answer is missing, and is then done once. What sets a state, and is harmless to do twice
+// (close, deactivate, publish, "confirm all"), takes a new key at every press: with the old
+// one, a second "close" after somebody has opened the record again gets the first answer and
+// closes nothing. Such a handler meets a repeat of a press that went through: it answers as
+// usual when things are so already, not with a 409, tells nobody twice, and calls
+// [Ctx.NoAudit], so that the log has one change and not two. What sets a state and tells
+// somebody each time keeps its key, and carries a value that every such change raises, read
+// when the wish began: a client that reads it again for the retry sends another request. A
+// value the client sends only to tell two presses apart must be a field of the struct the
+// handler decodes into, though the handler never reads it: [Ctx.Decode] refuses a field it
+// does not know with a 400. Klar.Api has write and writeAnew for the two kinds.
+//
 // The stored answer is the whole answer. A change that answers with a secret shown once
 // calls [Ctx.NoReplay], and a repeat is then a 409 "alreadyDone". A write nobody would look
 // for in the log (an automatic draft save, a preview that is rolled back) calls
 // [Ctx.NoAudit].
+//
+// A replay writes nothing, with one exception: the replay of a sign-out (DELETE
+// /api/session, or a route that calls [Ctx.SignOut]) ends the session it came with. A
+// client that lost the first answer may send the same key after the next sign-in, and an
+// answer that says "signed out" must be true. It does so in another tenant too, and with
+// NoReplay, though the answer is then the 409.
 //
 // A Public route never reads the session. An [Anyone] route reads it when one comes (and
 // is anonymous when none does, or it has ended), so one handler answers a stranger and a
@@ -111,7 +144,9 @@
 // {"email","password"}), GET /api/session and DELETE /api/session. An application whose
 // API has its own sign-out route (another path or answer) ends the request's session there
 // with [Ctx.SignOut], as DELETE /api/session does; [EndSessions] ends every session of a
-// user. Only the package's own GET and DELETE /api/session go on for a user whom
+// user. Three more groups of routes are there when the application asks for them:
+// [App.ServePreferences], [App.ServeViews] and [App.ServeNotifications].
+// Only the package's own GET and DELETE /api/session go on for a user whom
 // Config.Tenant refuses (a closed or deleted tenant); an application's sign-out route
 // answers them like any other route.
 //
@@ -125,8 +160,9 @@
 //
 // The package's messages and [Ctx.Say] come in English or Norwegian Bokmål, by the
 // Accept-Language header. A browser always sends that header, so an application whose users
-// choose a language sets [Config].Language, and the user's choice then wins on every
-// request with a session, in errors and in files. Every answer names its language in
+// choose a language calls [App.ServePreferences]: the locale a user has stored then wins on
+// every request with a session, in errors, in files and in the answer that stored it, and the
+// header decides for a user who has stored none. Every answer names its language in
 // Content-Language.
 //
 // A text the application keeps in both languages (a catalogue with name_en and name_nb) is
@@ -177,6 +213,84 @@
 // (see Tables), so idle and address rules need no session table of the application's; the
 // change route that checks a code calls [Ctx.ConfirmSecondFactor]. Without SessionPolicy
 // nothing of this runs.
+//
+// # Preferences
+//
+// [App.ServePreferences] keeps each user's language, light or dark mode and density, and the
+// keys the application declares, each with the values it may have:
+//
+//	app.ServePreferences(map[string][]string{"zone": {"browser", "utc"}}) // nil for no more keys
+//
+// PUT /api/preferences takes any part of them, each a text ({"mode":"dark"}), lays it over what
+// is stored and answers all of them. A key that is not declared is a 400, so a misspelt one is
+// never stored; a value that is not allowed is a 422 that names the ones that are. The client
+// reads them from the session, where Config.Session puts what [Ctx.Preferences] answers:
+//
+//	Session: func(c *klar.Ctx[*User]) (any, error) {
+//		preferences, err := c.Preferences()
+//		return map[string]any{"name": c.User.Name, "preferences": preferences}, err
+//	},
+//
+// A user who never chose gets null there, not a default of the server's, and the client keeps
+// the browser's language and look. A page that shows text the server wrote loads it again in
+// the answer to the PUT, not beside it: before that answer the old language still holds.
+//
+// # Saved views
+//
+// [App.ServeViews] keeps each user's saved views of the lists it names:
+//
+//	app.ServeViews("orders", "customers")
+//
+// GET and PUT /api/saved-views/{list} carry {"views": [...], "default": "text" or null}. A PUT
+// replaces the whole list, so the client sends one only after it has read the views. In an
+// answer views is null for a user who never saved that list, and [] for one who saved it empty;
+// in a PUT it is always an array, of at most 100 views and 64 KiB, each an object with a name.
+// The package looks at nothing else in a view and stores it as it came. default names a view
+// that is not in views, a fixed one that the client shows to everybody; the package cannot
+// check that there is one. A PUT of what is stored already changes nothing and writes no audit row.
+//
+// Views that several people share, with a permission to change them, are records of the
+// application's own, with a table and routes of their own.
+//
+// # Notifications
+//
+// [Notify] sends a notice to users, and [App.ServeNotifications] serves each user's inbox. The
+// notice is a code and its values, which the client words in the reader's language:
+//
+//	if err := klar.Notify(c.DB, c.Now(), klar.Notification{
+//		Kind: "bill.rejected", Entity: "bill", EntityID: b.ID,
+//		Params: map[string]any{"number": b.Number, "by": c.User.Name, "reason": comment},
+//	}, b.EnteredBy); err != nil {
+//		return nil, err
+//	}
+//
+// With c.DB the notice is part of the change or the Run: a refused change sends none. It has no
+// tenant; where the reader must see which one it is about, that goes in Params.
+//
+// GET /api/notifications answers {"items","unread"}. The items are the newest 100 that are not
+// dismissed together with the newest 100 of those that are unread, highest id first, so that
+// marking what is shown as read empties an inbox of any size; unread counts them all. POST
+// /api/notifications/read and /api/notifications/dismiss take {"ids":[1,2]}, at most 500, and
+// answer the inbox. There is no "all": the client sends the ids it shows, so a notice that came
+// meanwhile stays unread. An id that is not the user's own changes nothing. Dismissing marks as
+// read too. Neither writes an audit row.
+//
+// The client polls a small route of the application's, which tells whether to ask for the inbox:
+//
+//	unread, newest, err := c.Unread()
+//	return map[string]any{"latest": latest, "unread": unread, "newestNotification": newest}, err
+//
+// The package never deletes a notice. An application that wants the old ones gone runs a job:
+//
+//	limit := time.Now().AddDate(0, -6, 0).UTC().Format(time.RFC3339)
+//	err := app.Run(klar.Job{Actor: "System"}, func(c *klar.Ctx[*User]) (any, error) {
+//		c.NoAudit()
+//		_, err := c.DB.Exec(`DELETE FROM klar_notifications WHERE dismissed_at < ?`, limit)
+//		return nil, err
+//	})
+//
+// A rule of the application's own that reads the table ("tell them once ever") forgets with the
+// rows it deletes.
 //
 // # Jobs
 //
@@ -360,6 +474,10 @@
 //
 //	return tenant, c.AuditIn(tenant.ID, "tenant.close", "tenant", tenant.ID, tenant.Name+" closed", nil)
 //
+// Preferences, saved views and notifications belong to the user, not to the tenant: a person who
+// works in several has one set of each. Config.Tenant is asked on their routes as on any other,
+// so a closed tenant refuses them, and their audit rows carry the request's tenant.
+//
 // A record read by id inside a tenant is looked up with "AND tenant_id = ?" and
 // c.Tenant(), and is c.NotFound() when it belongs to another: the package cannot do that.
 //
@@ -402,6 +520,11 @@
 //	}
 //
 // The rows the package writes itself (see Tables) have no such detail.
+//
+// Preferences, saved views and notifications are those of the user of the session too, never the
+// customer's: [Ctx.Preferences], [Ctx.Unread] and the routes read by the same id as the audit
+// row. A support view that must not show or change them refuses the routes in Config.Tenant, by
+// c.R.Pattern ("GET /api/notifications").
 //
 // Give the acting an end time, and let one past it count as nobody, as above: Config.Tenant
 // answers c.User. Never answer a Problem for it: the row outlives the session, so the user
@@ -480,6 +603,10 @@
 //
 // # The client
 //
+// The module Klar.Api of the Elm package Klar speaks this server's protocol: a request with its
+// Idempotency-Key, the page of a list, a Problem as a Remote.Problem or as the errors of a form,
+// and the preferences, saved views and notifications above.
+//
 // Everything outside /api/ is the built client (Config.Files). A page (.html, and
 // index.html for a deep link) is sent with Cache-Control: no-store, so Back after
 // sign-out shows no data; every other file with no-cache and an ETag, so the browser asks
@@ -513,6 +640,10 @@
 // main.js is what elm make writes, and start.js holds the call, with its flags if it has any:
 //
 //	Elm.Main.init();
+//
+// Klar.Api needs one: a text that no other visit has. crypto.randomUUID() alone is not enough,
+// since browsers have it only on https and on localhost; website/HTTP.md has the whole file
+// ("The Idempotency-Key of a write").
 //
 // Write the paths from the root ("/main.js", never "main.js"): the same page is served at
 // /orders/12, where "main.js" would mean /orders/main.js.
@@ -571,13 +702,14 @@
 //
 // # Tables
 //
-// The package keeps schema_migrations, klar_sessions, klar_idempotency and klar_audit in the
-// application's database. Of klar_sessions the application may read (to list a user's
-// sessions) user_id, created_at, expires_at, last_seen_at and address, and ends them with [EndSessions]:
+// The package keeps schema_migrations, klar_sessions, klar_idempotency, klar_audit,
+// klar_preferences, klar_saved_views and klar_notifications in the application's
+// database. Of klar_sessions the application may read (to list a user's sessions) user_id,
+// created_at, expires_at, last_seen_at and address, and ends them with [EndSessions]:
 // the moments are UTC RFC 3339; last_seen_at is the last use noted while
 // [Config].SessionPolicy is set, to the minute (NULL for a session older than the column:
 // read COALESCE(last_seen_at, created_at)), and address the client address of that use
-// (” when none was noted). Of the rest only klar_audit is for the application to read:
+// (” when none was noted). The application reads klar_audit too:
 // id, at (UTC RFC 3339), user_id, user_name, action, entity, entity_id, summary, detail (JSON),
 // idempotency_key and tenant_id (NULL outside a tenant; a seed of tenant data sets it).
 // entity_id is the record id given to [Ctx.Audit]: a whole number, or a text for an
@@ -585,7 +717,24 @@
 // text that is the plain decimal form of an int64 ("12") is stored as that number, ""
 // as 0, and a text that reads as a number in any other form ("007", "1e3", " 12") is
 // refused, so what is stored is what was given.
-// Write to it only with [Ctx.Audit] and [Ctx.AuditIn], in a request or an [App.Run].
+// Write to it only with [Ctx.Audit] and [Ctx.AuditIn], in a request or an [App.Run]. A seed or
+// a migration may insert rows itself, since those have times of their own.
+//
+// The last three tables are there also when the application serves none of them:
+//
+//   - klar_preferences: user_id and json, an object of texts. The application may read it (the
+//     language of a mail: json_extract(json,'$.locale')).
+//   - klar_saved_views: user_id, list, views (a JSON array) and default_view (NULL for none).
+//   - klar_notifications: id, user_id, at, kind, params (a JSON object), entity, entity_id,
+//     read_at and dismissed_at (NULL until then). The application may read it (has this been told
+//     already?) and set read_at (the matter is settled, so nobody needs to see the notice).
+//
+// Rows get into them through the routes and [Notify] alone, except in a migration or a seed,
+// which may insert them itself: the tables are made before the application's first migration.
+// The moments are UTC RFC 3339, as in klar_audit. The id is the order of the inbox, so notices
+// are inserted oldest first (INSERT ... SELECT ... ORDER BY at, id). Preferences or views whose
+// JSON is not an object or an array read as never saved. The package does not know the users
+// table, so an application that deletes a user deletes that user's rows in all three.
 //
 // These are the actions the package writes itself, for an application that gives each action in
 // its log a label:
@@ -602,6 +751,11 @@
 //     of Config.SessionPolicy, whose code is then in detail as {"code"}. entity "user", entity_id
 //     0, user_id NULL and user_name empty; the address is in summary. An attempt the throttle
 //     stops (429) writes none.
+//   - preferences.update: PUT /api/preferences that changed something. entity "preferences",
+//     entity_id and user_id the user of the session; summary is "Preferences changed" and detail
+//     has a change for each key, from "" when it was not set.
+//   - savedViews.update: PUT /api/saved-views/{list} that changed something. entity "savedViews",
+//     entity_id 0; summary is "Saved views changed: " and the list.
 //   - request.write: a change whose handler wrote no row and did not call [Ctx.NoAudit]. entity
 //     "request", entity_id 0, user_id the user (NULL on an Anyone route without a session);
 //     summary is the method and the path.
@@ -710,5 +864,7 @@
 //
 // An App is an http.Handler, so a test serves it with net/http/httptest on a database in
 // t.TempDir(). The package klartest has the two checks every application wants: Hits lists
-// the routes no test has called, and Scans names the tables a list reads from end to end.
+// the routes no test has called, and Scans names the tables a list reads from end to end. The
+// routes of ServePreferences, ServeViews and ServeNotifications are the application's in this:
+// each needs a call from one of its tests.
 package klar

@@ -6,7 +6,7 @@ meanwhile stays on screen and says who decided it. Several approvals of one kind
 (the checkboxes, or `x`) and approved together.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Finance as Finance
 import Api.Records exposing (Action)
 import Api.Work as Work exposing (Item, Outcome)
@@ -44,6 +44,7 @@ import Page.Approval
 import Page.InvoiceParts as Parts
 import Route
 import Set
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -57,21 +58,21 @@ type alias Model =
     , outcomes : Dict String Outcome
     , dialog : ConfirmDialog.State
     , results : List Work.BulkLine
-    , sequence : Int
+    , wish : Wish
     }
 
 
 type Msg
     = QueueMsg WorkQueue.Msg
-    | Got (Result Failure Work.Answer)
+    | Got (Result Remote.Problem Work.Answer)
     | Approve String
-    | Approved Item (Result Failure ())
-    | GotOutcome String (Result Failure Outcome)
+    | Approved Item (Result Remote.Problem ())
+    | GotOutcome String (Result Remote.Problem Outcome)
     | Return String
     | ClearChecked
     | AskAll
     | ApproveAll
-    | ApprovedAll (Result Failure (List Work.BulkLine))
+    | ApprovedAll (Result Remote.Problem (List Work.BulkLine))
     | CancelAll
     | DialogMsg ConfirmDialog.Msg
     | DismissResults
@@ -84,7 +85,7 @@ type Out
     | CloseForm
     | Open String
     | Act Action
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Scope =
@@ -103,7 +104,7 @@ init =
     , outcomes = Dict.empty
     , dialog = ConfirmDialog.init "work-approve-dialog"
     , results = []
-    , sequence = 0
+    , wish = Wish.first
     }
 
 
@@ -157,11 +158,11 @@ update locked ctx scope msg model =
                 ( leaveDecided { next | failed = Nothing }, Cmd.map QueueMsg cmd, CloseForm )
 
         Got (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                ( { model | items = Remote.settle model.items (Err failure) }, Cmd.none, Stay )
 
         Got (Ok answer) ->
             got scope answer model
@@ -170,8 +171,12 @@ update locked ctx scope msg model =
             case ( model.busy, find id model ) of
                 ( Nothing, Just item ) ->
                     if canApprove model item && not locked then
-                        ( { model | busy = Just id, done = Nothing, failed = Nothing }
-                        , Work.approveItem scope (key ctx model [ item.id, String.fromInt item.revision ]) (T.approvedReason ctx.locale) item (Approved item)
+                        let
+                            ( wish, press ) =
+                                Wish.begin item.id item.revision model.wish
+                        in
+                        ( { model | busy = Just id, wish = wish, done = Nothing, failed = Nothing }
+                        , Work.approveItem scope (key ctx model [ item.id ]) (T.approvedReason ctx.locale) { item | revision = press.revision } (Approved item)
                         , CloseForm
                         )
 
@@ -184,7 +189,7 @@ update locked ctx scope msg model =
         Approved item (Ok _) ->
             let
                 ( next, cmd ) =
-                    goOn scope item.id { model | busy = Nothing, done = Just (T.approved ctx.locale item.number), sequence = model.sequence + 1 }
+                    goOn scope item.id { model | busy = Nothing, done = Just (T.approved ctx.locale item.number), wish = Wish.next model.wish }
             in
             ( next, cmd, Stay )
 
@@ -193,18 +198,13 @@ update locked ctx scope msg model =
                 next =
                     { model
                         | busy = Nothing
-                        , sequence =
-                            if failure.status == 0 then
-                                model.sequence
-
-                            else
-                                model.sequence + 1
+                        , wish = Wish.settle (Err failure) model.wish
                     }
             in
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( next, Cmd.none, SignedOut failure )
 
-            else if failure.status == 409 then
+            else if Remote.kind failure == Remote.conflict then
                 -- Somebody was here first: say who, and let the person go on by themselves.
                 ( next, Work.outcome scope item.id (GotOutcome item.id), Stay )
 
@@ -233,13 +233,13 @@ update locked ctx scope msg model =
 
         AskAll ->
             ConfirmDialog.open "work-approve-marked" model.dialog
-                |> (\( dialog, cmd ) -> ( { model | dialog = dialog, results = [], done = Nothing }, Cmd.map DialogMsg cmd, Stay ))
+                |> (\( dialog, cmd ) -> ( { model | dialog = dialog, results = [], done = Nothing, wish = Wish.next model.wish }, Cmd.map DialogMsg cmd, Stay ))
 
         ApproveAll ->
             case marked model of
                 (first :: _) as items ->
                     ( { model | dialog = ConfirmDialog.setBusy model.dialog }
-                    , Work.approveAll scope (key ctx model [ "all", String.fromInt (List.length items) ]) (T.approvedReason ctx.locale) first.kind items ApprovedAll
+                    , Work.approveAll scope (key ctx model [ "all" ]) (T.approvedReason ctx.locale) first.kind items ApprovedAll
                     , Stay
                     )
 
@@ -258,7 +258,7 @@ update locked ctx scope msg model =
                     { model
                         | dialog = dialog
                         , results = results
-                        , sequence = model.sequence + 1
+                        , wish = Wish.next model.wish
                         , items = Remote.map (List.filter (\item -> not (List.member item.id gone))) model.items
                     }
 
@@ -269,11 +269,14 @@ update locked ctx scope msg model =
             ( next, Cmd.batch [ Cmd.map DialogMsg dialogCmd, cmd, focusQueue next ], CloseForm )
 
         ApprovedAll (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, SignedOut failure )
+            ( { model | dialog = ConfirmDialog.setFailed failure model.dialog }
+            , Cmd.none
+            , if Api.endsSession failure then
+                SignedOut failure
 
-            else
-                ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Stay )
+              else
+                Stay
+            )
 
         CancelAll ->
             if ConfirmDialog.isBusy model.dialog then
@@ -297,7 +300,7 @@ update locked ctx scope msg model =
 
 key : Context -> Model -> List String -> String
 key ctx model parts =
-    String.join "-" ([ ctx.keySeed, "work", ctx.user.actor.id ] ++ parts ++ [ String.fromInt model.sequence ])
+    String.join "-" ([ ctx.keySeed, "work" ] ++ parts ++ [ Wish.number model.wish ])
 
 
 {-| A new answer. The selected item stays where it was when it is no longer in the answer, with who

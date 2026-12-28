@@ -26,10 +26,11 @@ func putProfile(c *Ctx) (any, error) {
 	if err := c.DB.QueryRow(`SELECT name FROM users WHERE id=?`, c.User.ID).Scan(&old); err != nil {
 		return nil, err
 	}
-	if old != name {
-		if _, err := c.DB.Exec(`UPDATE users SET name=?, version=version+1 WHERE id=?`, name, c.User.ID); err != nil {
-			return nil, err
-		}
+	if old == name {
+		return c.asItIs(c.s.sessionAnswer(c.Ctx, c.User))
+	}
+	if _, err := c.DB.Exec(`UPDATE users SET name=?, version=version+1 WHERE id=?`, name, c.User.ID); err != nil {
+		return nil, err
 	}
 	if err := c.audit("profile.update", "user", c.User.ID, old+" changed their name", changes(change{Field: "name", From: old, To: name})); err != nil {
 		return nil, err

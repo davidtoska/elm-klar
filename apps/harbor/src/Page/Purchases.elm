@@ -6,7 +6,7 @@ purchase page; the late ones say so in a column. The buyer places the approved o
 rows in one step (H30); the answer names each that was refused, and why.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Delivery exposing (Released)
 import Api.Records
 import Context exposing (Context)
@@ -27,6 +27,7 @@ import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -34,7 +35,7 @@ import Klar.Theme as Theme
 import Narrowed
 import Route
 import Ui
-import Url.Builder
+import Wish exposing (Wish)
 
 
 type alias Row =
@@ -55,20 +56,20 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , pending : List String
     , placed : Maybe (List Released)
-    , sequence : Int
+    , wish : Wish
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | SetStatus String
     | ClearFilters
     | Ask
     | Confirm
     | Cancel
     | DialogMsg ConfirmDialog.Msg
-    | Placed (Result Failure (List Released))
+    | Placed (Result Remote.Problem (List Released))
     | Dismiss
     | NoOp
 
@@ -95,7 +96,7 @@ init =
     , dialog = ConfirmDialog.init "purchases-place-dialog"
     , pending = []
     , placed = Nothing
-    , sequence = 0
+    , wish = Wish.first
     }
 
 
@@ -128,11 +129,11 @@ update seed scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -147,14 +148,14 @@ update seed scope msg model =
             case ServerList.target Ids.string model.list of
                 Just (ServerList.Picked ids) ->
                     ConfirmDialog.open "purchases-place" model.dialog
-                        |> (\( dialog, cmd ) -> ( { model | dialog = dialog, pending = ids, placed = Nothing }, Cmd.map DialogMsg cmd, Ok Nothing ))
+                        |> (\( dialog, cmd ) -> ( { model | dialog = dialog, pending = ids, placed = Nothing, wish = Wish.next model.wish }, Cmd.map DialogMsg cmd, Ok Nothing ))
 
                 _ ->
                     ( model, Cmd.none, Ok Nothing )
 
         Confirm ->
-            ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
-            , Api.Delivery.bulk scope "purchases" "place" (seed ++ "-place-" ++ String.fromInt model.sequence) model.pending Placed
+            ( { model | dialog = ConfirmDialog.setBusy model.dialog }
+            , Api.Delivery.bulk scope "purchases" "place" (seed ++ "-place-" ++ Wish.number model.wish) model.pending Placed
             , Ok Nothing
             )
 
@@ -179,11 +180,14 @@ update seed scope msg model =
             ( refreshed, Cmd.batch [ closeCmd, listCmd, Klar.focus "purchases-place-result" NoOp ], out )
 
         Placed (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, Err () )
+            ( { model | dialog = ConfirmDialog.setFailed failure model.dialog }
+            , Cmd.none
+            , if Api.endsSession failure then
+                Err ()
 
-            else
-                ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Ok Nothing )
+              else
+                Ok Nothing
+            )
 
         Dismiss ->
             ( { model | placed = Nothing }, Klar.focus "purchases-search" NoOp, Ok Nothing )
@@ -243,7 +247,7 @@ follow scope model step =
     ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (Api.listUrl "purchases" request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -258,16 +262,6 @@ follow scope model step =
 statusOf : List ( String, String ) -> String
 statusOf params =
     params |> List.filter (\( n, _ ) -> n == "status") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    case Narrowed.parameters request.params of
-        [] ->
-            Api.listUrl "purchases" request.query
-
-        own ->
-            Api.listUrl "purchases" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 answerDecoder : Decoder (ServerList.Answer Row)

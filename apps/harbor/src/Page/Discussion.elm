@@ -6,7 +6,7 @@ first shared comment of a session asks before it is posted, with the customer's 
 serves the four pages, so the answer to that question counts for all of them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Work as Work exposing (Comment, Comments)
 import Context exposing (Context)
 import Copy.Work as T
@@ -21,6 +21,7 @@ import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Text as Text
 import Time
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -33,7 +34,7 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , asking : Maybe Post
     , confirmed : Bool
-    , sequence : Int
+    , wish : Wish
     }
 
 
@@ -43,12 +44,12 @@ type alias Post =
 
 type Msg
     = ThreadMsg Bool Thread.Msg
-    | Got String (Result Failure Comments)
+    | Got String (Result Remote.Problem Comments)
     | Submit Bool (Thread.Submission Int)
     | Confirmed
     | Cancelled
     | DialogMsg ConfirmDialog.Msg
-    | Posted String Post (Result Failure Comment)
+    | Posted String Post (Result Remote.Problem Comment)
     | Retry
 
 
@@ -63,12 +64,13 @@ init =
     , dialog = ConfirmDialog.init "discussion-share"
     , asking = Nothing
     , confirmed = False
-    , sequence = 0
+    , wish = Wish.first
     }
 
 
 {-| The page shows the discussion of a record (`Just "orders/harbor-O1"`) or none. The same record again
-only asks for the comments: what is being written stays.
+only asks for the comments: what is being written stays. What is written after a visit to another record is
+another comment, also when it has the same words as one whose answer was lost.
 -}
 enter : (String -> String) -> Maybe String -> Model -> ( Model, Cmd Msg )
 enter scope path model =
@@ -78,7 +80,7 @@ enter scope path model =
                 model
 
               else
-                { init | confirmed = model.confirmed, sequence = model.sequence }
+                { init | confirmed = model.confirmed, wish = Wish.next model.wish }
             , Cmd.none
             )
 
@@ -89,7 +91,7 @@ enter scope path model =
                         { model | comments = Remote.refresh model.comments }
 
                     else
-                        { init | path = record, comments = Remote.Loading, confirmed = model.confirmed, sequence = model.sequence }
+                        { init | path = record, comments = Remote.Loading, confirmed = model.confirmed, wish = Wish.next model.wish }
             in
             ( here, load scope record )
 
@@ -111,7 +113,7 @@ count model =
     Remote.toMaybe model.comments |> Maybe.map (.items >> List.length) |> Maybe.withDefault 0
 
 
-update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Maybe Failure )
+update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Maybe Remote.Problem )
 update ctx scope msg model =
     case msg of
         ThreadMsg shared inner ->
@@ -131,7 +133,7 @@ update ctx scope msg model =
                         ( { model | comments = Remote.Loaded comments }, Cmd.none, Nothing )
 
                     Err failure ->
-                        ( { model | comments = Remote.settle model.comments (Err (Api.failureProblem failure)) }, Cmd.none, ended failure )
+                        ( { model | comments = Remote.settle model.comments (Err failure) }, Cmd.none, ended failure )
 
         Submit shared submission ->
             let
@@ -178,7 +180,7 @@ update ctx scope msg model =
                         ( { model
                             | sending = Nothing
                             , failed = Nothing
-                            , sequence = model.sequence + 1
+                            , wish = Wish.next model.wish
                             , comments = Remote.map (\c -> { c | items = List.filter (\i -> i.id /= comment.id) c.items ++ [ comment ] }) model.comments
                           }
                             |> putThread post.shared (Thread.acknowledge post.submission (threadOf post.shared model))
@@ -190,13 +192,7 @@ update ctx scope msg model =
                         ( { model
                             | sending = Nothing
                             , failed = Just ( post.shared, Api.message ctx.locale failure )
-                            , sequence =
-                                -- No answer: the next try keeps the id, so it cannot be posted twice.
-                                if failure.status == 0 then
-                                    model.sequence
-
-                                else
-                                    model.sequence + 1
+                            , wish = Wish.settle (Err failure) model.wish
                           }
                         , Cmd.none
                         , ended failure
@@ -206,20 +202,20 @@ update ctx scope msg model =
             ( { model | comments = Remote.refresh model.comments }, load scope model.path, Nothing )
 
 
-ended : Failure -> Maybe Failure
+ended : Remote.Problem -> Maybe Remote.Problem
 ended failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just failure
 
     else
         Nothing
 
 
-send : Context -> (String -> String) -> Post -> Model -> ( Model, Cmd Msg, Maybe Failure )
+send : Context -> (String -> String) -> Post -> Model -> ( Model, Cmd Msg, Maybe Remote.Problem )
 send ctx scope post model =
     ( { model | sending = Just post, failed = Nothing }
     , Work.postComment
-        (String.join "-" [ ctx.keySeed, "comment", ctx.user.actor.id, String.replace "/" "-" model.path, String.fromInt (count model), String.fromInt model.sequence ])
+        (String.join "-" [ ctx.keySeed, "comment", Wish.number model.wish ])
         (scope (model.path ++ "/comments"))
         { shared = post.shared, parent = Thread.submissionParent post.submission, body = Thread.submissionBody post.submission }
         (Posted model.path post)

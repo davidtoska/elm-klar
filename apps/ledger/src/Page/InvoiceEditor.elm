@@ -26,6 +26,7 @@ import Copy.InvoiceEditor as W
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -77,22 +78,22 @@ type alias Model =
     , conflict : Bool
     , current : Maybe Api.Invoices.Invoice
     , newCustomer : InvoiceCustomer.Model
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotInvoice (Result Api.Failure Api.Invoices.Invoice)
-    | GotCustomer (Result Api.Failure Api.Customers.Detail)
-    | GotEditor (Result Api.Failure Api.Products.Editor)
+    = GotInvoice (Result Remote.Problem Api.Invoices.Invoice)
+    | GotCustomer (Result Remote.Problem Api.Customers.Detail)
+    | GotEditor (Result Remote.Problem Api.Products.Editor)
     | FormMsg Form.Msg
-    | FoundCustomers String (Result Api.Failure (List Api.Customers.Customer))
-    | FoundProducts String (Result Api.Failure (List Api.Products.Product))
+    | FoundCustomers String (Result Remote.Problem (List Api.Customers.Customer))
+    | FoundProducts String (Result Remote.Problem (List Api.Products.Product))
     | RetryCustomers String
     | RetryProducts String
-    | GotRate String String (Result Api.Failure Int)
+    | GotRate String String (Result Remote.Problem Int)
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
+    | Saved Submission.Ticket (KlarApi.Reply Api.Invoices.Invoice)
     | Reload
     | NewCustomerMsg InvoiceCustomer.Msg
 
@@ -152,7 +153,7 @@ init seed settings mode id query =
       , conflict = False
       , current = Nothing
       , newCustomer = InvoiceCustomer.init seed
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
       }
     , Cmd.batch
         [ searchCustomers ""
@@ -266,10 +267,10 @@ update settings msg model =
             afterForm settings state (Cmd.map FormMsg cmd) model
 
         FoundCustomers text result ->
-            ( { model | customers = Dict.insert text (Remote.fromResult (Result.mapError Api.toProblem result)) model.customers }, Cmd.none, NoEffect )
+            ( { model | customers = Dict.insert text (Remote.fromResult result) model.customers }, Cmd.none, NoEffect )
 
         FoundProducts text result ->
-            ( { model | products = Dict.insert text (Remote.fromResult (Result.mapError Api.toProblem result)) model.products }, Cmd.none, NoEffect )
+            ( { model | products = Dict.insert text (Remote.fromResult result) model.products }, Cmd.none, NoEffect )
 
         RetryCustomers text ->
             ( { model | customers = Dict.insert text Remote.Loading model.customers }, searchCustomers text, NoEffect )
@@ -336,9 +337,6 @@ update settings msg model =
                     attempt =
                         Form.submit locale form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     revision =
                         if model.mode == Edit then
                             model.base |> Maybe.map .revision |> Maybe.withDefault 0
@@ -347,41 +345,44 @@ update settings msg model =
                             0
 
                     send r =
-                        Api.requestIn locale
+                        Ui.write locale
                             { method =
                                 if model.mode == New then
                                     "POST"
 
                                 else
                                     "PUT"
-                            , path =
+                            , url =
                                 case model.id of
                                     Just id ->
                                         "/api/invoices/" ++ String.fromInt id
 
                                     Nothing ->
                                         "/api/invoices"
-                            , key = key
                             , body = Just (F.body revision r.values)
-                            , decoder = Api.Invoices.invoiceDecoder
-                            , toMsg = Saved r.ticket
                             }
+                            Api.Invoices.invoiceDecoder
+                            (Saved r.ticket)
+                            model.keys
+
+                    ( keys, sent ) =
+                        Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
                 in
                 ( { model | form = attempt.state, keys = keys, warnings = [] }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> W.savedDraft locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> W.savedDraft locale) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
-
-                keys =
-                    Api.settleKey result model.keys
             in
             case result of
                 Ok saved ->
@@ -409,8 +410,8 @@ update settings msg model =
                     ( { model
                         | form = state
                         , keys = keys
-                        , conflict = failure.status == 409
-                        , current = Api.current Api.Invoices.invoiceDecoder failure
+                        , conflict = Remote.kind failure == Remote.conflict
+                        , current = Remote.extension "current" Api.Invoices.invoiceDecoder failure
                       }
                     , Cmd.map FormMsg cmd
                     , Ui.unauthorized failure

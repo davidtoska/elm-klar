@@ -13,6 +13,7 @@ import Copy.Security as Texts
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CodeBlock as CodeBlock
@@ -21,6 +22,7 @@ import Klar.PinInput as PinInput
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Transport
 import Ui
 
 
@@ -35,16 +37,16 @@ type alias Model =
     , pin : PinInput.State
     , busy : Bool
     , error : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Start
-    | GotStart (Result Api.Failure Started)
+    | GotStart (KlarApi.Reply Started)
     | PinMsg PinInput.Msg
     | Submit
-    | Done (Result Api.Failure ())
+    | Done (KlarApi.Reply ())
 
 
 init : Model
@@ -53,7 +55,7 @@ init =
     , pin = PinInput.init "mfa-code" |> PinInput.setKind PinInput.digits |> PinInput.setLength 6
     , busy = False
     , error = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -67,20 +69,10 @@ startedDecoder =
 post : Context -> Model -> String -> Encode.Value -> ( Model, Cmd Msg )
 post context model path body =
     let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.write context { method = "POST", url = path, body = Just body } (Decode.succeed ()) model.keys
     in
-    ( { model | busy = True, keys = keys, error = Nothing }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = path
-        , key = key
-        , body = Just body
-        , decoder = Decode.succeed ()
-        , toMsg = Done
-        }
-    )
+    ( { model | busy = True, keys = keys, error = Nothing }, Transport.send (Settings.locale context.settings) request Done )
 
 
 submit : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -109,27 +101,28 @@ update context state msg model =
     case msg of
         Start ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    Context.writeAnew context { method = "POST", url = "/api/mfa/enrol", body = Just (Encode.object []) } startedDecoder model.keys
             in
             ( { model | busy = True, keys = keys }
-            , Api.request
-                { locale = Settings.locale context.settings
-                , method = "POST"
-                , path = "/api/mfa/enrol"
-                , key = key
-                , body = Just (Encode.object [])
-                , decoder = startedDecoder
-                , toMsg = GotStart
-                }
+            , Transport.send (Settings.locale context.settings) request GotStart
             , []
             )
 
-        GotStart (Ok started) ->
-            ( { model | busy = False, keys = Api.settleKey (Ok ()) model.keys, started = Just started }, Cmd.none, [] )
+        GotStart reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        GotStart (Err failure) ->
-            ( { model | busy = False, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                settled =
+                    { model | busy = False, keys = keys }
+            in
+            case result of
+                Ok started ->
+                    ( { settled | started = Just started }, Cmd.none, [] )
+
+                Err failure ->
+                    ( settled, Cmd.none, [ Notify Theme.Danger (Api.message (Settings.locale context.settings) failure) ] )
 
         PinMsg inner ->
             let
@@ -152,21 +145,24 @@ update context state msg model =
         Submit ->
             submit context state model
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
                     ( settled, Navigation.load "/", [] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { settled | error = Just failure.message, pin = PinInput.clear model.pin }, Cmd.none, [ FocusOn "mfa-code" ] )
+                        ( { settled | error = Just (Api.message (Settings.locale context.settings) failure), pin = PinInput.clear model.pin }, Cmd.none, [ FocusOn "mfa-code" ] )
 
 
 view : Context -> String -> Model -> { header : Html Msg, body : Html Msg }

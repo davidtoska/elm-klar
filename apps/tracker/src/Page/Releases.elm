@@ -11,7 +11,7 @@ module Page.Releases exposing
 much of each is done, and the form of a new one.
 -}
 
-import Api exposing (Failure, ProjectDetail)
+import Api exposing (ProjectDetail)
 import Api.Releases as Api exposing (Release)
 import Context exposing (Context)
 import Copy
@@ -19,6 +19,7 @@ import Copy.Releases as T
 import Discard
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.EmptyState as EmptyState
@@ -50,13 +51,14 @@ type alias Model =
     , modal : Modal.State
     , discard : Discard.State
     , form : Form.State ()
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDetail (Result Failure ProjectDetail)
-    | GotReleases (Result Failure (List Release))
+    = GotDetail (Result Remote.Problem ProjectDetail)
+    | GotReleases (Result Remote.Problem (List Release))
     | TableMsg Table.Msg
     | OpenForm
     | ModalMsg Modal.Msg
@@ -65,7 +67,7 @@ type Msg
     | DropForm
     | FormMsg Form.Msg
     | Save
-    | Replied Submission.Ticket (Result Failure Release)
+    | Replied Submission.Ticket (KlarApi.Reply Release)
     | Reload
 
 
@@ -79,7 +81,8 @@ init ctx key =
         , modal = Modal.init "release-form-modal"
         , discard = Discard.init "release-form-modal"
         , form = Form.init ReleaseForm.form
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = KlarApi.keys (ctx.keySeed ++ "releases")
+        , forms = KlarApi.keys (ctx.keySeed ++ "release-form")
         }
 
 
@@ -93,16 +96,11 @@ load model =
     )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expired : Result Failure a -> Maybe Event
+expired : Result Remote.Problem a -> Maybe Event
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Event.Expired
 
             else
@@ -116,10 +114,10 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = settle model.detail result }, Cmd.none, expired result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, expired result )
 
         GotReleases result ->
-            ( { model | releases = settle model.releases result }, Cmd.none, expired result )
+            ( { model | releases = Remote.settle model.releases result }, Cmd.none, expired result )
 
         TableMsg inner ->
             let
@@ -140,7 +138,7 @@ update ctx msg model =
                 ( modal, cmd ) =
                     Modal.open "release-new" model.modal
             in
-            ( { model | modal = modal, form = Form.init ReleaseForm.form }, Cmd.map ModalMsg cmd, Nothing )
+            ( Api.newKeys { model | modal = modal, form = Form.init ReleaseForm.form }, Cmd.map ModalMsg cmd, Nothing )
 
         ModalMsg inner ->
             let
@@ -176,26 +174,23 @@ update ctx msg model =
                         body =
                             E.object (( "projectId", E.int detail.project.id ) :: ReleaseForm.body request.values)
 
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                        ( sent, write ) =
+                            Api.write { method = "POST", path = "releases", body = Just body } Api.releaseDecoder (Replied request.ticket) { model | form = attempt.state }
                     in
-                    ( { model | form = attempt.state, keys = keys }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.send { method = "POST", path = "releases", body = Just body, key = Just key } Api.releaseDecoder (Replied request.ticket)
-                        ]
-                    , Nothing
-                    )
+                    ( sent, Cmd.batch [ Cmd.map FormMsg attempt.cmd, write ], Nothing )
 
                 _ ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply model
+
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (always (Copy.saved (Settings.locale ctx.settings))) result |> Result.mapError ReleaseForm.problem) ReleaseForm.form model.form
+                    Form.finish ticket (Result.map (always (Copy.saved (Settings.locale ctx.settings))) result |> Result.mapError KlarApi.submissionError) ReleaseForm.form settled.form
             in
-            ( { model | form = form }
+            ( { settled | form = form }
             , Cmd.map FormMsg cmd
             , case result of
                 Ok release ->

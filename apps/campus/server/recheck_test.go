@@ -146,7 +146,7 @@ func TestGradingWaitsForTheTerm(t *testing.T) {
 
 func TestPublishNothingIsRefused(t *testing.T) {
 	a := newApp(t, true)
-	term := a.one(`SELECT term_id FROM report_cards WHERE status='published' LIMIT 1`)
+	term := a.one(`SELECT id FROM terms WHERE id NOT IN (SELECT term_id FROM report_cards) LIMIT 1`)
 	if r := a.do("POST", "/api/report-cards/publish", map[string]any{"termId": term}, opts{cookie: a.registrar()}); r.status != 409 || r.json()["code"] != "nothingToPublish" {
 		t.Fatalf("publish without drafts: %d %s", r.status, r.body)
 	}
@@ -219,7 +219,7 @@ func TestSentencesHaveNoCodeWords(t *testing.T) {
 	id := a.aStudentOfYear(10)
 	for _, body := range []map[string]any{
 		bulkBody("setStatus", map[string]any{"status": "leave", "ids": []int64{id}}),
-		bulkBody("setGroup", map[string]any{"groupId": a.one(`SELECT id FROM groups WHERE name='10B'`), "ids": []int64{id}}),
+		bulkBody("setGroup", map[string]any{"groupId": a.one(`SELECT id FROM groups WHERE name LIKE '10%' AND id<>(SELECT group_id FROM students WHERE id=?)`, id), "ids": []int64{id}}), // a group the student is not in: a bulk change that changes nothing is not logged
 	} {
 		if r := a.do("POST", "/api/students/bulk", body, opts{cookie: c}); r.status != 200 {
 			t.Fatalf("%d %s", r.status, r.body)

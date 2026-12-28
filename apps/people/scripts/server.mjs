@@ -126,8 +126,9 @@ export async function signIn(page, url, { email, password }, landingHeading) {
   // The session cookie lives on between cases: a page that opens signed in is as good as the form.
   await page.wait('document.querySelector("#sign-in") || document.querySelector("h1")', 'the sign-in page or the signed-in page');
   if (await page.evaluate('!!document.querySelector("#sign-in")')) {
-    await fill(page, 'Email', email);
-    await fill(page, 'Password', password);
+    // by id: the form is in the language that was used last at this browser
+    await page.text('#sign-in-email', email);
+    await page.text('#sign-in-password', password);
     await page.click('#sign-in');
   }
   await page.wait(`document.querySelector("h1")?.textContent.includes(${JSON.stringify(landingHeading)})`, `the heading ${landingHeading}`);

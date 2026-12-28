@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/mail"
 	"regexp"
@@ -131,51 +130,4 @@ func (s *Server) guardianUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return s.guardianGet(c.withID(id))
-}
-
-var viewListPattern = regexp.MustCompile(`^[a-z][a-z-]{0,30}$`)
-
-// viewsGet answers the user's saved views of one list: {"views": [...]}, or null when they
-// never saved any (the client then offers its two seeded views).
-func (s *Server) viewsGet(c *Ctx) (any, error) {
-	list := c.R.PathValue("list")
-	if !viewListPattern.MatchString(list) {
-		return nil, c.NotFound()
-	}
-	var raw string
-	err := c.DB.QueryRow(`SELECT json FROM saved_views WHERE user_id=? AND list=?`, c.User.ID, list).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return map[string]any{"views": nil}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return json.RawMessage(raw), nil
-}
-
-type viewsIn struct {
-	Views []json.RawMessage `json:"views"`
-}
-
-// viewsPut replaces the user's saved views of one list (at most 64 KiB, 50 views).
-func (s *Server) viewsPut(c *Ctx) (any, error) {
-	list := c.R.PathValue("list")
-	if !viewListPattern.MatchString(list) {
-		return nil, c.NotFound()
-	}
-	var in viewsIn
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	raw, _ := json.Marshal(in)
-	if in.Views == nil || len(in.Views) > 50 || len(raw) > 64*1024 {
-		return nil, c.Invalid("views", "Send at most 50 views, 64 KiB in all.", "Send høyst 50 visninger, 64 KiB til sammen.")
-	}
-	if _, err := c.DB.Exec(`INSERT INTO saved_views(user_id,list,json) VALUES(?,?,?) ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json`, c.User.ID, list, string(raw)); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("views.save", "saved_views", 0, "Saved views changed: "+list, nil); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(raw), nil
 }

@@ -7,7 +7,7 @@ the server's refusal (a held batch, a short pick) stays on the card. Below it th
 the day in bin order.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Delivery as Delivery exposing (Board, Group, PickRow)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -58,16 +58,16 @@ type alias Model =
 
 
 type Msg
-    = BoardLoaded (Result Failure Board)
-    | PicksLoaded (Result Failure (List PickRow))
+    = BoardLoaded (Result Remote.Problem Board)
+    | PicksLoaded (Result Remote.Problem (List PickRow))
     | Retry
     | DateMsg DatePicker.Msg
     | WarehouseMsg (Select.Msg String)
-    | WarehousesLoaded (Result Failure (List (Select.Option String)))
+    | WarehousesLoaded (Result Remote.Problem (List (Select.Option String)))
     | KanbanMsg Kanban.Msg
     | ContextMsg (ContextMenu.Msg Group)
     | Advance String String
-    | MoveReply String String (Result Failure Outcome)
+    | MoveReply String String (Result Remote.Problem Outcome)
     | ToastMsg Toast.Msg
     | NoOp
 
@@ -75,7 +75,7 @@ type Msg
 type Out
     = Stay
     | Address String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -289,7 +289,7 @@ update ctx scope msg model =
             ( { model | warehouses = options }, Cmd.none, Stay )
 
         WarehousesLoaded (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
@@ -338,7 +338,7 @@ update ctx scope msg model =
             ( { model | busy = False, toast = toast }, Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope model ], Stay )
 
         MoveReply number target (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( { model | busy = False }, Cmd.none, SignedOut failure )
 
             else
@@ -416,13 +416,13 @@ reload model cmd scope =
     )
 
 
-failed : Model -> Failure -> ( Model, Cmd Msg, Out )
+failed : Model -> Remote.Problem -> ( Model, Cmd Msg, Out )
 failed model failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         ( model, Cmd.none, SignedOut failure )
 
     else
-        ( { model | board = Remote.Failed (Api.failureProblem failure), picks = Remote.Failed (Api.failureProblem failure) }, Cmd.none, Stay )
+        ( { model | board = Remote.Failed failure, picks = Remote.Failed failure }, Cmd.none, Stay )
 
 
 overlays : Context -> (Msg -> msg) -> Model -> List (Overlay.Overlay msg)

@@ -491,6 +491,9 @@ func (s *Server) shiftConfirm(c *Ctx) (any, error) {
 			confirmed++
 		}
 	}
+	if confirmed == 0 {
+		return c.asItIs(map[string]any{"confirmed": 0, "skipped": skipped}, nil)
+	}
 	c.audit("shift.confirm", "depot", in.DepotID, fmt.Sprintf("Confirmed %d shifts, %s to %s", confirmed, in.From, in.To), map[string]any{"skipped": len(skipped)})
 	return map[string]any{"confirmed": confirmed, "skipped": skipped}, nil
 }

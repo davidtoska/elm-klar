@@ -7,7 +7,6 @@ action the next line is selected and focus stays in the list. On a narrow screen
 lies below the list, and choosing a line goes there.
 -}
 
-import Api
 import Api.Bank
 import Api.Reconcile as R exposing (Line, Suggestion)
 import Browser.Dom
@@ -22,6 +21,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -114,7 +114,9 @@ init seed status account =
             , split = Splitter.init "reconcile-panes" [ Splitter.percent 46, Splitter.percent 54 ]
             , toasts = Toast.init "reconcile-toasts"
             , confirm = ConfirmDialog.init "reconcile-exact-dialog"
-            , keys = Api.initKeys seed
+            , keys = KlarApi.keys seed
+            , exactKeys = KlarApi.keys (seed ++ "-exact")
+            , openings = KlarApi.keys (seed ++ "-exact")
             , busy = False
             , failure = Nothing
             , last = Nothing
@@ -211,7 +213,7 @@ update settings msg model =
                         ( next, Cmd.none, NoEffect )
 
                 ( True, Err failure ) ->
-                    ( { model | lines = Remote.settle model.lines (Err (Api.toProblem failure)) }, Cmd.none, Ui.unauthorized failure )
+                    ( { model | lines = Remote.settle model.lines (Err failure) }, Cmd.none, Ui.unauthorized failure )
 
         GotSuggestions id result ->
             if model.selected == Just id then
@@ -376,15 +378,22 @@ update settings msg model =
         CreateRule id ->
             ( model, Cmd.none, GoTo (Route.href Route.BankRules ++ "?line=" ++ String.fromInt id) )
 
-        Acted kind id result ->
-            acted locale kind id result model
+        Acted kind id reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            acted locale kind id result { model | keys = keys }
 
         AskExact ->
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open "reconcile-accept-exact" (ConfirmDialog.clearFailure model.confirm)
+
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
             in
-            ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
+            ( { model | confirm = dialog, exactKeys = keys, openings = openings }, Cmd.map ConfirmMsg cmd, NoEffect )
 
         CancelExact ->
             if ConfirmDialog.isBusy model.confirm then
@@ -402,26 +411,22 @@ update settings msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
+                -- "Try again" after a lost answer is the same write, so that the batch of the first press comes back
+                -- with its Undo. A second run would find nothing left and know nothing of that batch.
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, send ) =
+                        Ui.write locale
+                            { method = "POST", url = "/api/bank/transactions/accept-exact", body = Just (R.encodeAccept model.account) }
+                            R.acceptedDecoder
+                            Exacted
+                            model.exactKeys
                 in
-                ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                , Api.requestIn locale
-                    { method = "POST"
-                    , path = "/api/bank/transactions/accept-exact"
-                    , key = key
-                    , body = Just (R.encodeAccept model.account)
-                    , decoder = R.acceptedDecoder
-                    , toMsg = Exacted
-                    }
-                , NoEffect
-                )
+                ( { model | confirm = ConfirmDialog.setBusy model.confirm, exactKeys = keys }, send, NoEffect )
 
-        Exacted result ->
+        Exacted reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.exactKeys
             in
             case result of
                 Ok done ->
@@ -429,19 +434,31 @@ update settings msg model =
                         ( dialog, closeCmd ) =
                             ConfirmDialog.close model.confirm
 
+                        -- none are left when they were accepted by a press before, or by a colleague: no batch to undo
+                        ( said, last ) =
+                            if done.count == 0 then
+                                ( [ Toast.tone Theme.Info
+                                  , Toast.title (T.noneAccepted locale)
+                                  , Toast.message (T.noneAcceptedText locale)
+                                  ]
+                                , model.last
+                                )
+
+                            else
+                                ( [ Toast.tone Theme.Success
+                                  , Toast.title (T.acceptedBatch locale)
+                                  , Toast.message (T.accepted locale done.count (Ui.money settings done.sum))
+                                  , Toast.duration 10000
+                                  , Toast.action (T.undoBatch locale) (Undo (DidBatch done.batchId))
+                                  ]
+                                , Just (DidBatch done.batchId)
+                                )
+
                         ( toasts, toastCmd ) =
-                            Toast.push
-                                [ Toast.tone Theme.Success
-                                , Toast.title (T.acceptedBatch locale)
-                                , Toast.message (T.accepted locale done.count (Ui.money settings done.sum))
-                                , Toast.duration 10000
-                                , Toast.action (T.undoBatch locale) (Undo (DidBatch done.batchId))
-                                , Toast.settings settings
-                                ]
-                                model.toasts
+                            Toast.push (Toast.settings settings :: said) model.toasts
 
                         reloaded =
-                            { model | confirm = dialog, keys = keys, toasts = toasts, lines = Remote.refresh model.lines, selected = Nothing, last = Just (DidBatch done.batchId) }
+                            { model | confirm = dialog, exactKeys = keys, toasts = toasts, lines = Remote.refresh model.lines, selected = Nothing, last = last }
                     in
                     ( reloaded
                     , Cmd.batch [ Cmd.map ConfirmMsg closeCmd, Cmd.map ToastMsg toastCmd, loadLines reloaded 1, loadAccounts, loadExact model.account ]
@@ -449,12 +466,12 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, exactKeys = keys }, Cmd.none, Ui.unauthorized failure )
 
-        BatchUndone result ->
+        BatchUndone reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok done ->
@@ -546,33 +563,27 @@ act locale kind id action body model =
 
     else
         let
-            ( key, keys ) =
-                Api.takeKey model.keys
+            ( keys, send ) =
+                Ui.write locale
+                    { method = "POST", url = "/api/bank/transactions/" ++ String.fromInt id ++ "/" ++ action, body = Just body }
+                    R.detailDecoder
+                    (Acted kind id)
+                    model.keys
         in
-        ( { model | busy = True, keys = keys, failure = Nothing }
-        , Api.requestIn locale
-            { method = "POST"
-            , path = "/api/bank/transactions/" ++ String.fromInt id ++ "/" ++ action
-            , key = key
-            , body = Just body
-            , decoder = R.detailDecoder
-            , toMsg = Acted kind id
-            }
-        , NoEffect
-        )
+        ( { model | busy = True, keys = keys, failure = Nothing }, send, NoEffect )
 
 
-{-| A toast's Undo and the key `u`: open a line again that is no longer in the list. No version is
-sent: the line moved on when it was matched or ignored.
+{-| A toast's Undo and the key `u`: open a line again that is no longer in the list, as it was left when it
+was matched or ignored. The version keeps two of them apart: the same line can be matched and undone twice.
 -}
 undo : Locale -> Done -> Model -> ( Model, Cmd Msg, Effect )
 undo locale done model =
     case done of
-        DidMatch id ->
-            act locale Undoing id "unmatch" (Encode.object []) model
+        DidMatch line ->
+            act locale Undoing line.id "unmatch" (R.encodeVersion line.version) model
 
-        DidIgnore id ->
-            act locale Reopening id "restore" (Encode.object []) model
+        DidIgnore line ->
+            act locale Reopening line.id "restore" (R.encodeVersion line.version) model
 
         DidBatch batch ->
             if model.busy then
@@ -580,27 +591,36 @@ undo locale done model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, send ) =
+                        Ui.write locale
+                            { method = "POST", url = "/api/bank/batches/" ++ String.fromInt batch ++ "/undo", body = Just (Encode.object []) }
+                            R.acceptedDecoder
+                            BatchUndone
+                            model.keys
                 in
-                ( { model | busy = True, keys = keys, failure = Nothing }
-                , Api.requestIn locale
-                    { method = "POST"
-                    , path = "/api/bank/batches/" ++ String.fromInt batch ++ "/undo"
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = R.acceptedDecoder
-                    , toMsg = BatchUndone
-                    }
-                , NoEffect
-                )
+                ( { model | busy = True, keys = keys, failure = Nothing }, send, NoEffect )
 
 
-acted : Locale -> Kind -> Int -> Result Api.Failure R.Detail -> Model -> ( Model, Cmd Msg, Effect )
+{-| The line that can be opened again; none for a batch.
+-}
+lineIn : Done -> Maybe Int
+lineIn done =
+    case done of
+        DidMatch line ->
+            Just line.id
+
+        DidIgnore line ->
+            Just line.id
+
+        DidBatch _ ->
+            Nothing
+
+
+acted : Locale -> Kind -> Int -> Result Remote.Problem R.Detail -> Model -> ( Model, Cmd Msg, Effect )
 acted locale kind id result model0 =
     let
         model =
-            { model0 | keys = Api.settleKey result model0.keys, busy = False }
+            { model0 | busy = False }
 
         remaining =
             ids model |> List.filter (\i -> i /= id)
@@ -632,6 +652,9 @@ acted locale kind id result model0 =
                 ( chosen, selectCmd ) =
                     select (Suggest.retarget remaining following) moved
 
+                left =
+                    { id = id, version = detail.line.version }
+
                 -- one toast per line: what is said last replaces an Undo that no longer applies
                 aboutLine =
                     Toast.key ("line-" ++ String.fromInt id)
@@ -646,7 +669,7 @@ acted locale kind id result model0 =
                         , Toast.title (T.toastMatched locale)
                         , Toast.message detail.line.description
                         , Toast.duration 10000
-                        , Toast.action (T.undo locale) (Undo (DidMatch id))
+                        , Toast.action (T.undo locale) (Undo (DidMatch left))
                         ]
                         chosen.toasts
 
@@ -676,7 +699,7 @@ acted locale kind id result model0 =
                                 , Toast.title (T.toastIgnored locale)
                                 , Toast.message detail.line.description
                                 , Toast.duration 10000
-                                , Toast.action (T.undo locale) (Undo (DidIgnore id))
+                                , Toast.action (T.undo locale) (Undo (DidIgnore left))
                                 ]
                                 chosen.toasts
 
@@ -697,16 +720,16 @@ acted locale kind id result model0 =
                 , last =
                     case kind of
                         Matching ->
-                            Just (DidMatch id)
+                            Just (DidMatch left)
 
                         Coding ->
-                            Just (DidMatch id)
+                            Just (DidMatch left)
 
                         Ignoring ->
-                            Just (DidIgnore id)
+                            Just (DidIgnore left)
 
                         _ ->
-                            if chosen.last == Just (DidMatch id) || chosen.last == Just (DidIgnore id) then
+                            if Maybe.andThen lineIn chosen.last == Just id then
                                 Nothing
 
                             else
@@ -728,7 +751,7 @@ acted locale kind id result model0 =
             )
 
         Err failure ->
-            if failure.code == "alreadyMatched" || failure.code == "alreadyIgnored" then
+            if List.member (KlarApi.code failure) [ "alreadyMatched", "alreadyIgnored" ] then
                 -- Somebody else got there first: say so and move on.
                 let
                     lines =

@@ -1,19 +1,25 @@
-module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, change, command, demoUsersDecoder, endsSession, failureProblem, get, listUrl, message, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
+module Api exposing (Actor, DemoUser, User, actorDecoder, change, command, commandId, demoUsersDecoder, endsSession, get, listUrl, message, post, problem, repeatable, scoped, scrollUrl, tableUrl, toSubmission, upload, userDecoder)
 
-{-| Transport: the scoped paths, the Idempotency-Key of a change, `Failure` and its problem. The record,
-action and detail types live in `Api.Records`.
+{-| The scoped paths, the id of a command, and what a refusal means here. `Transport` sends, and `Klar.Api` reads
+the answers. The record, action and detail types live in `Api.Records`.
+
+A command of Harbor carries its id in the body too (the record keeps it, and `P/commands/{id}` finds its outcome), so
+the ids are made here and not by `Klar.Api.Keys`. `Wish` says when a press is the same wish as the one before.
+
 -}
 
 import Copy.Failure
 import Dict exposing (Dict)
 import File exposing (File)
-import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Form.Submission as Submission
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
+import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Transport
 import Url.Builder
 import Zone
 
@@ -50,41 +56,29 @@ userDecoder =
         (D.oneOf [ D.field "demo" D.bool, D.succeed False ])
 
 
-{-| A refused write as the form's submission error: a 422 with fields lands on the fields,
-everything else (a 409 included) is a problem of the whole form.
+{-| The address of one page of a kind's list: the page, the search, the sort and the set parameters.
 -}
-toSubmission : Locale -> Failure -> Submission.Error
-toSubmission locale failure =
-    if Dict.isEmpty failure.fields then
-        Submission.Failed (failureProblem { failure | message = message locale failure })
-
-    else
-        Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, problem ) -> { field = field, message = problem }))
+listUrl : String -> ServerList.Request -> String
+listUrl kind request =
+    Url.Builder.relative [ kind ] (KlarApi.listParams (\_ -> []) request)
 
 
-{-| The request address of a kind's list for the table's query: q, sort, dir, page
-and page size. The server's `pageSize` is the table's `pageSize`; this is the one place of the
-mapping.
+{-| The same for the generic list, which is a plain table: by name
+until the person sorts it.
 -}
-listUrl : String -> Table.Query -> String
-listUrl kind query =
-    let
-        ( sort, direction ) =
-            List.head query.sort |> Maybe.withDefault ( Table.columnId "title", Table.Ascending )
-    in
+tableUrl : String -> Table.Query -> String
+tableUrl kind query =
     Url.Builder.relative [ kind ]
-        [ Url.Builder.string "q" query.search
-        , Url.Builder.string "sort" (Table.columnName sort)
-        , Url.Builder.string "dir"
-            (if direction == Table.Ascending then
-                "asc"
+        (Url.Builder.int "page" query.page
+            :: Url.Builder.int "pageSize" query.pageSize
+            :: KlarApi.queryParams
+                (if List.isEmpty query.sort then
+                    { query | sort = [ ( Table.columnId "title", Table.Ascending ) ] }
 
-             else
-                "desc"
-            )
-        , Url.Builder.int "page" query.page
-        , Url.Builder.int "pageSize" query.pageSize
-        ]
+                 else
+                    query
+                )
+        )
 
 
 {-| The address of a scrolling list (the stock ledger): a block as "offset" and "limit", the names
@@ -101,10 +95,6 @@ scrollUrl path block =
 
 type alias DemoUser =
     { name : String, email : String, role : String, title : String, organisation : String }
-
-
-type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String }
 
 
 actorDecoder : Decoder Actor
@@ -143,138 +133,105 @@ scoped actor path =
                 path
 
 
-get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get : String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 get path decoder toMsg =
-    request "GET" path Nothing decoder toMsg
+    Transport.send (KlarApi.get path decoder) toMsg
 
 
 {-| Sign-in and the switch of the demo user. The server does not know the person yet, so the
 request says which language the app is in; every other answer follows the saved preference.
 -}
-post : Locale -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+post : Locale -> String -> E.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 post locale path body decoder toMsg =
-    sendWith [ Http.header "Accept-Language" (Locale.toCode locale) ] "POST" path (Http.jsonBody body) decoder toMsg
+    Transport.sendIn locale (KlarApi.query path body decoder) toMsg
 
 
-request : String -> String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-request method path body decoder toMsg =
-    send method path (Maybe.map Http.jsonBody body |> Maybe.withDefault Http.emptyBody) decoder toMsg
-
-
-{-| A business command: its id is also the Idempotency-Key, so a retry after a lost reply gets
-the first answer back and changes nothing.
+{-| A business command: its id is also the Idempotency-Key, so the same command sent again after a lost
+reply gets the first answer back and changes nothing. `parts` is the body without the id.
 -}
-command : String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-command key path body decoder toMsg =
-    sendWith [ Http.header "Idempotency-Key" key ] "POST" path (Http.jsonBody body) decoder toMsg
+command : String -> String -> List ( String, E.Value ) -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+command id path parts decoder toMsg =
+    change id "POST" path (Just (E.object (( "id", E.string id ) :: parts))) decoder toMsg
+
+
+{-| A command the person may press again. `key` names the wish (`Wish`), and what is sent is part of the id:
+the server refuses an id it knows with another body, so what was corrected after a lost reply is a new command.
+-}
+repeatable : String -> String -> List ( String, E.Value ) -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+repeatable key path parts decoder toMsg =
+    command (commandId key path parts) path parts decoder toMsg
+
+
+commandId : String -> String -> List ( String, E.Value ) -> String
+commandId key path parts =
+    let
+        step char sum =
+            modBy 4294967291 (sum * 1000003 + Char.toCode char)
+    in
+    key ++ "-" ++ String.fromInt (String.foldl step 7 (path ++ "\n" ++ E.encode 0 (E.object parts)))
 
 
 {-| Any other change (PUT, POST, DELETE): the server needs an Idempotency-Key, new for every
 change the person makes.
 -}
-change : String -> String -> String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+change : String -> String -> String -> Maybe E.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 change key method path body decoder toMsg =
-    sendWith [ Http.header "Idempotency-Key" key ] method path (Maybe.map Http.jsonBody body |> Maybe.withDefault Http.emptyBody) decoder toMsg
+    Transport.send { method = method, url = path, headers = [ ( "Idempotency-Key", key ) ], body = body, read = KlarApi.read decoder } toMsg
 
 
 {-| A staged upload: its uploadID is also the Idempotency-Key.
 -}
-upload : String -> String -> Int -> File -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+upload : String -> String -> Int -> File -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 upload path uploadID revision file decoder toMsg =
-    sendWith [ Http.header "Idempotency-Key" uploadID ] "POST" path (Http.multipartBody [ Http.stringPart "uploadID" uploadID, Http.stringPart "revision" (String.fromInt revision), Http.filePart "file" file ]) decoder toMsg
-
-
-send : String -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send =
-    sendWith []
-
-
-sendWith : List Http.Header -> String -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-sendWith headers method path body decoder toMsg =
-    Http.request
-        { method = method
-        , headers = headers
-        , url = "/api/v1/" ++ path
-        , body = body
-        , expect =
-            Http.expectStringResponse toMsg
-                (\response ->
-                    case response of
-                        Http.GoodStatus_ _ raw ->
-                            D.decodeString decoder raw |> Result.mapError (\_ -> Failure 0 "decode" "" Dict.empty)
-
-                        Http.BadStatus_ metadata raw ->
-                            D.decodeString (D.map3 (Failure metadata.statusCode) (D.field "code" D.string) (D.field "message" D.string) (D.field "fields" (D.dict D.string))) raw
-                                |> Result.withDefault (Failure metadata.statusCode "server" "" Dict.empty)
-                                |> Err
-
-                        Http.Timeout_ ->
-                            Err (Failure 0 "timeout" "" Dict.empty)
-
-                        Http.NetworkError_ ->
-                            Err (Failure 0 "network" "" Dict.empty)
-
-                        Http.BadUrl_ _ ->
-                            Err (Failure 0 "url" "" Dict.empty)
-                )
-        , timeout = Just 30000
-        , tracker = Nothing
-        }
+    Transport.upload { path = path, id = uploadID, revision = revision, file = file } (KlarApi.read decoder >> toMsg)
 
 
 {-| Whether the answer says that the session is over: nobody is signed in, or the person's access to the
 workspace was taken away or changed. Any other 403 refuses one request, and the person stays.
 -}
-endsSession : Failure -> Bool
+endsSession : Remote.Problem -> Bool
 endsSession failure =
-    failure.status == 401 || (failure.status == 403 && List.member failure.code [ "revoked", "sessionChanged" ])
+    KlarApi.sessionEnded failure || (Remote.kind failure == Remote.forbidden && List.member (KlarApi.code failure) [ "revoked", "sessionChanged" ])
 
 
-{-| The failure for a page. The code is for programs, so it is not shown.
+{-| A refusal the client words itself, as if the server had sent it.
 -}
-failureProblem : Failure -> Remote.Problem
-failureProblem failure =
-    Remote.problem
-        (case failure.status of
-            401 ->
-                Remote.unauthorized
-
-            403 ->
-                Remote.forbidden
-
-            404 ->
-                Remote.notFound
-
-            409 ->
-                Remote.conflict
-
-            422 ->
-                Remote.validation
-
-            429 ->
-                Remote.tooManyRequests
-
-            0 ->
-                Remote.network
-
-            _ ->
-                Remote.server
-        )
-        |> (if failure.message == "" then
+problem : Remote.Kind -> { code : String, message : String, fields : Dict String String } -> Remote.Problem
+problem kind body =
+    Remote.problem kind
+        |> Remote.withBody (E.object [ ( "code", E.string body.code ), ( "message", E.string body.message ), ( "fields", E.dict identity E.string body.fields ) ])
+        |> (if body.message == "" then
                 identity
 
             else
-                Remote.withDetail failure.message
+                Remote.withDetail body.message
            )
+
+
+{-| What a refused or unanswered command says in the form it was sent from. One that names no field stands by the
+button, which keeps the focus, in Harbor's words: a lost answer may have been saved all the same.
+-}
+toSubmission : Locale -> Remote.Problem -> Submission.Error
+toSubmission locale failure =
+    if Dict.isEmpty (KlarApi.fields failure) then
+        Submission.Failed (Remote.withDetail (message locale failure) failure)
+
+    else
+        KlarApi.submissionError failure
 
 
 {-| What a person reads about a failure: the server's own message in their language, or, when no
 answer came (or none that could be read), what that means for a change they sent.
 -}
-message : Locale -> Failure -> String
+message : Locale -> Remote.Problem -> String
 message locale failure =
-    if failure.message == "" then
-        Copy.Failure.unanswered locale failure.code
+    case Remote.extension "message" D.string failure |> Maybe.map String.trim of
+        Just text ->
+            if text == "" || Remote.kind failure == Remote.unknown then
+                Copy.Failure.unanswered locale failure
 
-    else
-        failure.message
+            else
+                text
+
+        Nothing ->
+            Copy.Failure.unanswered locale failure

@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Layout as Layout
@@ -32,18 +33,18 @@ type alias Model =
     , restricted : Bool
     , error : Maybe String
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List Note))
+    = Got (Result Remote.Problem (List Note))
     | Reload
     | Category String
     | BodyInput String
     | Restricted Bool
     | Add
-    | Added (Result Api.Failure Int)
+    | Added (KlarApi.Reply Int)
 
 
 init : String -> Int -> Model
@@ -55,7 +56,7 @@ init nonce id =
     , restricted = False
     , error = Nothing
     , busy = False
-    , keys = Api.initKeys nonce
+    , keys = KlarApi.keys nonce
     }
 
 
@@ -113,55 +114,40 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, sending ) =
+                        Api.write
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = path model
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "category", Encode.string model.category )
+                                        , ( "body", Encode.string (String.trim model.body) )
+                                        , ( "restricted", Encode.bool model.restricted )
+                                        ]
+                                    )
+                            , decoder = Decode.field "id" Decode.int
+                            , toMsg = Added
+                            }
+                            model.keys
                 in
-                ( { model | busy = True, keys = keys }
-                , Api.request
-                    { language = Context.language context.settings
-                    , method = "POST"
-                    , path = path model
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "category", Encode.string model.category )
-                                , ( "body", Encode.string (String.trim model.body) )
-                                , ( "restricted", Encode.bool model.restricted )
-                                ]
-                            )
-                    , decoder = Decode.field "id" Decode.int
-                    , toMsg = Added
-                    }
-                , NoEffect
-                )
+                ( { model | busy = True, keys = keys }, sending, NoEffect )
 
-        Added (Ok _) ->
-            ( { model | busy = False, body = "", restricted = False, keys = Api.settleKey (Ok ()) model.keys, notes = Remote.refresh model.notes }
-            , load context model
-            , NoEffect
-            )
+        Added reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            case result of
+                Ok _ ->
+                    ( { model | busy = False, body = "", restricted = False, keys = keys, notes = Remote.refresh model.notes }
+                    , load context model
+                    , NoEffect
+                    )
 
-        Added (Err failure) ->
-            ( { model
-                | busy = False
-                , keys = Api.settleKey (Err failure) model.keys
-                , error =
-                    Just
-                        (if String.isEmpty failure.message then
-                            text locale "Kunne ikke lagre." "Could not save."
-
-                         else
-                            Api.reason locale failure
-                        )
-              }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+                Err failure ->
+                    ( { model | busy = False, keys = keys, error = Just (Api.reason locale failure) }, Cmd.none, Ui.ended result )
 
 
 text : Locale -> String -> String -> String

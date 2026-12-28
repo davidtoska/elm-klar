@@ -7,7 +7,9 @@ import Api
 import Explore
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 
 
@@ -78,7 +80,7 @@ encodePanel panel =
         ]
 
 
-list : Locale -> (Result Api.Failure (List Row) -> msg) -> Cmd msg
+list : Locale -> (Result Remote.Problem (List Row) -> msg) -> Cmd msg
 list l toMsg =
     Api.get l "/dashboards" (D.field "items" (D.list rowDecoder)) toMsg
 
@@ -88,17 +90,16 @@ path id =
     "/dashboards/" ++ String.fromInt id
 
 
-get : Locale -> Int -> (Result Api.Failure Dashboard -> msg) -> Cmd msg
+get : Locale -> Int -> (Result Remote.Problem Dashboard -> msg) -> Cmd msg
 get l id toMsg =
     Api.get l (path id) decoder toMsg
 
 
-create : Locale -> String -> { title : String, description : String, teamId : Int } -> (Result Api.Failure Dashboard -> msg) -> Cmd msg
-create l key draft toMsg =
+create : Locale -> { title : String, description : String, teamId : Int } -> (KlarApi.Reply Dashboard -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+create l draft toMsg =
     Api.send l
         "POST"
         "/dashboards"
-        key
         (Just
             (E.object
                 [ ( "title", E.string draft.title )
@@ -114,12 +115,11 @@ create l key draft toMsg =
 
 {-| Saves title, description and every panel over the version it was loaded at.
 -}
-save : Locale -> String -> Int -> { title : String, description : String, version : Int, panels : List Panel } -> (Result Api.Failure Dashboard -> msg) -> Cmd msg
-save l key id draft toMsg =
+save : Locale -> Int -> { title : String, description : String, version : Int, panels : List Panel } -> (KlarApi.Reply Dashboard -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+save l id draft toMsg =
     Api.send l
         "PUT"
         (path id)
-        key
         (Just
             (E.object
                 [ ( "title", E.string draft.title )
@@ -133,16 +133,16 @@ save l key id draft toMsg =
         toMsg
 
 
-addPanel : Locale -> String -> Int -> Panel -> (Result Api.Failure Dashboard -> msg) -> Cmd msg
-addPanel l key id panel toMsg =
-    Api.send l "POST" (path id ++ "/panels") key (Just (encodePanel panel)) decoder toMsg
+addPanel : Locale -> Int -> Panel -> (KlarApi.Reply Dashboard -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+addPanel l id panel toMsg =
+    Api.send l "POST" (path id ++ "/panels") (Just (encodePanel panel)) decoder toMsg
 
 
-star : Locale -> String -> Int -> Bool -> (Result Api.Failure Bool -> msg) -> Cmd msg
-star l key id on toMsg =
-    Api.send l "PUT" (path id ++ "/star") key (Just (E.object [ ( "starred", E.bool on ) ])) (D.field "starred" D.bool) toMsg
+star : Locale -> Int -> Bool -> (KlarApi.Reply Bool -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+star l id on toMsg =
+    Api.sendAnew l "PUT" (path id ++ "/star") (Just (E.object [ ( "starred", E.bool on ) ])) (D.field "starred" D.bool) toMsg
 
 
-delete : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
-delete l key id toMsg =
-    Api.send l "DELETE" (path id) key Nothing (D.succeed ()) toMsg
+delete : Locale -> Int -> (KlarApi.Reply () -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+delete l id toMsg =
+    Api.send l "DELETE" (path id) Nothing (D.succeed ()) toMsg

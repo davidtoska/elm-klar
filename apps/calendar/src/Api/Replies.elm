@@ -5,11 +5,12 @@ occurrence, unanswered first), `POST api/events/<cal>/<id>/respond` and
 `POST api/invitations/respond` (up to a hundred, all or nothing).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Delegates as Delegates
 import Api.Occurrences as Served exposing (Occurrence)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -72,22 +73,20 @@ invitationDecoder =
         (Decode.field "clashes" Decode.int)
 
 
-list : For -> Int -> (Result Failure Inbox -> msg) -> Cmd msg
+list : For -> Int -> (Result Problem Inbox -> msg) -> Cmd msg
 list person page =
-    Api.call
-        { method = "GET"
-        , path = Builder.relative [ "api", "invitations" ] [ Builder.int "page" page, Builder.int "pageSize" 50, Builder.string "for" person ]
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "invitations" ] [ Builder.int "page" page, Builder.int "pageSize" 50, Builder.string "for" person ])
         decoder
 
 
 {-| Answers one event; `at` names one occurrence of a series, `Nothing` answers all of it.
 -}
-respond : For -> { calendarId : String, eventId : String } -> { response : String, comment : String, at : Maybe Int } -> { path : String, body : Encode.Value }
+respond : For -> { calendarId : String, eventId : String } -> { response : String, comment : String, at : Maybe Int } -> Api.Write ()
 respond person event answer =
-    { path = Builder.relative [ "api", "events", event.calendarId, event.eventId, "respond" ] []
+    { method = "POST"
+    , decoder = Decode.succeed ()
+    , path = Builder.relative [ "api", "events", event.calendarId, event.eventId, "respond" ] []
     , body =
         Encode.object
             ([ ( "response", Encode.string answer.response )
@@ -105,9 +104,11 @@ respond person event answer =
     }
 
 
-respondMany : For -> String -> String -> List Invitation -> { path : String, body : Encode.Value }
+respondMany : For -> String -> String -> List Invitation -> Api.Write ()
 respondMany person response comment invitations =
-    { path = "api/invitations/respond"
+    { method = "POST"
+    , decoder = Decode.succeed ()
+    , path = "api/invitations/respond"
     , body =
         Encode.object
             [ ( "comment", Encode.string comment )

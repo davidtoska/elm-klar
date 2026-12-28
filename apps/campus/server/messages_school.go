@@ -221,8 +221,14 @@ func (s *Server) messageUpdate(c *Ctx) (any, error) {
 	return m.json(c, true), err
 }
 
+// messageSend is POST /api/messages/{id}/send. `version` is that of the draft the person saved; left out,
+// nothing is compared.
 func (s *Server) messageSend(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
+	if err != nil {
+		return nil, err
+	}
+	shown, err := c.versionShown()
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +238,9 @@ func (s *Server) messageSend(c *Ctx) (any, error) {
 	}
 	if m.Status == "sent" {
 		return nil, alreadySent(c)
+	}
+	if shown != 0 && shown != m.Version {
+		return nil, changedFirst(c, "message", m.json(c, true))
 	}
 	nodes, err := c.resolveAudience(parseAudience(m.Audience))
 	if err != nil {

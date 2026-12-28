@@ -1,18 +1,18 @@
-module Away exposing (Model, Msg, init, open, update, view)
+module Away exposing (Model, Msg(..), init, open, update, view)
 
 {-| The out-of-office dialog (N15b), opened from the account menu: the days the person has set, and
 the form for new ones. The server puts them in the calendar and declines what they cover.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Away as Away exposing (Stretch)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Away as Copy
 import Dict
 import Discard
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DateRangePicker as DateRangePicker
 import Klar.EmptyState as EmptyState
@@ -23,11 +23,10 @@ import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import WriteKey
 
 
 type alias Model =
@@ -38,28 +37,29 @@ type alias Model =
     , note : String
     , errors : { days : Maybe String, note : Maybe String, other : Maybe String }
     , sending : Bool
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
     = ModalMsg Modal.Msg
     | DiscardMsg Discard.Msg
-    | Got (Result Failure (List Stretch))
+    | Got (Result Problem (List Stretch))
     | Retry
     | DaysMsg DateRangePicker.Msg
     | NoteTyped String
     | Save
-    | Saved (Result Failure Int)
+    | Saved (KlarApi.Reply Int)
     | Remove String
-    | Removed (Result Failure ())
+    | Removed (KlarApi.Reply ())
     | Close
 
 
-{-| `session` counts the sign-ins on this page, so two people never use one write key.
+{-| The seed of the keys of its writes: no two people who sign in here have the same.
 -}
-init : Int -> Model
-init session =
+init : String -> Model
+init seed =
     { modal = Modal.init "away-dialog"
     , discard = Discard.init "away-discard"
     , items = Remote.NotAsked
@@ -67,7 +67,8 @@ init session =
     , note = ""
     , errors = noErrors
     , sending = False
-    , keys = WriteKey.init ("away" ++ String.fromInt session)
+    , keys = KlarApi.keys (seed ++ "-away")
+    , openings = KlarApi.keys (seed ++ "-away-dialog")
     }
 
 
@@ -84,8 +85,11 @@ open opener model =
     let
         ( modal, cmd ) =
             Modal.open opener model.modal
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
-    ( { model | modal = modal, items = Remote.refresh model.items, errors = noErrors }
+    ( { model | modal = modal, openings = openings, keys = keys, items = Remote.refresh model.items, errors = noErrors }
     , Cmd.batch [ Cmd.map ModalMsg cmd, Away.mine Got ]
     )
 
@@ -103,7 +107,7 @@ update ctx msg model =
                 |> (\( s, cmd ) -> ( { model | modal = s }, Cmd.map ModalMsg cmd, [] ))
 
         Got result ->
-            ( { model | items = Remote.settle model.items (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | items = Remote.settle model.items result }, Cmd.none, [] )
 
         Retry ->
             ( { model | items = Remote.refresh model.items }, Away.mine Got, [] )
@@ -118,30 +122,39 @@ update ctx msg model =
         Save ->
             save ctx model
 
-        Saved (Ok declined) ->
-            ( { model | sending = False, days = DateRangePicker.clear model.days, note = "", keys = WriteKey.confirm model.keys, items = Remote.refresh model.items }
-            , Away.mine Got
-            , [ Notify Theme.Success (Copy.declined (Context.locale ctx) declined), Reload ]
-            )
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok declined ) ->
+                    ( { model | sending = False, days = DateRangePicker.clear model.days, note = "", keys = keys, items = Remote.refresh model.items }
+                    , Away.mine Got
+                    , [ Notify Theme.Success (Copy.declined (Context.locale ctx) declined), Reload ]
+                    )
 
-        Saved (Err failure) ->
-            failed ctx failure model
+                ( keys, Err failure ) ->
+                    failed ctx failure { model | keys = keys }
 
         Remove id ->
             if model.sending then
                 ( model, Cmd.none, [] )
 
             else
-                send (Away.end id) Removed ctx model
+                send (Away.end id) Removed model
 
-        Removed (Ok ()) ->
-            ( { model | sending = False, keys = WriteKey.confirm model.keys, items = Remote.refresh model.items }
-            , Away.mine Got
-            , [ Notify Theme.Success (Copy.ended (Context.locale ctx)), Reload ]
-            )
+        Removed reply ->
+            case KlarApi.settle reply model.keys of
+                ( _, Ok () ) ->
+                    let
+                        -- The same days set again are a new stretch from here on, also when the answer to the first was lost.
+                        ( openings, keys ) =
+                            KlarApi.newKeys model.openings
+                    in
+                    ( { model | sending = False, openings = openings, keys = keys, items = Remote.refresh model.items }
+                    , Away.mine Got
+                    , [ Notify Theme.Success (Copy.ended (Context.locale ctx)), Reload ]
+                    )
 
-        Removed (Err failure) ->
-            failed ctx failure model
+                ( keys, Err failure ) ->
+                    failed ctx failure { model | keys = keys }
 
         Close ->
             if DateRangePicker.value model.days /= Nothing || String.trim model.note /= "" then
@@ -182,20 +195,22 @@ save ctx model =
             )
 
         ( False, Just ( from, to ) ) ->
-            send (Away.set { from = from, to = to, note = model.note }) Saved ctx { model | days = days, errors = noErrors }
+            send (Away.set { from = from, to = to, note = model.note }) Saved { model | days = days, errors = noErrors }
 
 
-send : Write.Request a -> (Result Failure a -> Msg) -> Context -> Model -> ( Model, Cmd Msg, List Out )
-send request toMsg ctx model =
-    Write.send ctx.now toMsg request model.keys
+{-| Both change what is there once: a stretch that is set or ended again after a lost answer is the same one.
+-}
+send : Api.Write a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg, List Out )
+send request toMsg model =
+    Api.write request toMsg model.keys
         |> (\( keys, cmd ) -> ( { model | keys = keys, sending = True, errors = noErrors }, cmd, [] ))
 
 
-failed : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
+failed : Context -> Problem -> Model -> ( Model, Cmd Msg, List Out )
 failed ctx failure model =
     let
         field name =
-            Dict.get name failure.fields
+            Dict.get name (KlarApi.fields failure)
 
         days =
             case field "from" of
@@ -212,14 +227,14 @@ failed ctx failure model =
             , note = field "note"
             , other =
                 if days == Nothing && field "note" == Nothing then
-                    Just (Api.message (Context.locale ctx) (Api.toProblem failure))
+                    Just (Api.message (Context.locale ctx) failure)
 
                 else
                     Nothing
             }
       }
     , Cmd.none
-    , if failure.status == 401 then
+    , if KlarApi.sessionEnded failure then
         [ SessionLost ]
 
       else

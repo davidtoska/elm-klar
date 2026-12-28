@@ -201,6 +201,10 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(ids) == 0 && len(in.IDs) == 0 {
+		// pressed again after its answer was lost: a filter on what was changed has no match now
+		return c.asItIs(map[string]any{"count": 0}, nil)
+	}
 	if len(ids) == 0 {
 		return nil, c.Invalid("query", "No students match.", "Ingen elever treffer.")
 	}
@@ -244,7 +248,12 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 	if in.Action == "setStatus" {
 		what = "Status"
 	}
+	changed := 0
 	for _, p := range todo {
+		if in.Action == "setGroup" && fmt.Sprint(p.before["groupId"]) == fmt.Sprint(*in.GroupID) || in.Action == "setStatus" && p.before["status"] == in.Status {
+			continue // it is so already: no new version, no row in the log
+		}
+		changed++
 		if in.Action == "setGroup" {
 			_, err = c.DB.Exec(`UPDATE students SET group_id=?,version=version+1 WHERE id=?`, *in.GroupID, p.id)
 		} else {
@@ -260,6 +269,9 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 		if err = c.Audit("student.bulk", "student", p.id, fmt.Sprintf("%s set for several: %v %v", what, p.before["firstName"], p.before["lastName"]), diff(p.before, after)); err != nil {
 			return nil, err
 		}
+	}
+	if changed == 0 {
+		c.NoAudit()
 	}
 	return map[string]any{"count": len(todo)}, nil
 }

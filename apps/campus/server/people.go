@@ -369,5 +369,10 @@ func (s *Server) changes(c *Ctx) (any, error) {
 		}
 		entities = append(entities, e)
 	}
-	return map[string]any{"latest": lastAuditID(c.DB), "entities": entities}, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	unread, newest, err := c.Unread()
+	return map[string]any{"latest": lastAuditID(c.DB), "entities": entities, "unread": unread, "newestNotification": newest}, err
 }

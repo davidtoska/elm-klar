@@ -22,12 +22,13 @@ module Api.Quality exposing
 of an order can be sent back, and the commands of the two forms.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Event, Outcome)
 import Api.Sourcing exposing (money)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Money exposing (Money)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Url.Builder
 
@@ -326,7 +327,7 @@ returnableDecoder =
 
 {-| The orders with something delivered, for the first step of a new return.
 -}
-orders : (String -> String) -> String -> (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+orders : (String -> String) -> String -> (Result Remote.Problem (List (Select.Option String)) -> msg) -> Cmd msg
 orders scope query toMsg =
     Api.get (scope (Url.Builder.relative [ "lookup", "orders" ] [ Url.Builder.string "q" query, Url.Builder.string "delivered" "true" ]))
         (D.field "items" (D.list (D.map2 Select.option (D.field "id" D.string) (D.field "label" D.string))))
@@ -335,7 +336,7 @@ orders scope query toMsg =
 
 {-| Asks for the return: the lines and why, each with its order line.
 -}
-create : (String -> String) -> String -> { order : String, lines : List { line : String, quantity : Int, cause : String }, notes : String } -> (Result Failure Outcome -> msg) -> Cmd msg
+create : (String -> String) -> String -> { order : String, lines : List { line : String, quantity : Int, cause : String }, notes : String } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 create scope key values toMsg =
     send scope
         "returns"
@@ -349,7 +350,7 @@ create scope key values toMsg =
 
 {-| The inspection of every line of a return.
 -}
-dispose : (String -> String) -> { key : String, id : String, revision : Int } -> { lines : List { id : String, restock : Int, scrap : Int, replace : Int, credit : Int }, reason : String } -> (Result Failure Outcome -> msg) -> Cmd msg
+dispose : (String -> String) -> { key : String, id : String, revision : Int } -> { lines : List { id : String, restock : Int, scrap : Int, replace : Int, credit : Int }, reason : String } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 dispose scope command values toMsg =
     let
         encoded l =
@@ -362,24 +363,21 @@ dispose scope command values toMsg =
         toMsg
 
 
-send : (String -> String) -> String -> { key : String, action : String, revision : Int } -> List ( String, String ) -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> String -> { key : String, action : String, revision : Int } -> List ( String, String ) -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope path command fields toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope path)
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg
 
 
 {-| The answer of a record's address.
 -}
-answer : (String -> String) -> String -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+answer : (String -> String) -> String -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 answer scope kind id decoder toMsg =
     Api.get (scope (kind ++ "/" ++ id)) decoder toMsg
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -117,6 +118,9 @@ func setFollowers(c *Ctx) (any, error) {
 			return nil, c.Invalid("userIds", "Choose colleagues who may see the ticket.", "Velg kolleger som kan se saken.")
 		}
 		keep = append(keep, u)
+	}
+	if len(keep) == len(before) && !slices.ContainsFunc(before, func(f Follower) bool { return !seen[f.ID] }) {
+		return c.asItIs(getDetail(c, id))
 	}
 	if _, err = c.DB.Exec(`DELETE FROM ticket_followers WHERE ticket_id=?`, id); err != nil {
 		return nil, err

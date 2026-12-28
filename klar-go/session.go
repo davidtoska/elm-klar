@@ -175,6 +175,11 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 	if err != nil {
 		return err
 	}
+	stored, err := a.storedLanguage(a.db, id)
+	if err != nil {
+		return err
+	}
+	c.stored = stored
 	c.User, c.userID, c.signedIn, c.token, c.byHeader = u, id, true, token, byHeader
 	c.setLanguage()
 	c.session = Session{Started: moment(created), LastSeen: moment(seen), Address: remoteHost(c.R), SecondFactor: moment(second.String)}
@@ -202,6 +207,7 @@ func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
 	var nobody U
 	c.User, c.userID, c.signedIn, c.token, c.byHeader, c.tenant, c.tenanted = nobody, 0, false, "", false, 0, false
 	c.session = Session{}
+	c.stored = ""
 	c.setLanguage()
 	return nil
 }
@@ -229,12 +235,17 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	if err != nil {
 		return err
 	}
+	stored, err := c.app.storedLanguage(c.DB, userID)
+	if err != nil {
+		return err
+	}
 	// The new user's tenant (Config.Tenant) holds for the rest of the request: its audit
 	// rows and the Session answer. It is settled first, so a refusal makes no session.
 	// Config.SessionPolicy is asked first, of the session about to be made.
 	now := c.Now()
-	oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession := c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session
+	oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession, oldStored := c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session, c.stored
 	c.User, c.userID, c.signedIn, c.tenant, c.tenanted = u, userID, true, 0, false
+	c.stored = stored
 	c.session = Session{Started: moment(stamp(now)), LastSeen: moment(stamp(now)), Address: remoteHost(c.R)}
 	c.setLanguage()
 	if c.app.cfg.SessionPolicy != nil {
@@ -246,6 +257,7 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	}
 	if err != nil {
 		c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session = oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession
+		c.stored = oldStored
 		c.setLanguage()
 		return err
 	}
@@ -265,7 +277,7 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 		return err
 	}
 	c.setCookie(token, int(sessionLifetime.Seconds()))
-	c.token = token
+	c.token, c.signedOut = token, false
 	return c.auditLogin()
 }
 
@@ -392,7 +404,10 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 // is written. The user's other sessions go on; to end those too, call EndSessions. On an
 // Anyone change that read no session, each live session it ends gets auth.logout too.
 // Only on a change route (not a GET or a Query): the session ends with the change's
-// transaction, and a replay of the change answers 401, since its session has ended.
+// transaction, and a repeat of the change in that session answers 401. A repeat with the
+// same Idempotency-Key in a later session of the user (the first answer was lost, and they
+// signed in again) gets the stored answer (with Ctx.NoReplay the 409 "alreadyDone"), and that
+// session ends too, also when it acts in another tenant.
 //
 // Call it last, after everything that may still refuse the change: the cookie is cleared
 // at once (as SignIn sets it at once), so a refusal after SignOut rolls the session back
@@ -416,7 +431,7 @@ func (c *Ctx[U]) SignOut() error {
 		return err
 	}
 	c.setCookie("", -1)
-	c.token = ""
+	c.token, c.signedOut = "", true
 	if !c.signedIn {
 		return c.auditEnded(ended, 0) // an Anyone change that read no session
 	}

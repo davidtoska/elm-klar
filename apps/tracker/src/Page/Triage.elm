@@ -13,7 +13,7 @@ time. Priority, assignee and labels save at once; accept, close as duplicate and
 issue out of the queue and move on to the next. Every action has a key in the list.
 -}
 
-import Api exposing (Failure, Issue, User)
+import Api exposing (Issue, User)
 import Api.Issues
 import Api.Triage as Wire exposing (Item, Queue)
 import Context exposing (Context, Out(..))
@@ -26,6 +26,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
@@ -64,14 +65,14 @@ type alias Model =
     , modal : Modal.State
     , reason : String
     , reasonProblem : Maybe String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure Queue)
-    | PeopleGot (Result Failure (List User))
-    | SuggestedGot Int (Result Failure (List Issue))
+    = Got (Result Remote.Problem Queue)
+    | PeopleGot (Result Remote.Problem (List User))
+    | SuggestedGot Int (Result Remote.Problem (List Issue))
     | QueueMsg WorkQueue.Msg
     | Reload
     | SetPriority String Int
@@ -79,7 +80,7 @@ type Msg
     | AssigneeMsg (Select.Msg Int)
     | Open Control
     | LabelsMsg (MultiSelect.Msg String)
-    | Patched Int (Result Failure ( Api.IssueDetail, List String ))
+    | Patched Int (KlarApi.Reply ( Api.IssueDetail, List String ))
     | Accept Int
     | CloseAs Int String
     | CloseAsFirst
@@ -87,7 +88,7 @@ type Msg
     | ModalMsg Modal.Msg
     | ReasonInput String
     | Decline
-    | Done Int Action (Result Failure Api.IssueDetail)
+    | Done Int Action (KlarApi.Reply Api.IssueDetail)
     | DismissProblem
     | Focused
 
@@ -140,7 +141,7 @@ init ctx =
       , modal = Modal.init "triage-decline-modal" |> Modal.setInitialFocus [ "triage-reason" ]
       , reason = ""
       , reasonProblem = Nothing
-      , keys = Api.newKeyBook ctx.keySeed
+      , keys = KlarApi.keys (ctx.keySeed ++ "triage")
       }
     , Cmd.batch [ Wire.queue Got, Api.get "users" Api.usersDecoder PeopleGot ]
     )
@@ -186,9 +187,9 @@ controls issue model =
     }
 
 
-expired : Failure -> List Out
-expired failure =
-    if failure.status == 401 then
+expired : Remote.Problem -> List Out
+expired problem =
+    if KlarApi.sessionEnded problem then
         [ SessionEnded ]
 
     else
@@ -201,13 +202,8 @@ save : ( String, E.Value ) -> Model -> ( Model, Cmd Msg )
 save ( field, value ) model =
     case ( model.busy, current model ) of
         ( False, Just { issue } ) ->
-            let
-                ( key, keys ) =
-                    Api.keyFor (E.object [ ( "id", E.int issue.id ), ( "version", E.int issue.version ), ( field, value ) ]) model.keys
-            in
-            ( { model | busy = True, problem = Nothing, keys = keys }
-            , Api.Issues.patch issue.id issue.version ( field, value ) key (Patched issue.id)
-            )
+            { model | busy = True, problem = Nothing }
+                |> Api.Issues.patch issue.id issue.version ( field, value ) (Patched issue.id)
 
         _ ->
             ( model, Cmd.none )
@@ -230,13 +226,9 @@ act id action model =
 
                     Declined ->
                         ( "decline", model.reason )
-
-            ( writeKey, keys ) =
-                Api.keyFor (E.list E.string [ String.fromInt id, name, extra ]) model.keys
         in
-        ( { model | busy = True, problem = Nothing, reasonProblem = Nothing, keys = keys }
-        , Api.Issues.triage id name extra writeKey (Done id action)
-        )
+        { model | busy = True, problem = Nothing, reasonProblem = Nothing }
+            |> Api.Issues.triage id name extra (Done id action)
 
 
 {-| The row that takes the place of the one that leaves: the next, or the last before it.
@@ -286,21 +278,21 @@ update ctx msg model =
             in
             quiet (select chosen loaded)
 
-        Got (Err failure) ->
-            ( { model | data = Remote.settle model.data (Err (Api.toProblem failure)) }, Cmd.none, expired failure )
+        Got (Err problem) ->
+            ( { model | data = Remote.settle model.data (Err problem) }, Cmd.none, expired problem )
 
         PeopleGot (Ok people) ->
             quiet ( { model | people = List.filter (\u -> u.active && u.role /= "guest") people }, Cmd.none )
 
-        PeopleGot (Err failure) ->
-            ( model, Cmd.none, expired failure )
+        PeopleGot (Err problem) ->
+            ( model, Cmd.none, expired problem )
 
         SuggestedGot id result ->
             if Maybe.map (.issue >> .id) (current model) /= Just id then
                 quiet ( model, Cmd.none )
 
             else
-                quiet ( { model | suggested = Remote.settle model.suggested (Result.mapError Api.toProblem result) }, Cmd.none )
+                quiet ( { model | suggested = Remote.settle model.suggested result }, Cmd.none )
 
         QueueMsg inner ->
             let
@@ -382,33 +374,34 @@ update ctx msg model =
             else
                 quiet ( next, Cmd.map LabelsMsg cmd )
 
-        Patched id (Ok ( detail, _ )) ->
-            let
-                saved item =
-                    if item.issue.id == id then
-                        { item | issue = detail.issue }
+        Patched id reply ->
+            case Api.settle reply model of
+                ( settled, Ok ( detail, _ ) ) ->
+                    let
+                        saved item =
+                            if item.issue.id == id then
+                                { item | issue = detail.issue }
 
-                    else
-                        item
+                            else
+                                item
 
-                next =
-                    { model
-                        | busy = False
-                        , keys = Api.keyDone model.keys
-                        , data = Remote.map (\data -> { data | items = List.map saved data.items }) model.data
-                    }
-            in
-            quiet
-                ( if WorkQueue.selected Ids.int model.queue == Just id then
-                    controls detail.issue next
+                        next =
+                            { settled
+                                | busy = False
+                                , data = Remote.map (\data -> { data | items = List.map saved data.items }) settled.data
+                            }
+                    in
+                    quiet
+                        ( if WorkQueue.selected Ids.int settled.queue == Just id then
+                            controls detail.issue next
 
-                  else
-                    next
-                , Cmd.none
-                )
+                          else
+                            next
+                        , Cmd.none
+                        )
 
-        Patched _ (Err failure) ->
-            refused l failure model
+                ( settled, Err problem ) ->
+                    refused l problem settled
 
         Accept id ->
             quiet (act id Accepted model)
@@ -459,61 +452,23 @@ update ctx msg model =
                 Nothing ->
                     quiet ( model, Cmd.none )
 
-        Done id action (Ok _) ->
-            let
-                key =
-                    find id (items model) |> Maybe.map (.issue >> .key) |> Maybe.withDefault ""
+        Done id action reply ->
+            case Api.settle reply model of
+                ( settled, Ok _ ) ->
+                    done l id action settled
 
-                nextId =
-                    after id (items model)
+                ( settled, Err problem ) ->
+                    if action /= Declined then
+                        refused l problem settled
 
-                without data =
-                    { data | items = List.filter (\item -> item.issue.id /= id) data.items, total = max 0 (data.total - 1), handledToday = data.handledToday + 1 }
-
-                ( modal, modalCmd ) =
-                    if action == Declined then
-                        Modal.close model.modal
-
-                    else
-                        ( model.modal, Cmd.none )
-
-                ( moved, ask ) =
-                    select nextId { model | busy = False, modal = modal, keys = Api.keyDone model.keys, data = Remote.map without model.data }
-
-                -- More waited than the server sends at once.
-                more =
-                    if List.isEmpty (items moved) && (Remote.toMaybe moved.data |> Maybe.map .total |> Maybe.withDefault 0) > 0 then
-                        Wire.queue Got
+                    else if Remote.kind problem == Remote.validation then
+                        ( { settled | busy = False, reasonProblem = Just (Dict.get "comment" (KlarApi.fields problem) |> Maybe.withDefault (Copy.Failure.message l problem)) }
+                        , Klar.focus "triage-reason" Focused
+                        , []
+                        )
 
                     else
-                        Cmd.none
-            in
-            ( moved
-            , Cmd.batch [ Cmd.map ModalMsg modalCmd, ask, Cmd.map QueueMsg (WorkQueue.focusSelected moved.queue), more ]
-            , [ RefreshCounts
-              , Notify
-                    (case action of
-                        Accepted ->
-                            T.accepted l key
-
-                        Duplicate other ->
-                            T.closedAs l key other
-
-                        Declined ->
-                            T.declined l key
-                    )
-              ]
-            )
-
-        Done _ Declined (Err failure) ->
-            if failure.status == 422 then
-                ( { model | busy = False, keys = Api.keyDone model.keys, reasonProblem = Just (Dict.get "comment" failure.fields |> Maybe.withDefault (Copy.Failure.message l failure)) }, Klar.focus "triage-reason" Focused, [] )
-
-            else
-                refused l failure { model | reasonProblem = Just (Copy.Failure.message l failure) }
-
-        Done _ _ (Err failure) ->
-            refused l failure model
+                        refused l problem { settled | reasonProblem = Just (Copy.Failure.message l problem) }
 
         DismissProblem ->
             quiet ( { model | problem = Nothing }, Cmd.none )
@@ -548,31 +503,75 @@ orElse second first =
         first
 
 
-{-| A write the server refused: say why, put the controls back, and read the queue again when somebody
-else has changed or handled the issue. A lost connection keeps the write key for the next try.
+{-| The issue is handled: it leaves the queue and the next one is shown.
 -}
-refused : Locale -> Failure -> Model -> ( Model, Cmd Msg, List Out )
-refused l failure model =
+done : Locale -> Int -> Action -> Model -> ( Model, Cmd Msg, List Out )
+done l id action model =
+    let
+        key =
+            find id (items model) |> Maybe.map (.issue >> .key) |> Maybe.withDefault ""
+
+        nextId =
+            after id (items model)
+
+        without data =
+            { data | items = List.filter (\item -> item.issue.id /= id) data.items, total = max 0 (data.total - 1), handledToday = data.handledToday + 1 }
+
+        ( modal, modalCmd ) =
+            if action == Declined then
+                Modal.close model.modal
+
+            else
+                ( model.modal, Cmd.none )
+
+        ( moved, ask ) =
+            select nextId { model | busy = False, modal = modal, data = Remote.map without model.data }
+
+        -- More waited than the server sends at once.
+        more =
+            if List.isEmpty (items moved) && (Remote.toMaybe moved.data |> Maybe.map .total |> Maybe.withDefault 0) > 0 then
+                Wire.queue Got
+
+            else
+                Cmd.none
+    in
+    ( moved
+    , Cmd.batch [ Cmd.map ModalMsg modalCmd, ask, Cmd.map QueueMsg (WorkQueue.focusSelected moved.queue), more ]
+    , [ RefreshCounts
+      , Notify
+            (case action of
+                Accepted ->
+                    T.accepted l key
+
+                Duplicate other ->
+                    T.closedAs l key other
+
+                Declined ->
+                    T.declined l key
+            )
+      ]
+    )
+
+
+{-| A write the server refused: say why, put the controls back, and read the queue again when somebody
+else has changed or handled the issue.
+-}
+refused : Locale -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+refused l problem model =
     let
         back =
             current model |> Maybe.map (\item -> controls item.issue model) |> Maybe.withDefault model
     in
     ( { back
         | busy = False
-        , problem = Just (Copy.Failure.message l failure)
-        , keys =
-            if failure.status == 0 then
-                model.keys
-
-            else
-                Api.keyDone model.keys
+        , problem = Just (Copy.Failure.message l problem)
       }
-    , if failure.status == 409 || failure.status == 404 then
+    , if Remote.kind problem == Remote.conflict || Remote.kind problem == Remote.notFound then
         Wire.queue Got
 
       else
         Cmd.none
-    , expired failure
+    , expired problem
     )
 
 

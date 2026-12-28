@@ -1,4 +1,4 @@
-module Page.DeliveriesArea exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
+module Page.DeliveriesArea exposing (Model, Msg, enter, init, isDirty, overlays, reworded, update, view)
 
 {-| The four delivery screens behind one door, so that `Pages` stays small: the log
 (`/deliveries`), one delivery (`/deliveries/{id}` and `/tenants/{id}/deliveries/{did}`) and one
@@ -8,6 +8,7 @@ endpoint (`/tenants/{id}/webhooks/{eid}`), each with its own model.
 import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Settings exposing (Settings)
 import Page.Deliveries
 import Page.Delivery
 import Page.Endpoint
@@ -77,6 +78,14 @@ enter context route query model =
                     Page.Deliveries.enter context Page.Deliveries.Platform query model.log
             in
             ( { model | log = next }, Cmd.map LogMsg cmd, out )
+
+
+{-| The language changed: the names of the log's fixed views follow it. An endpoint's log shows no views.
+-}
+reworded : Settings -> Model -> ( Model, Cmd Msg )
+reworded settings model =
+    Page.Deliveries.reworded settings model.log
+        |> Tuple.mapBoth (\log -> { model | log = log }) (Cmd.map LogMsg)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )

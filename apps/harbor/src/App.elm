@@ -1,9 +1,9 @@
-module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, listDid, marked, orderMsg, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, viewsEnv, visit)
+module App exposing (Mark, Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, isOfPage, isOfSession, listDid, marked, orderMsg, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, signedOut, viewsEnv, visit)
 
 {-| Main's model, its messages and the small helpers every part of Main uses. `Pages` holds the screens' state.
 -}
 
-import Api exposing (Actor, DemoUser, Failure, User)
+import Api exposing (Actor, DemoUser, User)
 import Api.Print
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Api.Stock
@@ -97,24 +97,34 @@ type alias Model =
     , live : Live.Model
     , palette : Palette.Model
     , wanted : Maybe String
+    , leaving : Bool
+    , mark : Mark
     }
 
 
+{-| When a command was sent: `person` counts the people who have used this window, `signIns` every sign-in, also
+the same person's, and `page` the times what was typed on a page was given up (`Unsaved.giveUp`).
+-}
+type alias Mark =
+    { person : Int, signIns : Int, page : Int }
+
+
 type Msg
-    = ShellMsg AppShell.Msg
+    = From Mark Msg
+    | ShellMsg AppShell.Msg
     | LiveMsg Live.Msg
     | GuardMsg LeaveGuard.Msg
     | LinkClicked Browser.UrlRequest
-    | SessionReply Int (Result Failure User)
-    | WorkspaceReply Int (Result Failure Workspace)
-    | PageReply Int (Result Failure Page)
-    | DetailReply Int (Result Failure Detail)
+    | SessionReply Int (Result Remote.Problem User)
+    | WorkspaceReply Int (Result Remote.Problem Workspace)
+    | PageReply Int (Result Remote.Problem Page)
+    | DetailReply Int (Result Remote.Problem Detail)
     | SignInMsg SignIn.Msg
     | UserMenuMsg Menu.Msg
     | SwitchDemoUser DemoUser
-    | DemoSwitched (Result Failure User)
+    | DemoSwitched (Result Remote.Problem User)
     | Logout
-    | LoggedOut (Result Failure Bool)
+    | LoggedOut (Result Remote.Problem Bool)
     | TableMsg Table.Msg
     | CommandMsg Command.Msg
     | Refresh
@@ -127,7 +137,7 @@ type Msg
     | DismissNotice
     | ChooseFile
     | FileChosen File
-    | FileUploaded Int (Result Failure Outcome)
+    | FileUploaded Int (Result Remote.Problem Outcome)
     | CustomersMsg Customers.Msg
     | CustomerMsg Page.Customer.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
@@ -169,7 +179,7 @@ scoped model =
     Api.scoped (currentActor model)
 
 
-get : Model -> String -> D.Decoder a -> (Result Failure a -> Msg) -> Cmd Msg
+get : Model -> String -> D.Decoder a -> (Result Remote.Problem a -> Msg) -> Cmd Msg
 get model path decoder toMsg =
     Api.get (scoped model path) decoder toMsg
 
@@ -220,7 +230,7 @@ listDid : Model -> Cmd Msg -> Result () (Maybe String) -> ( Model, Cmd Msg )
 listDid next cmd out =
     case out of
         Err () ->
-            ( authenticationFailure (Failure 401 "unauthenticated" "" Dict.empty) next, cmd )
+            ( authenticationFailure (Api.problem Remote.unauthorized { code = "unauthenticated", message = "", fields = Dict.empty }) next, cmd )
 
         Ok (Just query) ->
             ( { next | query = query }
@@ -519,26 +529,134 @@ quotationMsg inner model =
             ( model, Cmd.none )
 
 
-authenticationFailure : Failure -> Model -> Model
+{-| Only the first failure of a session ends it. A page that asked for several things hears it several times, and
+then the person may already be signing in. While a sign-out is on its way it says that the sign-out is done.
+-}
+authenticationFailure : Remote.Problem -> Model -> Model
 authenticationFailure failure model =
-    if Api.endsSession failure then
-        { model
-            | session = Remote.Failed (Api.failureProblem failure)
-            , previousActor = currentActor model |> Maybe.map Just |> Maybe.withDefault model.previousActor
-            , workspace = Remote.NotAsked
-            , page = Remote.NotAsked
-            , detail = Remote.NotAsked
-            , generation = model.generation + 1
-        }
+    if not (Api.endsSession failure) || currentUser model == Nothing then
+        model
+
+    else if model.leaving then
+        signedOut model
 
     else
-        model
+        ended (Remote.Failed failure) model
+
+
+{-| The person has signed out: the command they were writing goes too.
+-}
+signedOut : Model -> Model
+signedOut model =
+    let
+        next =
+            ended Remote.NotAsked model
+    in
+    { next | command = Command.discard model.command, notice = Nothing }
+
+
+ended : Remote User -> Model -> Model
+ended session model =
+    { model
+        | session = session
+        , previousActor = currentActor model |> Maybe.map Just |> Maybe.withDefault model.previousActor
+        , workspace = Remote.NotAsked
+        , page = Remote.NotAsked
+        , detail = Remote.NotAsked
+        , generation = model.generation + 1
+        , leaving = False
+    }
+
+
+{-| Whether a message is about what the person who is signed in sees. After somebody else has signed in it is dropped.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        WorkspaceReply _ _ ->
+            True
+
+        PageReply _ _ ->
+            True
+
+        DetailReply _ _ ->
+            True
+
+        CommandMsg _ ->
+            True
+
+        FileUploaded _ _ ->
+            True
+
+        LanguageSaved ->
+            True
+
+        LiveMsg _ ->
+            True
+
+        PaletteMsg _ ->
+            True
+
+        CustomersMsg _ ->
+            True
+
+        CustomerMsg _ ->
+            True
+
+        CustomerFormMsg _ ->
+            True
+
+        OrdersMsg _ ->
+            True
+
+        OrderMsg _ ->
+            True
+
+        QuotationsMsg _ ->
+            True
+
+        QuotationMsg _ ->
+            True
+
+        PagesMsg _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a message belongs to the record or the form of one page, which starts anew when the page is left. An answer
+that comes after that is about another record than the one on screen, and is dropped.
+-}
+isOfPage : Msg -> Bool
+isOfPage msg =
+    case msg of
+        CustomerFormMsg _ ->
+            True
+
+        OrderMsg _ ->
+            True
+
+        QuotationMsg _ ->
+            True
+
+        PagesMsg (PurchaseLinesMsg _) ->
+            True
+
+        PagesMsg (ShipmentMsg _) ->
+            True
+
+        PagesMsg (DeskMsg inner) ->
+            Desk.isOfPage inner
+
+        _ ->
+            False
 
 
 {-| A reply for the current generation: `Api.endsSession` decides whether the person is signed out, and
 the data is settled unless the session ended.
 -}
-settleReply : Int -> Result Failure a -> Model -> (Remote a -> Model -> Model) -> (Result Failure a -> Remote a) -> ( Model, Cmd Msg )
+settleReply : Int -> Result Remote.Problem a -> Model -> (Remote a -> Model -> Model) -> (Result Remote.Problem a -> Remote a) -> ( Model, Cmd Msg )
 settleReply generation result model set settled =
     if generation /= model.generation then
         ( model, Cmd.none )

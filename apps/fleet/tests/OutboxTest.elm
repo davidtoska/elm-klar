@@ -4,6 +4,7 @@ import Api.Problem exposing (Change)
 import Copy.Problem as Words
 import Expect
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
 import Outbox
 import Test exposing (Test, describe, test)
@@ -34,6 +35,33 @@ suite =
                     |> Outbox.flush
                     |> Tuple.second
                     |> Expect.equal Cmd.none
+        , test "a recording is sent with the key it was made with, each time" <|
+            \_ ->
+                let
+                    sent =
+                        Outbox.request (item 7 "complete")
+                in
+                ( sent.method ++ " " ++ sent.url, sent.headers )
+                    |> Expect.equal ( "POST /api/stops/7/complete", [ ( "Idempotency-Key", "complete7" ) ] )
+        , test "it waits for the next time without a network, and without a session, and is told when it is refused" <|
+            \_ ->
+                let
+                    answered answer =
+                        Outbox.init
+                            |> Outbox.add (item 7 "complete")
+                            |> Outbox.flush
+                            |> Tuple.first
+                            |> Outbox.update (Outbox.Sent (item 7 "complete") ((Outbox.request (item 7 "complete")).read answer))
+                            |> (\( model, _, _ ) -> ( List.length model.items, List.length model.refused ))
+                in
+                List.map answered
+                    [ KlarApi.NoAnswer
+                    , KlarApi.TimedOut
+                    , KlarApi.Answered 503 ""
+                    , KlarApi.Answered 401 """{"code":"unauthorized"}"""
+                    , KlarApi.Answered 409 """{"code":"conflict","message":"The stop is done."}"""
+                    ]
+                    |> Expect.equal [ ( 1, 0 ), ( 1, 0 ), ( 1, 0 ), ( 1, 0 ), ( 0, 1 ) ]
         , test "nothing to send sends nothing" <|
             \_ -> Expect.equal ( Outbox.init, Cmd.none ) (Outbox.flush Outbox.init)
         , test "each kind of change reads in both languages" <|

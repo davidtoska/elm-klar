@@ -102,7 +102,7 @@ func TestManagerProposalRunsScheduleChangeOnApproval(t *testing.T) {
 	if job != 1 || pay != 1 {
 		t.Fatalf("scheduled: job %d pay %d", job, pay)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=21 AND kind='proposal.approved'`); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=21 AND kind='proposal.approved'`); n != 1 {
 		t.Fatalf("the proposer is told once: %d", n)
 	}
 }
@@ -181,7 +181,7 @@ func TestBankChangeWaitsForPayroll(t *testing.T) {
 	if got := r.employee.get("/api/employees/20").body["bankAccount"]; got != second {
 		t.Fatalf("the account in force: %v", got)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=20 AND kind='bank.approved'`); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=20 AND kind='bank.approved'`); n != 1 {
 		t.Fatalf("told once: %d", n)
 	}
 	// HR changes somebody else's account directly; one's own can be withdrawn while it waits.

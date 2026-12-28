@@ -17,12 +17,13 @@ module Page.Issue.Types exposing
 and `Page.Issue.View` (screen).
 -}
 
-import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Label, Page, ProjectDetail, Sprint, User)
+import Api exposing (Activity, Comment, Issue, IssueDetail, Label, Page, ProjectDetail, Sprint, User)
 import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Copy
 import Dict exposing (Dict)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
@@ -53,12 +54,11 @@ type alias Change =
 type alias Model =
     { issueKey : String
     , generation : Int
-    , sequence : Int
+    , keys : KlarApi.Keys
     , detail : Remote IssueDetail
     , comments : Remote (Page Comment)
     , activity : Remote (Page Activity)
     , thread : Thread.State
-    , commentKey : Maybe ( String, String )
     , commentProblem : Maybe String
     , commentBusy : Bool
     , commentsMore : Bool
@@ -104,30 +104,30 @@ type alias Model =
 
 type Msg
     = Refresh
-    | DetailReply Int (Result Failure IssueDetail)
-    | CommentsReply Int (Result Failure (Page Comment))
+    | DetailReply Int (Result Remote.Problem IssueDetail)
+    | CommentsReply Int (Result Remote.Problem (Page Comment))
     | MoreComments
-    | MoreCommentsReply Int (Result Failure (Page Comment))
-    | ActivityReply Int (Result Failure (Page Activity))
+    | MoreCommentsReply Int (Result Remote.Problem (Page Comment))
+    | ActivityReply Int (Result Remote.Problem (Page Activity))
     | ThreadMsg Thread.Msg
     | PostComment (Thread.Submission Int)
-    | CommentPosted Int (Thread.Submission Int) (Result Failure Comment)
+    | CommentPosted Int (Thread.Submission Int) (KlarApi.Reply Comment)
     | StartEdit Int
     | EditInput String
     | CancelEdit
     | SaveEdit Int Int String
-    | EditSaved Int Int (Result Failure Comment)
+    | EditSaved Int Int (KlarApi.Reply Comment)
     | AskRemove Int
     | RemoveDialogMsg ConfirmDialog.Msg
     | ConfirmRemove
-    | Removed Int (Result Failure Comment)
+    | Removed Int (KlarApi.Reply Comment)
     | LinkKindMsg (Select.Msg String)
     | LinkTargetMsg (Select.Msg String)
-    | LinkHitsReply String (Result Failure (Page Issue))
+    | LinkHitsReply String (Result Remote.Problem (Page Issue))
     | AddLink
-    | LinkAdded Int (Result Failure IssueDetail)
+    | LinkAdded Int (KlarApi.Reply IssueDetail)
     | RemoveLink Int
-    | LinkRemoved Int Int (Result Failure IssueDetail)
+    | LinkRemoved Int Int (KlarApi.Reply IssueDetail)
     | TriageAccept
     | TriageAsk String
     | TriageInput String
@@ -136,11 +136,11 @@ type Msg
     | WipInput String
     | WipModalMsg Modal.Msg
     | WipSubmit
-    | TriageDone Int (Result Failure IssueDetail)
+    | TriageDone Int (KlarApi.Reply IssueDetail)
     | RestoreIssue
-    | Restored Int (Result Failure IssueDetail)
+    | Restored Int (KlarApi.Reply IssueDetail)
     | ChildTableMsg Table.Msg
-    | PeopleReply (Result Failure (List User))
+    | PeopleReply (Result Remote.Problem (List User))
     | TitleMsg InlineEdit.Msg
     | DueMsg InlineEdit.Msg
     | StatusMsg (Select.Msg String)
@@ -149,15 +149,15 @@ type Msg
     | EstimateMsg (Select.Msg Int)
     | SprintMsg (Select.Msg Int)
     | ReleaseMsg (Select.Msg Int)
-    | ReleasesReply Int (Result Failure (List Release))
+    | ReleasesReply Int (Result Remote.Problem (List Release))
     | ParentMsg (Select.Msg Int)
     | LabelsMsg (MultiSelect.Msg String)
-    | SprintsReply Int (Result Failure (Page Sprint))
-    | EpicsReply Int (Result Failure (Page Issue))
-    | LabelsReply Int (Result Failure ProjectDetail)
+    | SprintsReply Int (Result Remote.Problem (Page Sprint))
+    | EpicsReply Int (Result Remote.Problem (Page Issue))
+    | LabelsReply Int (Result Remote.Problem ProjectDetail)
     | MoveTo Workflow.Event
     | AssignTo Int
-    | Saved Int Change (Result Failure ( IssueDetail, List String ))
+    | Saved Int Change (KlarApi.Reply ( IssueDetail, List String ))
     | Conflicted Int Change IssueDetail
     | Retry String
     | EditDescription
@@ -168,9 +168,9 @@ type Msg
     | KeepMine
     | TakeTheirs
     | WatchToggle
-    | Watched Int (Result Failure ( IssueDetail, List String ))
+    | Watched Int (KlarApi.Reply ( IssueDetail, List String ))
     | UndoLast
-    | Undone Int (Result Failure ( IssueDetail, List String ))
+    | Undone Int (KlarApi.Reply ( IssueDetail, List String ))
     | ToastMsg Toast.Msg
     | FilesMsg Files.Msg
     | OpenStatus

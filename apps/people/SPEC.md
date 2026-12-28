@@ -84,7 +84,7 @@ compact) and C14 (390 px); C3 opens every navigation entry of HR and of the admi
 | My time off (/leave), Request time off (/leave/new, /leave/requests/:id/edit), Leave request (/leave/requests/:id) | built (S10: cards and ledger, form with live server preview, self-certification count for sick leave, ConflictResolver on a 409 edit, approval flow, cancel, comments, trail); year-end line from 1 November (S9c, 16 Dec 2026); the certificate of a sick leave is attached on the request (S18b) |
 | Equality statement (/reports/equality), printed (/print/equality/:year) | built (S21b: `reports.compensation`) |
 | Documents (/documents), the Documents tab (/people/:id/documents) | built (S18b: `documents.manage` for every person's papers with category and expiry filters, upload and delete; own papers with `directory.view`, own upload with `profile.editOwn`) |
-| Live mark and the bell (every screen, S16, 16 Dec 2026) | built: `Live.elm`, `Api/Notifications.elm`, `Copy/Live.elm`; polling of `/api/changes` every 10 s with a pause, `NotificationCenter` in a `Popover` on an `Indicator.count` bell; the roll-forward writes probation and anniversary notices; a `--simulate` ticker (`server/ticker.go`) |
+| Live mark and the bell (every screen, S16, 16 Dec 2026) | built: `Live.elm`, `Copy/Live.elm`, `Klar.Api.inbox`; polling of `/api/changes` every 10 s with a pause, `NotificationCenter` in a `Popover` on an `Indicator.count` bell, where a notice can be marked as read or dismissed; the roll-forward writes probation and anniversary notices; a `--simulate` ticker (`server/ticker.go`) |
 | Leave requests list, Inbox | built (S11a; S11b adds the CSV button: `GET /api/leave/requests/export.csv`, `export.csv`, the list's own filters and scope, UTF-8 BOM, one line per request so `total` + 1 lines, an audit row `export.csv`) |
 | Headcount and turnover (`/reports/workforce`) and Absence (`/reports/absence`) | built (S13b, 16 Dec 2026: `Page/ReportWorkforce.elm`, `Page/ReportAbsence.elm`, `Api/Reports.elm`, server `reports.go`; `reports.view`, others see No access. Workforce: `DateRangePicker` (default 24 months) and a department/location split; `Chart.combo` (hires and leavers as bars, headcount on the second axis), rolling 12-month turnover `Chart.line`, voluntary against involuntary stacked `Chart.bar`, leavers by reason `Chart.donut`, three `Stat` (headcount, turnover, left within 12 months of hire), a `Table` by month and one by group with `exportCsv`. Absence: sick-leave rate line, weekday x month `Chart.heatmap`, `Table` by department with `groupBy` type, tiles for rate, spells per person and share with a certificate. Every chart has `Chart.showTable`; the definitions are printed under the charts in both languages. Navigation entries for `reports.view`) |
 | Absence calendar (`/leave/calendar`, `?month=2027-02`) | built (S11b, 16 Dec 2026: `Page/AbsenceCalendar.elm`; "Matrix" is a client-mode `Table`, one pinned name column and one `custom` column per day (a `Badge` with the first letter, the full text in `title` and `aria-label`, outline when pending, a muted dash on weekends and public holidays of the person's country), a footer per day with the people away, page size 100 so no row is cut, a coverage `Alert` from the server; scope select My team / My department / (with `leave.viewAll`) each department; previous and next month refetch with the scope kept; "Month" (`TimeGrid.month`, read-only, all-day events, tentative when pending) for My team only. A row (or its menu item "Show absence") and an event open a `Drawer` with the request link, or only name and dates where the request is not the viewer's. Deviation: a row opens the drawer, not each cell) |
@@ -129,7 +129,9 @@ value)` (`seed_version`) and `saved_views`.
 
 The server runs on `klar-go` (`klar.Open`). Tables kept by klar-go: `schema_migrations`
 (replaces `migrations`), `klar_sessions`, `klar_idempotency`, `klar_audit` (replace `sessions`,
-`idempotency`, `audit_log`). Migrations 1 to 6 keep their numbers; migration 7 `klar_tables`
+`idempotency`, `audit_log`), and since migration 19 `klar_preferences` and `klar_notifications` (replace `preferences`
+and `notifications`; a notice to an employee without an account waits in `notifications_waiting` until the account is
+made). Migrations 1 to 6 keep their numbers; migration 7 `klar_tables`
 copies sessions and the audit rows (ids kept, `detail ''` becomes `'{}'`, `user_id` maps from
 employee id to users.id, 0 if none) and drops the three old tables. A database that still has
 the old `migrations` table is adopted by `klar.Open`, which keeps it as `migrations_before_klar`. The audit list
@@ -146,13 +148,19 @@ sign-in text is "The email or password is wrong."; audit actions are `auth.login
 
 JSON under `/api`; session cookie `people_session` (HttpOnly, Strict, hashed in
 `klar_sessions`). Lists answer `{items,total,page,pageSize}`. Errors answer
-`{code,message,fields}`, in Norwegian when `Accept-Language` starts with `nb`/`no`/`nn`:
+`{code,message,fields}`, in the language the person has stored, else in the one of `Accept-Language`:
 401, 403, 404, 409 `conflict`, 422 `validation`, `roleLocked`, `idempotencyKeyReused`.
 Every write except sign-in and the demo switch needs `Idempotency-Key` (1 to 120
 characters); a repeat by the same user with the same method, path and body replays the first
-answer with `Idempotent-Replay: true`; rows older than 24 hours are removed at startup.
+answer with `Idempotent-Replay: true`, but an answer with a one-time password is not stored, and its repeat is 409
+`alreadyDone`. A change with a new key that asks for what is so already (a grant, a move of a department, saved views, an
+acknowledged result) writes no audit row and raises no version; rows older than 24 hours are removed at startup.
 `GET /api/health` answers `{"status":"ok","app":"people","schema":6}`.
-`PUT /api/preferences` takes `{locale, mode, density}`.
+`PUT /api/preferences` (klar-go) takes `{locale, mode, density}`. The session has `null` for a person who
+never chose, and the client takes the language of the browser and the default look, also when somebody else chose
+something at the same machine before (`Shell.settingsOf`). The bell is klar-go's too: `GET /api/notifications`
+answers `{items, unread}`, and `POST /api/notifications/read` and `/dismiss` take `{ids}`, answer the inbox as it then
+is, and change only the person's own rows; the id of somebody else's notice changes nothing.
 New in S3b: `GET /api/roles`, `PUT /api/roles/grants` (`{changes:[{role, permission,
 granted}]}`), `GET /api/demo-users` (only with `--demo`). `GET /api/permissions` is gone.
 New in S14a: `GET /api/users` (`role`, `active`, `q`), `POST /api/users` (`{employeeId, role, email?}`; answers `{user, temporaryPassword}`), `PUT /api/users/{id}` (`{version, role?, active?}`; 422 `ownAccount`, 422 `lastAdmin`, 409 `conflict`; deactivating ends the sessions), `POST /api/demo-session` (`{email}`, only with `--demo`, else 404), `GET /api/employees/{id}?viewAs=<userId>&grants=role:permission:1|0,...` (`roles.manage`; writes no access_log), `GET /api/employee-options?withoutAccount=1`.
@@ -161,7 +169,9 @@ One-time passwords (`server/password.go`, migration 18 `users.must_change`): som
 `choosePassword` from every route but the session, `GET /api/me` (`mustChangePassword`) and `PUT /api/me/password`
 (`{current, password}`; at least 10 characters; `current` is not asked for after a one-time password; the person's other
 sessions end; audit `auth.password`). `POST /api/users/{id}/password` (`users.manage`; 422 `ownAccount` for oneself) answers
-`{user, temporaryPassword}` and ends the person's sessions; audit `password.reset`.
+`{user, temporaryPassword}` and ends the person's sessions; audit `password.reset`. The password is in the answer of this route
+and of `POST /api/users` and nowhere else (`NoReplay`). When that answer is lost, the next press is told that the first one went
+through: a new account is in the table and gets a new password with its key, and a reset is pressed once more.
 
 The routes the old client still reads are listed below.
 
@@ -198,17 +208,17 @@ seed from an older version is left alone and the start says so: delete
 ### API paths the client reads today
 
 - `Main`: `GET /api/me` (user, permissions, preferences); `GET /api/demo-users`;
-  `POST /api/session` (sign-in, no key); `DELETE /api/session`; `PUT /api/me/preferences`;
+  `POST /api/session` (sign-in, no key); `DELETE /api/session`; `PUT /api/preferences`;
   `GET /api/employees?...`; `GET /api/departments`; `GET /api/search?q=` (answers `people`, `departments`, `leave`).
 - `Page.Home` (S13a): `GET /api/me/home/{part}` with `me` (`leave.request`), `team` (`leave.viewTeam`), `company`, `headcountByMonth`, `hiresAndLeavers`, `byDepartment` (`reports.view`), `activity` (`audit.view`); a part without its permission is 403 and the client does not ask. Headcount of a day: hired on or before it and no last day before it; for today it equals the Directory total of the states active, on leave and leaving.
 - `Page.Employee` (S6): `GET /api/employees/{id}` (with `chain`, the managers upward, nearest first);
   `/records`, `/reports`, `/checklists`, `/trail`, `/access-log` of `/api/employees/{id}`.
-- `Page.Checklists`, `Page.Checklist` (S17): `GET /api/checklists`, `GET /api/checklists/{id}` (definition, `nodes` with status and visits, `steps`, `tasks`, `exits`), `POST /api/checklist-tasks/{id}/done|skip|acknowledge`, `POST /api/checklists/{id}/decision`, `GET /api/checklist-templates[/{id}]`. The old `/api/onboarding`, `/api/employees/{id}/onboarding` and `PUT /api/onboarding-tasks/{id}` are gone.
+- `Page.Checklists`, `Page.Checklist` (S17): `GET /api/checklists`, `GET /api/checklists/{id}` (definition, `nodes` with status and visits, `steps`, `tasks`, `exits`), `POST /api/checklist-tasks/{id}/done|skip|acknowledge`, `POST /api/checklists/{id}/decision` (`label`, and `steps`, how many steps the run had when the person was asked: 409 `movedOn` when it has more by now), `GET /api/checklist-templates[/{id}]`. The old `/api/onboarding`, `/api/employees/{id}/onboarding` and `PUT /api/onboarding-tasks/{id}` are gone.
 - `Page.EmployeeEdit` (S6): `GET /api/employees/{id}`, `PUT /api/employees/{id}` (personal fields, `contacts.1-3.*`, `bankAccount`, `version`).
 - `Page.Departments`, `Page.Department`: `GET /api/departments`, `GET /api/departments/{id}`,
   `GET /api/employees?department={id}&direct=1&pageSize=200&sort=name`.
 - `Page.Leave` and `Page.Approvals` are gone (S9a); nothing reads `/api/leave-requests`, `/api/leave-balance` or `/api/leave-calendar` any more.
-- `Page.Reviews`, `Page.ReviewCycle`, `Page.ReviewCycleForm`, `Page.ReviewForm`, `Page.EmployeeReviews` (S19): `GET /api/reviews/mine`, `GET|POST /api/review-cycles`, `GET|PUT /api/review-cycles/{id}`, `GET /api/review-cycles/{id}/participants`, `POST /api/review-cycles/{id}/advance` (`force`), `GET|PUT /api/review-forms/{id}`, `POST /api/review-forms/{id}/submit`, `POST /api/review-results/{cycle}/{employee}/acknowledge`, `GET /api/employees/{id}/reviews`, and `GET /api/employees?...&pageSize=1` for the audience count. The old `/api/reviews` routes, their handlers, test and the client decoders are gone.
+- `Page.Reviews`, `Page.ReviewCycle`, `Page.ReviewCycleForm`, `Page.ReviewForm`, `Page.EmployeeReviews` (S19): `GET /api/reviews/mine`, `GET|POST /api/review-cycles`, `GET|PUT /api/review-cycles/{id}`, `GET /api/review-cycles/{id}/participants`, `POST /api/review-cycles/{id}/advance` (`force`, and `from`, the phase the page showed: 409 `wrongPhase` when the cycle has left it), `GET|PUT /api/review-forms/{id}`, `POST /api/review-forms/{id}/submit`, `POST /api/review-results/{cycle}/{employee}/acknowledge`, `GET /api/employees/{id}/reviews`, and `GET /api/employees?...&pageSize=1` for the audience count. The old `/api/reviews` routes, their handlers, test and the client decoders are gone.
 - `Page.Audit`: `GET /api/audit?...`.
 
 ## S5: effective-dated records and field access (server, 15 Dec 2026)
@@ -293,6 +303,10 @@ seed from an older version is left alone and the start says so: delete
   the user may not know. A holder of `leave.override` decides the current step as a new row (`override`, `acting_for` the
   first pending approver). Approving the last step posts the `taken` rows; rejecting makes the request `rejected`. The
   requester gets a notification (`leave.approved`, `leave.rejected`), the next step's approvers `leave.waiting`.
+- `event`: the newest audit row of the request, the person or the pay round. It comes with `GET /leave/requests` (of the whole
+  list), `GET /leave/requests/{id}` and each line of the Inbox, and goes back with every step (decision, revoke, cancel, follow-up
+  done and reopen, bulk; a pay round sends its `version`). The server checks nothing with it: it tells "approve" after an undo from
+  the "approve" before it, which the `Idempotency-Key` alone would answer with the old answer.
 - `POST .../decision/revoke`: the user's own decision, while no later step has a decision and the first day has not
   passed (else 409 `tooLateToRevoke`; none to take back 409 `nothingToRevoke`). An approved request is pending again and
   its days are reversed in the ledger.
@@ -338,8 +352,8 @@ with `Out.ReplaceQuery`. The preferences also live in `localStorage` (`people.pr
 
 Finished 15 Dec 2026 (B13): the name column shows an `Avatar` (initials, decorative) before the link; a filter or
 search that hides every row shows the table's own "No matches" with "Clear search and filters", which clears the address
-too (C6). Every request, not only the sign-in, sends `Accept-Language` from the chosen locale: `Api.get` and `Api.send`
-take the `Locale` as their first argument and no page can forget it. Language, mode and density survive a reload and a
+too (C6). Every request, not only the sign-in, sends `Accept-Language` from the chosen locale: `Api.get`, `Api.write` and
+`Api.writeAnew` take the `Locale` as their first argument and no page can forget it. Language, mode and density survive a reload and a
 new sign-in on a browser with nothing stored (the server's copy, C5). Known gap: `<html lang>` stays `en` after a
 change to Norwegian (the document language is set by `public/index.html`, no port may change it).
 
@@ -353,12 +367,13 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 
 ## S11a decisions (Inbox and leave requests, 16 Dec 2026)
 
-- `GET /api/inbox` is paged and answers `{kind, id, title, summary, at}`; S11a adds only the kind `leave` (pending requests the user can
+- `GET /api/inbox` is paged and answers `{kind, id, event, title, summary, at}`; S11a adds only the kind `leave` (pending requests the user can
   decide). Later slices add their kinds to the same list. The nav badge reads the total.
 - `GET/PUT /api/saved-views?list=leave` store the views per user as the JSON of `SavedViews.encode`. Three shared views are seeded; they
   are locked for users without `org.manage`. A person's default among the shared views is stored per user on the server (`meta` key `viewdefault:<user>:<list>`, the id of the shared
   view); the shared row is not changed, so one person's choice does not reach another, and an own default replaces it. The shared views come
-  back with `default` set for the person who chose them.
+  back with `default` set for the person who chose them. A view keeps its id when its owner saves the list again (by its key, else by its
+  name), so a save by HR does not take the default from anybody; a view that is removed takes the defaults on it along.
 - `/inbox` is a `WorkQueue` with the keys a (approve), x (reject, a dialog with a required reason), u (undo) and e; what was done stands
   above the queue with an Undo button, not in a toast, which would lie over the buttons of the next request on a phone; the next
   line is selected after a decision. `/leave/requests` is a `ServerList` with saved views; the bulk action approves the selected rows and
@@ -389,7 +404,7 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - An uploaded document tells the person (`document.added`); 30 days before a document expires the person and HR are told once (`document.expires`).
 - Seed (version 9): a contract as readable text for the named people and a part of the others, a certificate that expires soon, one that has expired and one HR-only paper.
 - The upload dialog checks type, size and the fields before it sends; each file is a request of its own with progress, cancel and retry.
-- Idempotency keys carry the page visit: the counter of `Api.Writes` starts at 0 on every page, so before S18b a second equal write after leaving and opening a page again could get the answer of the first.
+- Idempotency keys carry the page visit: the keys of `Klar.Api` (`Context.keys`) are counted from the start on every page, so before S18b a second equal write after leaving and opening a page again could get the answer of the first.
 
 ## Equality statement (S21b)
 

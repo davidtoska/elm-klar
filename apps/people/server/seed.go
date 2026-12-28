@@ -456,13 +456,14 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 	if err := seedLeave(tx, today); err != nil {
 		return err
 	}
-	if err := seedSick(tx, today); err != nil {
-		return err
-	}
 	if err := seedProposals(tx, today); err != nil {
 		return err
 	}
 	if err := seedNotifications(tx, n); err != nil {
+		return err
+	}
+	// after the notifications: it writes one of today, and the bell shows the newest id first
+	if err := seedSick(tx, today); err != nil {
 		return err
 	}
 	if err := seedAudit(tx, today); err != nil {

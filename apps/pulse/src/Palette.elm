@@ -3,9 +3,9 @@ module Palette exposing (Model, Msg(..), init, open, update)
 {-| The command palette's state and what `/api/search` finds while the person types (services, incidents, rules).
 -}
 
-import Api exposing (Failure)
 import Api.Search as Search exposing (Answer)
 import Context exposing (Out(..))
+import Klar.Api as KlarApi
 import Klar.CommandPalette as CommandPalette
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
@@ -19,7 +19,7 @@ type alias Model =
 
 type Msg
     = Inner CommandPalette.Msg
-    | GotHits String (Result Failure Answer)
+    | GotHits String (Result Remote.Problem Answer)
 
 
 init : Model
@@ -69,8 +69,8 @@ update locale msg model =
                         ( { model | hits = Remote.Loaded answer }, Cmd.none, [] )
 
                     Err failure ->
-                        if Api.endsSession failure then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | hits = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                            ( { model | hits = Remote.Failed failure }, Cmd.none, [] )

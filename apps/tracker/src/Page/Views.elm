@@ -6,7 +6,7 @@ are in the navigation), delete after a question. Opening one goes to its list. A
 else owns can be opened and nothing more: its controls are disabled and say why.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Views as Views exposing (Record)
 import Context exposing (Context, Out(..))
 import Copy
@@ -15,8 +15,10 @@ import Copy.Views as Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Html.Keyed
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -43,34 +45,34 @@ type alias Model =
     , names : Dict Int InlineEdit.State
     , confirm : ConfirmDialog.State
     , doomed : Maybe Record
-    , seq : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Loaded (Result Failure (List Record))
+    = Loaded (Result Remote.Problem (List Record))
     | Reload
     | NameMsg Int InlineEdit.Msg
-    | Renamed Int (Result Failure Record)
+    | Renamed Int (KlarApi.Reply Record)
     | Share Record Bool
-    | Shared (Result Failure Record)
+    | Shared (KlarApi.Reply Record)
     | Move Record Int
-    | Moved Record Int (Result Failure (List Record))
+    | Moved Record Int (KlarApi.Reply (List Record))
     | Ask Record
     | DialogMsg ConfirmDialog.Msg
     | ConfirmDelete
     | CancelDelete
-    | Deleted (Result Failure ())
+    | Deleted (KlarApi.Reply ())
     | NoOp
 
 
-init : ( Model, Cmd Msg )
-init =
+init : Context -> ( Model, Cmd Msg )
+init ctx =
     ( { views = Remote.Loading
       , names = Dict.empty
       , confirm = ConfirmDialog.init "view-delete-dialog"
       , doomed = Nothing
-      , seq = 0
+      , keys = KlarApi.keys (ctx.keySeed ++ "views")
       }
     , load
     )
@@ -88,18 +90,36 @@ records model =
     Remote.toMaybe model.views |> Maybe.withDefault []
 
 
-key : Context -> Model -> String -> ( Model, String )
-key ctx model tag =
-    ( { model | seq = model.seq + 1 }, ctx.keySeed ++ "views-" ++ tag ++ String.fromInt model.seq )
-
-
-ended : Locale -> Failure -> List Out
-ended l failure =
-    if failure.status == 401 then
+{-| A refusal that has no field or dialog to stand in.
+-}
+refusal : Locale -> Remote.Problem -> List Out
+refusal l problem =
+    if KlarApi.sessionEnded problem then
         [ SessionEnded ]
 
     else
-        [ Refused (Copy.Failure.message l failure) ]
+        [ Refused (Copy.Failure.message l problem) ]
+
+
+ended : Remote.Problem -> List Out
+ended problem =
+    if KlarApi.sessionEnded problem then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+{-| A change of one view, from the version it was read in.
+-}
+change : Record -> ( String, E.Value ) -> (KlarApi.Reply Record -> Msg) -> Model -> ( Model, Cmd Msg )
+change record field =
+    Api.write
+        { method = "PUT"
+        , path = "views/" ++ String.fromInt record.id
+        , body = Just (E.object [ ( "version", E.int record.version ), field ])
+        }
+        Views.recordDecoder
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -118,15 +138,8 @@ update ctx msg model =
             , []
             )
 
-        Loaded (Err failure) ->
-            ( { model | views = Remote.settle model.views (Err (Api.toProblem failure)) }
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+        Loaded (Err problem) ->
+            ( { model | views = Remote.settle model.views (Err problem) }, Cmd.none, ended problem )
 
         Reload ->
             ( { model | views = Remote.refresh model.views }, load, [] )
@@ -144,20 +157,7 @@ update ctx msg model =
                         ( moved, request ) =
                             case ( starts, InlineEdit.pending next ) of
                                 ( True, Just text ) ->
-                                    let
-                                        ( m, k ) =
-                                            key ctx model ("rename" ++ String.fromInt id)
-                                    in
-                                    ( m
-                                    , Api.send
-                                        { method = "PUT"
-                                        , path = "views/" ++ String.fromInt id
-                                        , body = Just (E.object [ ( "version", E.int record.version ), ( "name", E.string (String.trim text) ) ])
-                                        , key = Just k
-                                        }
-                                        Views.recordDecoder
-                                        (Renamed id)
-                                    )
+                                    change record ( "name", E.string (String.trim text) ) (Renamed id) model
 
                                 _ ->
                                     ( model, Cmd.none )
@@ -167,41 +167,24 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Renamed id (Ok _) ->
-            ( { model | names = Dict.update id (Maybe.map InlineEdit.saved) model.names }, load, [ RefreshViews ] )
+        Renamed id reply ->
+            case Api.settle reply model of
+                ( settled, Ok _ ) ->
+                    ( { settled | names = Dict.update id (Maybe.map InlineEdit.saved) settled.names }, load, [ RefreshViews ] )
 
-        Renamed id (Err failure) ->
-            ( { model | names = Dict.update id (Maybe.map (InlineEdit.failed (Api.toProblem failure))) model.names }
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+                ( settled, Err problem ) ->
+                    ( { settled | names = Dict.update id (Maybe.map (InlineEdit.failed problem)) settled.names }, Cmd.none, ended problem )
 
         Share record on ->
-            let
-                ( moved, k ) =
-                    key ctx model ("share" ++ String.fromInt record.id)
-            in
-            ( moved
-            , Api.send
-                { method = "PUT"
-                , path = "views/" ++ String.fromInt record.id
-                , body = Just (E.object [ ( "version", E.int record.version ), ( "shared", E.bool on ) ])
-                , key = Just k
-                }
-                Views.recordDecoder
-                Shared
-            , []
-            )
+            change record ( "shared", E.bool on ) Shared model |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
-        Shared (Ok _) ->
-            ( model, load, [ RefreshViews, RefusalOver ] )
+        Shared reply ->
+            case Api.settle reply model of
+                ( settled, Ok _ ) ->
+                    ( settled, load, [ RefreshViews, RefusalOver ] )
 
-        Shared (Err failure) ->
-            ( model, load, ended l failure )
+                ( settled, Err problem ) ->
+                    ( settled, load, refusal l problem )
 
         Move record step ->
             let
@@ -222,36 +205,20 @@ update ctx msg model =
 
                 reordered =
                     List.take target without ++ [ record.id ] ++ List.drop target without
-
-                ( moved, k ) =
-                    key ctx model "order"
             in
             if target == index then
                 ( model, Cmd.none, [] )
 
             else
-                ( moved, Views.reorder k reordered (Moved record target), [] )
+                Views.reorder reordered (Moved record target) model |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
-        Moved record place (Ok list) ->
-            let
-                own =
-                    List.length (List.filter (\r -> r.userId == ctx.me) list)
+        Moved record place reply ->
+            case Api.settle reply model of
+                ( settled, Ok list ) ->
+                    afterMove ctx record place list settled
 
-                -- The view moved away under the keyboard: its button follows it. At an end that button is disabled.
-                button =
-                    if place == 0 || (place > oldPlace && place < own - 1) then
-                        downId
-
-                    else
-                        upId
-
-                oldPlace =
-                    records model |> List.filter (\r -> r.userId == ctx.me) |> List.indexedMap Tuple.pair |> List.filter (\( _, r ) -> r.id == record.id) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault place
-            in
-            update ctx (Loaded (Ok list)) model |> (\( m, c, o ) -> ( m, Cmd.batch [ c, Klar.focus (button record.id) NoOp ], RefreshViews :: RefusalOver :: o ))
-
-        Moved _ _ (Err failure) ->
-            ( model, load, ended l failure )
+                ( settled, Err problem ) ->
+                    ( settled, load, refusal l problem )
 
         Ask record ->
             let
@@ -277,43 +244,56 @@ update ctx msg model =
         ConfirmDelete ->
             case model.doomed of
                 Just record ->
-                    let
-                        ( moved, k ) =
-                            key ctx model ("delete" ++ String.fromInt record.id)
-                    in
-                    ( { moved | confirm = ConfirmDialog.setBusy moved.confirm }, Views.remove k record.id Deleted, [] )
+                    Views.remove record.id Deleted { model | confirm = ConfirmDialog.setBusy model.confirm } |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Deleted (Ok ()) ->
-            let
-                ( confirm, cmd ) =
-                    ConfirmDialog.close model.confirm
+        Deleted reply ->
+            case Api.settle reply model of
+                ( settled, Ok () ) ->
+                    let
+                        ( confirm, cmd ) =
+                            ConfirmDialog.close settled.confirm
 
-                name =
-                    Maybe.map .name model.doomed |> Maybe.withDefault ""
+                        name =
+                            Maybe.map .name settled.doomed |> Maybe.withDefault ""
 
-                focus =
-                    model.doomed
-                        |> Maybe.andThen (\record -> Ui.beside .id record.id (records model))
-                        |> Maybe.map (\record -> Klar.focus (openId record.id) NoOp)
-                        |> Maybe.withDefault Cmd.none
-            in
-            ( { model | confirm = confirm, doomed = Nothing }, Cmd.batch [ Cmd.map DialogMsg cmd, focus, load ], [ RefreshViews, Notify (Text.deleted l name) ] )
+                        focus =
+                            settled.doomed
+                                |> Maybe.andThen (\record -> Ui.beside .id record.id (records settled))
+                                |> Maybe.map (\record -> Klar.focus (openId record.id) NoOp)
+                                |> Maybe.withDefault Cmd.none
+                    in
+                    ( { settled | confirm = confirm, doomed = Nothing }, Cmd.batch [ Cmd.map DialogMsg cmd, focus, load ], [ RefreshViews, Notify (Text.deleted l name) ] )
 
-        Deleted (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+                ( settled, Err problem ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed problem settled.confirm }, Cmd.none, ended problem )
 
         NoOp ->
             ( model, Cmd.none, [] )
+
+
+{-| The list in its new order. The view moved away under the keyboard: its button follows it. At an end that
+button is disabled.
+-}
+afterMove : Context -> Record -> Int -> List Record -> Model -> ( Model, Cmd Msg, List Out )
+afterMove ctx record place list model =
+    let
+        own =
+            List.filter (\r -> r.userId == ctx.me)
+
+        oldPlace =
+            own (records model) |> List.indexedMap Tuple.pair |> List.filter (\( _, r ) -> r.id == record.id) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault place
+
+        button =
+            if place == 0 || (place > oldPlace && place < List.length (own list) - 1) then
+                downId
+
+            else
+                upId
+    in
+    update ctx (Loaded (Ok list)) model |> (\( m, c, o ) -> ( m, Cmd.batch [ c, Klar.focus (button record.id) NoOp ], RefreshViews :: RefusalOver :: o ))
 
 
 keepName : Record -> Maybe InlineEdit.State -> InlineEdit.State
@@ -400,8 +380,9 @@ view ctx model =
                             EmptyState.view [ EmptyState.title (Text.empty l), EmptyState.description (Text.emptyHint l), EmptyState.settings ctx.settings ]
 
                     list ->
-                        Html.ul [ Attr.attribute "aria-label" (Text.viewsLabel l), Attr.style "list-style" "none", Attr.style "padding" "0", Attr.style "margin" "0" ]
-                            (List.map (row ctx model list) list)
+                        -- keyed: the focus stays with its view when a view above it goes away
+                        Html.Keyed.ul [ Attr.attribute "aria-label" (Text.viewsLabel l), Attr.style "list-style" "none", Attr.style "padding" "0", Attr.style "margin" "0" ]
+                            (List.map (\record -> ( String.fromInt record.id, row ctx model list record )) list)
         ]
 
 

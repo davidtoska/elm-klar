@@ -1,6 +1,6 @@
 # Klar Kitchen Sink
 
-A documentation-only consumer of Klar, with an Elm frontend, a Go HTTP server and a real SQLite database. There are 108 component scenarios across 19 pages, covering all 151 exposed modules, including utilities and all icon groups.
+A documentation-only consumer of Klar, with an Elm frontend, a Go HTTP server and a real SQLite database. There are 108 component scenarios across 19 pages, covering 158 exposed modules, including utilities and all icon groups. `Klar.Api` is not among them: the full applications (Ledger is the example to read) show it.
 
 ## Run
 
@@ -14,7 +14,7 @@ npm start
 Open [http://127.0.0.1:8090](http://127.0.0.1:8090). The server binds to loopback. Stop it with Ctrl+C. `scripts/go.cjs` uses Go on PATH, or the app-local `.tools/go` toolchain when present. The portable toolchain used during development is ignored by Git.
 
 Alternatively, `npm start` from the repository root builds the library website
-and all four standalone apps, then launches their Go servers. Open this app from
+and four of the standalone apps, then launches their Go servers. Open this app from
 the website's Applications page. Its assigned loopback port is printed in the
 terminal; the SQLite database is the same one used by standalone startup.
 

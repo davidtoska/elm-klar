@@ -5,7 +5,6 @@ marked. The address follows the field, so a search can be sent to a colleague an
 to it. An answer to an older text is dropped.
 -}
 
-import Api exposing (Failure)
 import Api.Occurrences exposing (Occurrence)
 import Api.Search as Search exposing (Hits)
 import Browser.Navigation as Nav
@@ -20,7 +19,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.SearchInput as SearchInput
 import Klar.Shortcut as Shortcut
@@ -40,7 +39,7 @@ type alias Model =
 
 type Msg
     = FieldMsg SearchInput.Msg
-    | Got String (Result Failure Hits)
+    | Got String (Result Problem Hits)
     | Retry
     | Focused
 
@@ -115,7 +114,7 @@ update key open msg model =
 
         Got text result ->
             if text == model.asked then
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.toProblem result) }, Cmd.none )
+                ( { model | hits = Remote.settle model.hits result }, Cmd.none )
 
             else
                 ( model, Cmd.none )

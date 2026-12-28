@@ -15,6 +15,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Card as Card
@@ -51,8 +52,8 @@ type alias State =
     , conflict : Maybe Calendar
     , busy : Bool
     , saved : Bool
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -67,12 +68,12 @@ type Msg
     | NameHoliday Date String
     | RemoveHoliday Date
     | Save
-    | Saved (Result Api.Failure Calendar)
+    | Saved (KlarApi.Reply Calendar)
     | TakeTheirs Calendar
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { base = Nothing
     , rows = []
     , nextKey = 1
@@ -84,8 +85,8 @@ init =
     , conflict = Nothing
     , busy = False
     , saved = False
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -98,8 +99,11 @@ fill settings calendar state =
 
     else
         let
+            empty =
+                init state.forms |> Api.newKeys
+
             fresh =
-                List.foldl (\h -> addRow h.weekday (Just h.open) (Just h.close)) { init | base = Just calendar, holidays = calendar.holidays, writes = state.writes } calendar.hours
+                List.foldl (\h -> addRow h.weekday (Just h.open) (Just h.close)) { empty | base = Just calendar, holidays = calendar.holidays } calendar.hours
         in
         case Settings.now settings of
             Just now ->
@@ -177,7 +181,7 @@ update context msg state0 =
             { state0 | saved = False }
 
         edited next =
-            { next | key = Nothing, problem = Nothing }
+            { next | problem = Nothing }
 
         onRow key change =
             let
@@ -280,25 +284,26 @@ update context msg state0 =
         Save ->
             save context state
 
-        Saved (Ok calendar) ->
-            let
-                based =
-                    { state | base = Just calendar, busy = False, key = Nothing, fields = Dict.empty, problem = Nothing, conflict = Nothing, saved = True }
-            in
-            ( { based | holidays = calendar.holidays }, Cmd.none, Nothing )
+        Saved reply ->
+            case Api.settle reply state of
+                ( next, Ok calendar ) ->
+                    ( { next | base = Just calendar, holidays = calendar.holidays, busy = False, fields = Dict.empty, problem = Nothing, conflict = Nothing, saved = True }
+                    , Cmd.none
+                    , Nothing
+                    )
 
-        Saved (Err error) ->
-            if Api.expired error then
-                ( { state | busy = False }, Cmd.none, Just SessionEnded )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( { next | busy = False }, Cmd.none, Just SessionEnded )
 
-            else if error.status == 409 then
-                ( { state | busy = False, key = Nothing, conflict = Remote.extension "current" Sla.calendar error.problem }, Klar.focus "sla-calendar-theirs" Focused, Nothing )
+                    else if Remote.kind error == Remote.conflict then
+                        ( { next | busy = False, conflict = Remote.extension "current" Sla.calendar error }, Klar.focus "sla-calendar-theirs" Focused, Nothing )
 
-            else
-                ( { state | busy = False, fields = error.fields, problem = Just error.message }, Cmd.none, Nothing )
+                    else
+                        ( { next | busy = False, fields = KlarApi.fields error, problem = Just (Api.message l error) }, Cmd.none, Nothing )
 
         TakeTheirs calendar ->
-            ( fill context.settings calendar { init | writes = state.writes }, Klar.focus "sla-calendar-save" Focused, Nothing )
+            ( fill context.settings calendar (init state.forms), Klar.focus "sla-calendar-save" Focused, Nothing )
 
 
 {-| Where the focus goes when the row of a holiday goes away: the next row, else the one before,
@@ -342,22 +347,18 @@ save context state =
     case ( state.busy, state.base, periods state ) of
         ( False, Just base, Just hours ) ->
             let
-                ( key, writes ) =
-                    case state.key of
-                        Just existing ->
-                            ( existing, state.writes )
-
-                        Nothing ->
-                            ( context.keySeed ++ "-calendar-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
+                ( next, cmd ) =
+                    Api.write (Context.locale context)
+                        { method = "PUT"
+                        , url = "/api/calendars/" ++ String.fromInt base.id
+                        , body = Just (Sla.encodeCalendar { hours = hours, holidays = state.holidays, version = base.version })
+                        }
+                        Sla.calendar
+                        Saved
+                        state
             in
-            ( { state | busy = True, key = Just key, writes = writes, fields = Dict.empty, problem = Nothing }
-            , Api.write (Context.locale context)
-                "PUT"
-                key
-                ("/api/calendars/" ++ String.fromInt base.id)
-                (Sla.encodeCalendar { hours = hours, holidays = state.holidays, version = base.version })
-                Sla.calendar
-                Saved
+            ( { next | busy = True, fields = Dict.empty, problem = Nothing }
+            , cmd
             , Nothing
             )
 

@@ -12,6 +12,7 @@ import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
@@ -46,7 +47,7 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Failure Doc)
+    = Got (Result Remote.Problem Doc)
     | PrintNow
     | Retry
 
@@ -96,8 +97,8 @@ update msg state =
             ( { state | doc = Remote.settle state.doc (Ok doc) }, Nothing, False )
 
         Got (Err failure) ->
-            ( { state | doc = Remote.settle state.doc (Err failure.problem) }
-            , if Api.expired failure then
+            ( { state | doc = Remote.settle state.doc (Err failure) }
+            , if KlarApi.sessionEnded failure then
                 Just SessionEnded
 
               else

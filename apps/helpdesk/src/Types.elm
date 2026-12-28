@@ -1,18 +1,18 @@
-module Types exposing (Flags, Model, Msg(..), Session(..), Source(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
+module Types exposing (Flags, Mark, Model, Msg(..), Session(..), Source(..), densityFromKey, isOfSession, modeFromKey, withPreferences)
 
 {-| The model and the messages of the application, shared by `Main` (update) and `View`.
 The pages own their state; Main holds one field per page and the session.
 -}
 
-import Api
 import Api.Session as Api
 import Browser
 import Browser.Navigation as Nav
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
@@ -79,10 +79,15 @@ type Source
     | SlaFormSource
 
 
+{-| `keys` are Main's own (the preferences, the switches of the settings and the sign-out), and the pages
+get theirs from them. `person` counts the people who have used the page, `signIns` the sessions and
+`opened` the addresses; every command carries them (see `Main.update`). `leaving` says that a sign-out is on its way.
+-}
 type alias Model =
     { key : Nav.Key
     , route : Route
     , shell : AppShell.State Route
+    , browser : Settings -- how the page is for somebody who has chosen nothing
     , settings : Settings
     , clockSkew : Int -- milliseconds the server is ahead of this machine
     , session : Session
@@ -122,23 +127,31 @@ type alias Model =
     , help : Page.Help.State
     , notice : Maybe ( Theme.Tone, String )
     , live : Live.State
-    , pageSeed : String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , person : Int
+    , signIns : Int
+    , opened : Int
+    , leaving : Bool
     }
 
 
+type alias Mark =
+    { person : Int, signIns : Int, opened : Int }
+
+
 type Msg
-    = ShellMsg AppShell.Msg
+    = From Mark Msg
+    | ShellMsg AppShell.Msg
     | Clock Time.Zone Time.Posix
     | ServerClock Int Time.Posix
     | Tick Time.Posix
-    | GotSession (Result Api.Failure Api.User)
+    | GotSession (Result Remote.Problem Api.User)
     | SignInMsg Page.SignIn.Msg
     | SignOut
-    | GotDemoUsers (Result Api.Failure (List Api.DemoUser))
+    | GotDemoUsers (Result Remote.Problem (List Api.DemoUser))
     | SwitchDemo String
-    | Switched (Result Api.Failure Api.User)
-    | SignedOutDone (Result Api.Failure ())
+    | Switched (Result Remote.Problem Api.User)
+    | SignedOutDone (KlarApi.Reply ())
     | UserMenuMsg Menu.Msg
     | DemoMenuMsg Menu.Msg
     | LiveMsg Live.Msg
@@ -180,30 +193,118 @@ type Msg
     | SetLanguage String
     | SetMode String
     | SetDensity String
-    | SettingsSaved (Result Api.Failure ())
+    | SettingsSaved (KlarApi.Reply ())
     | DismissNotice
     | Go Route
     | NoOp
 
 
-{-| What makes the Idempotency-Keys of this page load different from every other.
+{-| Whether a message is about what the person who is signed in sees: the answers of the pages. The
+customer's survey and help page, the sign-in form and the frame belong to nobody.
 -}
-seed : Model -> String
-seed model =
-    "hd" ++ model.pageSeed ++ "-" ++ String.fromInt model.writes
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        LiveMsg _ ->
+            True
+
+        PaletteMsg _ ->
+            True
+
+        DashboardMsg _ ->
+            True
+
+        ReportsMsg _ ->
+            True
+
+        InboxMsg _ ->
+            True
+
+        TicketsMsg _ ->
+            True
+
+        TicketMsg _ ->
+            True
+
+        NewTicketMsg _ ->
+            True
+
+        CustomersMsg _ ->
+            True
+
+        CustomerMsg _ ->
+            True
+
+        CustomerFormMsg _ ->
+            True
+
+        CustomerImportMsg _ ->
+            True
+
+        OrganisationsMsg _ ->
+            True
+
+        OrganisationMsg _ ->
+            True
+
+        OrganisationFormMsg _ ->
+            True
+
+        ShiftsMsg _ ->
+            True
+
+        MacrosMsg _ ->
+            True
+
+        SlaMsg _ ->
+            True
+
+        ViewsMsg _ ->
+            True
+
+        AuditMsg _ ->
+            True
+
+        AdminMsg _ ->
+            True
+
+        PrintMsg _ ->
+            True
+
+        AutomationRunsMsg _ ->
+            True
+
+        SearchMsg _ ->
+            True
+
+        KbMsg _ ->
+            True
+
+        SettingsMsg _ ->
+            True
+
+        SettingsSaved _ ->
+            True
+
+        _ ->
+            False
 
 
-{-| Put the signed-in user's saved preferences (language, mode, density) on the settings.
-Without saved preferences the settings stay as they were (the browser's and `localStorage`).
+{-| Put a signed-in user's saved preferences (language, mode, density) on the settings. What the user has
+not chosen is as `browser` has it, not as the last person at this machine chose it.
 -}
-withUser : Api.User -> Settings -> Settings
-withUser user settings =
-    case user.preferences of
-        Just value ->
-            D.decodeValue (Settings.preferencesDecoder settings) value |> Result.withDefault settings
-
-        Nothing ->
+withPreferences : Settings -> Maybe D.Value -> Settings -> Settings
+withPreferences browser saved settings =
+    let
+        unchosen =
             settings
+                |> Settings.withLocale (Settings.locale browser)
+                |> Settings.withMode (Settings.mode browser)
+                |> Settings.withDensity (Settings.density browser)
+    in
+    saved
+        |> Maybe.andThen (D.decodeValue (Settings.preferencesDecoder unchosen) >> Result.toMaybe)
+        |> Maybe.withDefault unchosen
 
 
 modeFromKey : String -> Theme.Mode
@@ -222,10 +323,3 @@ densityFromKey key =
 
         _ ->
             Theme.Normal
-
-
-{-| The key of a write that may be sent again. A fresh one per attempt.
--}
-freshKey : Model -> ( String, Model )
-freshKey model =
-    ( "hd-" ++ model.pageSeed ++ "-" ++ String.fromInt (model.writes + 1), { model | writes = model.writes + 1 } )

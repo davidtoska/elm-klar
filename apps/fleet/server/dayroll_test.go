@@ -18,7 +18,7 @@ func rollBy(t *testing.T, app *testApp, days int) string {
 
 func rowTotal(app *testApp) int64 {
 	var n int64
-	for _, table := range []string{"orders", "stops", "routes", "shifts", "klar_audit", "order_events", "order_messages", "exceptions", "notifications"} {
+	for _, table := range []string{"orders", "stops", "routes", "shifts", "klar_audit", "order_events", "order_messages", "exceptions", "klar_notifications"} {
 		n += app.one("SELECT COUNT(*) FROM " + table)
 	}
 	return n
@@ -97,7 +97,7 @@ func TestRollForwardKeepsDemoPreconditions(t *testing.T) {
 		if c := app.one(`SELECT COUNT(*) FROM routes r JOIN depots d ON d.id=r.depot_id WHERE d.code='OSL' AND r.planned_on=? AND r.status='draft' AND r.stops_total>0`, tomorrow); c < 1 {
 			t.Errorf("%s: no draft tomorrow at OSL", name)
 		}
-		if c := app.one("SELECT COUNT(*) FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.email='dana@fleet.test' AND n.read_at IS NULL"); c < 3 {
+		if c := app.one("SELECT COUNT(*) FROM klar_notifications n JOIN users u ON u.id=n.user_id WHERE u.email='dana@fleet.test' AND n.read_at IS NULL"); c < 3 {
 			t.Errorf("%s: Dana has %d unread notifications", name, c)
 		}
 	}

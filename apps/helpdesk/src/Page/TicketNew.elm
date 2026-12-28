@@ -22,6 +22,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -131,8 +132,8 @@ type alias State =
     , newCustomer : CustomerForm.State
     , another : Bool
     , lastCreated : Maybe Int
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     , files : Attach.State
     , filesError : Maybe String
     }
@@ -142,12 +143,12 @@ type Msg
     = FormMsg Form.Msg
     | Save
     | SaveAnother
-    | Saved Submission.Ticket (Result Api.Failure Api.Detail)
-    | GotCustomers String (Result Api.Failure (Api.Page Api.Customer))
-    | GotQueues (Result Api.Failure (List Api.QueueInfo))
-    | GotUsers (Result Api.Failure (List Api.User))
-    | GotTags (Result Api.Failure (List Api.Tag))
-    | GotPreview String (Result Api.Failure Api.SlaPreview)
+    | Saved Submission.Ticket (KlarApi.Reply Api.Detail)
+    | GotCustomers String (Result Remote.Problem (Api.Page Api.Customer))
+    | GotQueues (Result Remote.Problem (List Api.QueueInfo))
+    | GotUsers (Result Remote.Problem (List Api.User))
+    | GotTags (Result Remote.Problem (List Api.Tag))
+    | GotPreview String (Result Remote.Problem Api.SlaPreview)
     | OpenCustomer
     | ModalMsg Modal.Msg
     | CustomerMsg CustomerForm.Msg
@@ -155,8 +156,12 @@ type Msg
     | FilesMsg Attach.Msg
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init before l =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { form = Form.init (form l)
     , customers = Remote.NotAsked
     , known = []
@@ -167,12 +172,12 @@ init l =
     , preview = Remote.NotAsked
     , previewKey = ""
     , modal = Modal.init "new-customer-dialog"
-    , newCustomer = CustomerForm.init l
+    , newCustomer = CustomerForm.init (part "customer") l
     , another = False
     , lastCreated = Nothing
-    , key = Nothing
-    , writes = 0
-    , files = Attach.init "new" Nothing
+    , keys = keys
+    , forms = keys
+    , files = Attach.init (part "files") "new" Nothing
     , filesError = Nothing
     }
 
@@ -200,11 +205,7 @@ open l state =
                 state
 
             else
-                let
-                    fresh =
-                        init l
-                in
-                { fresh | writes = state.writes }
+                init state.forms l |> Api.newKeys
 
         asked =
             { base | customers = Remote.Loading, queues = Remote.Loading, users = Remote.Loading, tags = Remote.Loading }
@@ -282,8 +283,8 @@ loadingIfEmpty remote =
             other
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     let
         f =
             fields l
@@ -309,14 +310,14 @@ update l seed msg state =
                     Form.query f.customer next
             in
             if query /= Form.query f.customer state.form then
-                withPreview l ( { state | form = next, key = Nothing, search = query, customers = Remote.refresh state.customers }, Cmd.batch [ Cmd.map FormMsg cmd, searchCustomers l query ] )
+                withPreview l ( { state | form = next, search = query, customers = Remote.refresh state.customers }, Cmd.batch [ Cmd.map FormMsg cmd, searchCustomers l query ] )
                     |> plain
 
             else
-                withPreview l ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd ) |> plain
+                withPreview l ( { state | form = next }, Cmd.map FormMsg cmd ) |> plain
 
         SaveAnother ->
-            update l seed Save { state | another = True }
+            update l Save { state | another = True }
 
         Save ->
             if Attach.blocker l state.files /= Nothing then
@@ -333,36 +334,31 @@ update l seed msg state =
 
                     Just request ->
                         let
-                            ( key, writes ) =
-                                case state.key of
-                                    Just existing ->
-                                        ( existing, state.writes )
-
-                                    Nothing ->
-                                        ( seed ++ "-new-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
+                            ( next, cmd ) =
+                                Api.write l
+                                    { method = "POST", url = "/api/tickets", body = Just (encode (Attach.ids state.files) request.values) }
+                                    Api.detail
+                                    (Saved request.ticket)
+                                    state
                         in
-                        ( { state | form = attempt.state, key = Just key, writes = writes, filesError = Nothing }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.write l "POST" key "/api/tickets" (encode (Attach.ids state.files) request.values) Api.detail (Saved request.ticket)
-                            ]
-                        , Stay
-                        )
+                        ( { next | form = attempt.state, filesError = Nothing }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.NewTicket.ticketCreated l) |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.NewTicket.ticketCreated l) |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok detail ->
-                    if state.another then
-                        ( { state
+                    if settled.another then
+                        ( { settled
                             | form = Form.init (form l)
-                            , key = Nothing
                             , another = False
                             , lastCreated = Just detail.ticket.id
-                            , files = Attach.clear state.files
+                            , files = Attach.clear settled.files
                             , preview = Remote.NotAsked
                             , previewKey = ""
                           }
@@ -371,17 +367,17 @@ update l seed msg state =
                         )
 
                     else
-                        ( { state | form = Form.markClean next, key = Nothing, files = Attach.clear state.files }, Cmd.map FormMsg cmd, Created detail.ticket.id )
+                        ( { settled | form = Form.markClean next, files = Attach.clear settled.files }, Cmd.map FormMsg cmd, Created detail.ticket.id )
 
                 Err error ->
-                    ( { state | form = next, another = False, filesError = Dict.get "attachmentIds" error.fields }, Cmd.map FormMsg cmd, expired error )
+                    ( { settled | form = next, another = False, filesError = Dict.get "attachmentIds" (KlarApi.fields error) }, Cmd.map FormMsg cmd, expired error )
 
         FilesMsg inner ->
             let
                 ( files, cmd, ended ) =
-                    Attach.update l seed inner state.files
+                    Attach.update l inner state.files
             in
-            ( { state | files = files, key = Nothing, filesError = Nothing }
+            ( { state | files = files, filesError = Nothing }
             , Cmd.map FilesMsg cmd
             , if ended then
                 Expired
@@ -406,7 +402,7 @@ update l seed msg state =
                         )
 
                     Err error ->
-                        ( { state | customers = Remote.settle state.customers (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | customers = Remote.settle state.customers (Err error) }, Cmd.none, expired error )
 
         GotQueues result ->
             settle (\v -> { state | queues = v state.queues }) result
@@ -427,7 +423,7 @@ update l seed msg state =
                         ( { state | preview = Remote.settle state.preview (Ok preview) }, Cmd.none, Stay )
 
                     Err error ->
-                        ( { state | preview = Remote.settle state.preview (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | preview = Remote.settle state.preview (Err error) }, Cmd.none, expired error )
 
         OpenCustomer ->
             let
@@ -449,7 +445,7 @@ update l seed msg state =
         CustomerMsg inner ->
             let
                 ( customerState, cmd, out ) =
-                    CustomerForm.update l (seed ++ "-nt") inner state.newCustomer
+                    CustomerForm.update l inner state.newCustomer
 
                 mapped =
                     Cmd.map CustomerMsg cmd
@@ -457,9 +453,9 @@ update l seed msg state =
                 ( closed, closeCmd ) =
                     Modal.close state.modal
 
-                -- The writes go on: the next customer must not reuse the key of this one.
+                -- The keys go on: the next customer must not have the key of this one.
                 emptied =
-                    CustomerForm.init l |> (\fresh -> { fresh | writes = customerState.writes })
+                    CustomerForm.init customerState.forms l |> Api.newKeys
             in
             case out of
                 CustomerForm.Done customer ->
@@ -513,19 +509,19 @@ merge fresh old =
     fresh ++ List.filter (\c -> not (List.any (\n -> n.id == c.id) fresh)) old
 
 
-settle : ((Remote a -> Remote a) -> State) -> Result Api.Failure a -> ( State, Cmd Msg, Out )
+settle : ((Remote a -> Remote a) -> State) -> Result Remote.Problem a -> ( State, Cmd Msg, Out )
 settle set result =
     case result of
         Ok value ->
             ( set (\old -> Remote.settle old (Ok value)), Cmd.none, Stay )
 
         Err error ->
-            ( set (\old -> Remote.settle old (Err error.problem)), Cmd.none, expired error )
+            ( set (\old -> Remote.settle old (Err error)), Cmd.none, expired error )
 
 
-expired : Api.Failure -> Out
+expired : Remote.Problem -> Out
 expired error =
-    if Remote.kind error.problem == Remote.unauthorized then
+    if KlarApi.sessionEnded error then
         Expired
 
     else

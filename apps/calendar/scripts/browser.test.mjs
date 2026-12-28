@@ -1082,6 +1082,53 @@ test('C13 and the leave guard: an address change asks, and a draft survives a lo
   forgetEditorErrors();
 });
 
+// Holds back the writes that match, until `letGo()`: a slow net for one request.
+const holdWrites = pattern => page.evaluate(`(() => {
+  const send = XMLHttpRequest.prototype.send, open = XMLHttpRequest.prototype.open, held = [];
+  XMLHttpRequest.prototype.open = function (method, url) { this.heldAs = method + ' ' + url; return open.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function (body) { ${pattern}.test(this.heldAs) ? held.push(() => send.call(this, body)) : send.call(this, body); };
+  window.heldWrites = () => held.length;
+  window.letGo = () => { XMLHttpRequest.prototype.send = send; XMLHttpRequest.prototype.open = open; held.splice(0).forEach(go => go()); };
+})()`);
+
+test('a save that is answered after the editor was left leaves the next form as it is, and says what was saved', { timeout: 240000 }, async () => {
+  await beAda();
+  await openEditor('#/event/new');
+  await typeInto('Title', 'Left behind');
+  await holdWrites('/^POST .*api\\/events/');
+  await saveForm();
+  await page.wait('window.heldWrites() === 1', 'the save on its way');
+  await page.evaluate(`location.hash = '#/events'`);
+  await page.wait(`document.body.innerText.includes('Leave without saving')`, 'the question');
+  await page.click('button', 'Leave');
+  await page.wait(`location.hash.startsWith('#/events') && !document.querySelector('#event-form')`, 'the events list');
+  await openEditor('#/event/new');
+  await typeInto('Title', 'Typed meanwhile');
+  await page.evaluate('window.letGo()');
+  await page.wait(`document.body.innerText.includes('“Left behind” is saved.')`, 'what was saved');
+  assert.equal(await page.evaluate('location.hash'), '#/event/new', 'the person stays');
+  assert.equal(await page.evaluate(`(${fieldOf('Title')}).value`), 'Typed meanwhile');
+  await page.evaluate(`location.hash = '#/events'`);
+  await page.wait(`document.body.innerText.includes('Leave without saving')`, 'the new form is still unsaved');
+  await page.click('button', 'Leave');
+  await page.wait(`location.hash.startsWith('#/events') && !document.querySelector('#event-form')`, 'the events list again');
+  assert.equal(await countTitled('Left behind'), 1);
+  forgetEditorErrors();
+});
+
+test('a sign-out that fails says that the person is still signed in, and the page stays', { timeout: 120000 }, async () => {
+  await beAda();
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*/auth/logout*'] });
+  await page.click('button', 'Sign out');
+  await page.wait(`document.body.innerText.includes('You are still signed in.')`, 'the reason');
+  assert.ok(await page.evaluate('!document.querySelector("#auth-email")'), 'the page stays');
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  page.errors.splice(0); // the blocked address
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
+});
+
 // N9 rest: the location is free text with the sites as suggestions, a guest may be an outside
 // address, a weekly all-day event is saved through the form, and the event page offers Edit for it.
 async function chooseWeekly() {

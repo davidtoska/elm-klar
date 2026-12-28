@@ -56,6 +56,30 @@ suite =
                         ( "Ada Lindqvist · Role: agent → editor · Active: yes → no · Name: no → yes"
                         , "Ada Lindqvist · Rolle: agent → redaktør · Aktiv: ja → nei · Navn: no → yes"
                         )
+        , test "a change of the preferences says each choice in words, and a row from before the library too" <|
+            \_ ->
+                let
+                    changed =
+                        { action = "preferences.update"
+                        , summary = "Preferences changed"
+                        , changes =
+                            [ { field = "locale", from = Just "en", to = Just "nb" }
+                            , { field = "mode", from = Nothing, to = Just "dark" }
+                            , { field = "density", from = Just "normal", to = Just "compact" }
+                            ]
+                        }
+
+                    old =
+                        { action = "user.preferences", summary = "nb dark compact", changes = [] }
+
+                    said l =
+                        ( Trail.sentence (Settings.default |> Settings.withLocale l) changed, Trail.summary l old.action old.summary )
+                in
+                ( said Locale.en, said Locale.nb )
+                    |> Expect.equal
+                        ( ( "Language: English → Norwegian · Appearance: dark · Density: normal density → compact", "Norwegian, dark, compact" )
+                        , ( "Språk: Engelsk → Norsk · Utseende: mørk · Tetthet: normal tetthet → tett", "Norsk, mørk, tett" )
+                        )
         , test "helpdesk-g1-3: the server's own words are in the reader's language" <|
             \_ ->
                 List.map (\( action, text ) -> Trail.summary Locale.nb action text)

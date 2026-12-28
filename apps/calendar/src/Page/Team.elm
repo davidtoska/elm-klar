@@ -6,7 +6,7 @@ sent to a colleague. A meeting the reader may change is dragged to another time 
 `Move` the calendar uses; a press on a free hour opens the editor with that person invited.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit as EventEdit
 import Api.Occurrences as Served
 import Api.Schedule exposing (Status(..))
@@ -20,6 +20,7 @@ import Copy.Team as Copy
 import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
@@ -33,7 +34,7 @@ import Klar.MultiSelect as MultiSelect
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Pagination as Pagination
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -71,12 +72,12 @@ type alias Draft =
 
 
 type Msg
-    = Got Int (Result Failure Day)
+    = Got Int (Result Problem Day)
     | Retry
     | GridMsg TimeGrid.Msg
     | DateMsg DatePicker.Msg
     | PeopleMsg (MultiSelect.Msg String)
-    | GotFound String (Result Failure (List (Select.Option String)))
+    | GotFound String (Result Problem (List (Select.Option String)))
     | RetryFound
     | GoTo Date
     | SetPage Int
@@ -84,8 +85,8 @@ type Msg
     | MoveMsg Move.Msg
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { date = Date.fromEpochDay 0
     , people = []
     , page = 1
@@ -97,7 +98,7 @@ init =
     , found = Remote.NotAsked
     , names = []
     , draft = Nothing
-    , move = Move.init
+    , move = Move.init (seed ++ "-team")
     }
 
 
@@ -197,6 +198,18 @@ asked remote =
         remote
 
 
+{-| A refusal of an address in the query names the field; its text is shown as the text of the whole page.
+-}
+plainly : Problem -> Problem
+plainly problem =
+    case Dict.values (KlarApi.fields problem) of
+        first :: _ ->
+            Remote.withDetail first problem
+
+        [] ->
+            problem
+
+
 addressOf : Date -> List String -> Int -> String
 addressOf date people page =
     let
@@ -246,7 +259,7 @@ update ctx key msg model =
                         known ++ List.filter (\( id, _ ) -> not (List.any (\( k, _ ) -> k == id) known)) model.names
                 in
                 ( { model
-                    | day = Remote.settle model.day (Result.mapError (\failure -> Api.toProblem { failure | message = Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message }) result)
+                    | day = Remote.settle model.day (Result.mapError plainly result)
                     , names = names
                     , select =
                         if MultiSelect.isOpen model.select then
@@ -331,7 +344,7 @@ update ctx key msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+                ( { model | found = Remote.settle model.found result }, Cmd.none, [] )
 
         GridMsg inner ->
             let
@@ -495,7 +508,7 @@ applyChange ctx change model =
                         ( model, Cmd.none, [ Notify Theme.Info (Copy.keepColumn l) ] )
 
                     else
-                        Move.start (Time.posixToMillis ctx.now) (askOf ctx o time) model.move
+                        Move.start (askOf ctx o time) model.move
                             |> (\( move, cmd ) -> ( { model | move = move, draft = Just { key = key, start = time.start, end = time.end } }, Cmd.map MoveMsg cmd, [] ))
 
                 ( Nothing, _ ) ->

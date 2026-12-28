@@ -8,9 +8,9 @@ that lists the moves planned until then. The right side shows the selected depar
 This module is the update; `Page.Org.State` holds the model, `Page.Org.View` the view.
 -}
 
-import Api exposing (Failure)
-import Api.Employee as Employee exposing (EmployeeOption, Report)
-import Api.Org as Org exposing (DeptDetail, Member, Planned)
+import Api
+import Api.Employee as Employee
+import Api.Org as Org
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Dict exposing (Dict)
@@ -18,6 +18,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -82,7 +83,8 @@ init ctx wanted =
       , moveSelect = TreeSelect.init "org-move-parent" TreeSelect.single
       , moving = False
       , confirm = ConfirmDialog.init "org-close-dialog"
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "org"
+      , formKeys = Context.keys ctx "department"
       }
     , fetchTree ctx Nothing
     )
@@ -178,7 +180,7 @@ update ctx msg model =
         GotTree result ->
             let
                 depts =
-                    Ui.settle model.depts result
+                    Remote.settle model.depts result
 
                 first =
                     case ( model.depts, result ) of
@@ -218,24 +220,24 @@ update ctx msg model =
                     ( { model | depts = depts }, Cmd.none, Ui.expired result )
 
         GotPlanned result ->
-            ( { model | planned = Ui.settle model.planned result }, Cmd.none, Ui.expired result )
+            ( { model | planned = Remote.settle model.planned result }, Cmd.none, Ui.expired result )
 
         GotReports id result ->
-            ( { model | reports = Dict.insert id (Ui.settle Remote.Loading result) model.reports }, Cmd.none, Ui.expired result )
+            ( { model | reports = Dict.insert id (Remote.settle Remote.Loading result) model.reports }, Cmd.none, Ui.expired result )
 
         GotDetail id result ->
             if Just id /= model.shown then
                 ( model, Cmd.none, False )
 
             else
-                ( { model | detail = Ui.settle model.detail result }, Cmd.none, Ui.expired result )
+                ( { model | detail = Remote.settle model.detail result }, Cmd.none, Ui.expired result )
 
         GotMembers id result ->
             if Just id /= model.shown then
                 ( model, Cmd.none, False )
 
             else
-                ( { model | members = Ui.settle model.members result }, Cmd.none, Ui.expired result )
+                ( { model | members = Remote.settle model.members result }, Cmd.none, Ui.expired result )
 
         TreeMsg inner ->
             let
@@ -321,8 +323,12 @@ update ctx msg model =
 
                 state =
                     Form.init form |> Form.set fields.coverage (Just 50) |> Form.markClean
+
+                -- a department made in a dialog opened again is another one
+                ( keys, formKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | formModal = modal, formMode = Create, form = state, formConflict = Nothing, headOptions = Remote.Loaded [], partnerOptions = Remote.Loaded [], notice = Nothing }
+            ( { model | formModal = modal, keys = keys, formKeys = formKeys, formMode = Create, form = state, formConflict = Nothing, headOptions = Remote.Loaded [], partnerOptions = Remote.Loaded [], notice = Nothing }
             , Cmd.batch [ Cmd.map FormModalMsg cmd, searchOptions ctx Partner "" ]
             , False
             )
@@ -406,10 +412,10 @@ update ctx msg model =
             else
                 case which of
                     Head ->
-                        ( { model | headOptions = Ui.settle model.headOptions options }, Cmd.none, Ui.expired result )
+                        ( { model | headOptions = Remote.settle model.headOptions options }, Cmd.none, Ui.expired result )
 
                     Partner ->
-                        ( { model | partnerOptions = Ui.settle model.partnerOptions options }, Cmd.none, Ui.expired result )
+                        ( { model | partnerOptions = Remote.settle model.partnerOptions options }, Cmd.none, Ui.expired result )
 
         Save ->
             if Submission.status (Form.submission model.form) == FormLayout.Submitting then
@@ -423,10 +429,7 @@ update ctx msg model =
                 case attempt.request of
                     Just request ->
                         let
-                            payload =
-                                OrgForm.body model.formMode model.shown request.values
-
-                            ( method, path ) =
+                            ( method, url ) =
                                 case model.formMode of
                                     Create ->
                                         ( "POST", "/api/departments" )
@@ -434,27 +437,25 @@ update ctx msg model =
                                     Edit d ->
                                         ( "PUT", "/api/departments/" ++ String.fromInt d.id )
 
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed ("department-" ++ method ++ path) payload model.writes
+                            ( formKeys, cmd ) =
+                                Api.write (Ui.lang ctx)
+                                    { method = method, url = url, body = Just (OrgForm.body model.formMode model.shown request.values) }
+                                    deptBody
+                                    (Replied request.ticket)
+                                    model.formKeys
                         in
-                        ( { model | form = attempt.state, writes = writes }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.send (Ui.lang ctx) method path key payload deptBody (Replied request.ticket)
-                            ]
-                        , False
-                        )
+                        ( { model | form = attempt.state, formKeys = formKeys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
                     Nothing ->
                         ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, False )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError KlarApi.submissionError) form model.form
             in
             case result of
                 Ok dept ->
@@ -464,18 +465,18 @@ update ctx msg model =
 
                         ( next, reloadCmd ) =
                             reloadAfterWrite ctx
-                                { model | form = Form.markClean state, writes = writes, formModal = modal, notice = Just ( Theme.Success, Ui.pick ctx ("Lagret: " ++ dept.name) ("Saved: " ++ dept.name) ) }
+                                { model | form = Form.markClean state, formKeys = formKeys, formModal = modal, notice = Just ( Theme.Success, Ui.pick ctx ("Lagret: " ++ dept.name) ("Saved: " ++ dept.name) ) }
                                 dept.id
                     in
                     ( next, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FormModalMsg mcmd, reloadCmd ], False )
 
                 Err failure ->
-                    case ( model.formMode, Api.current deptBody failure ) of
+                    case ( model.formMode, Remote.extension "current" deptBody failure ) of
                         ( Edit old, Just dept ) ->
-                            conflicted ctx old dept { model | form = state, writes = writes }
+                            conflicted ctx old dept { model | form = state, formKeys = formKeys }
 
                         _ ->
-                            ( { model | form = state, writes = writes, formConflict = Nothing }, Cmd.map FormMsg cmd, Ui.expired result )
+                            ( { model | form = state, formKeys = formKeys, formConflict = Nothing }, Cmd.map FormMsg cmd, Ui.expired result )
 
         OpenMove ->
             case Remote.toMaybe model.detail of
@@ -521,24 +522,23 @@ update ctx msg model =
                         payload =
                             E.object [ ( "parentId", E.int (Maybe.withDefault 0 (TreeSelect.value model.moveSelect)) ) ]
 
-                        path =
-                            "/api/departments/" ++ String.fromInt detail.department.id ++ "/move"
-
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed ("department-move" ++ path) payload model.writes
+                        -- to stand under a parent twice is to stand under it, so a second press really runs
+                        ( keys, cmd ) =
+                            Api.writeAnew (Ui.lang ctx)
+                                { method = "POST", url = "/api/departments/" ++ String.fromInt detail.department.id ++ "/move", body = Just payload }
+                                deptBody
+                                Moved
+                                model.keys
                     in
-                    ( { model | moving = True, writes = writes }
-                    , Api.send (Ui.lang ctx) "POST" path key payload deptBody Moved
-                    , False
-                    )
+                    ( { model | moving = True, keys = keys }, cmd, False )
 
                 _ ->
                     ( model, Cmd.none, False )
 
-        Moved result ->
+        Moved reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok dept ->
@@ -548,7 +548,7 @@ update ctx msg model =
 
                         ( next, reloadCmd ) =
                             reloadAfterWrite ctx
-                                { model | moving = False, writes = writes, moveModal = modal, notice = Just ( Theme.Success, Ui.pick ctx ("Flyttet: " ++ dept.name) ("Moved: " ++ dept.name) ) }
+                                { model | moving = False, keys = keys, moveModal = modal, notice = Just ( Theme.Success, Ui.pick ctx ("Flyttet: " ++ dept.name) ("Moved: " ++ dept.name) ) }
                                 dept.id
                     in
                     ( next, Cmd.batch [ Cmd.map MoveModalMsg mcmd, reloadCmd ], False )
@@ -558,7 +558,7 @@ update ctx msg model =
                         ( modal, mcmd ) =
                             Modal.close model.moveModal
                     in
-                    ( { model | moving = False, writes = writes, moveModal = modal, notice = Just ( Theme.Danger, failureText failure ) }
+                    ( { model | moving = False, keys = keys, moveModal = modal, notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure ) }
                     , Cmd.map MoveModalMsg mcmd
                     , Ui.expired result
                     )
@@ -592,24 +592,23 @@ update ctx msg model =
             case Remote.toMaybe model.detail of
                 Just detail ->
                     let
-                        path =
-                            "/api/departments/" ++ String.fromInt detail.department.id
-
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed ("department-close" ++ path) E.null model.writes
+                        -- one that is closed never comes back; a new one has another id
+                        ( keys, cmd ) =
+                            Api.write (Ui.lang ctx)
+                                { method = "DELETE", url = "/api/departments/" ++ String.fromInt detail.department.id, body = Nothing }
+                                (D.succeed ())
+                                Closed
+                                model.keys
                     in
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, writes = writes }
-                    , Api.send (Ui.lang ctx) "DELETE" path key E.null (D.succeed ()) Closed
-                    , False
-                    )
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, False )
 
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        Closed result ->
+        Closed reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 ( dialog, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -621,7 +620,7 @@ update ctx msg model =
                             reload ctx
                                 { model
                                     | confirm = dialog
-                                    , writes = writes
+                                    , keys = keys
                                     , shown = Nothing
                                     , detail = Remote.NotAsked
                                     , members = Remote.NotAsked
@@ -634,7 +633,7 @@ update ctx msg model =
                     ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, reloadCmd ], False )
 
                 Err failure ->
-                    ( { model | confirm = dialog, writes = writes, notice = Just ( Theme.Danger, failureText failure ) }
+                    ( { model | confirm = dialog, keys = keys, notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure ) }
                     , Cmd.map ConfirmMsg cmd
                     , Ui.expired result
                     )
@@ -685,15 +684,6 @@ person id name =
 
     else
         [ Select.option (String.fromInt id) name ]
-
-
-failureText : Failure -> String
-failureText failure =
-    if String.isEmpty failure.message then
-        "Error " ++ String.fromInt failure.status
-
-    else
-        failure.message
 
 
 nodeIdsInt : Ids Int

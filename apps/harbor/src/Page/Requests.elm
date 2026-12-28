@@ -5,7 +5,7 @@ with search, sort, pages, a status filter as a parameter of the list and the who
 address. A row opens the request page; "New request" is the server's own `create` action.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action)
 import Command
 import Context exposing (Context)
@@ -24,12 +24,12 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Route
 import Ui
-import Url.Builder
 
 
 type alias Row =
@@ -53,7 +53,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Row, Maybe Action ))
     | SetStatus String
     | ClearFilters
 
@@ -110,11 +110,11 @@ update scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, create ) ->
                     follow scope { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -150,12 +150,7 @@ statusOf params =
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    case statusOf request.params of
-        "" ->
-            Api.listUrl "requests" request.query
-
-        status ->
-            Api.listUrl "requests" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery [ Url.Builder.string "status" status ])
+    Api.listUrl "requests" { request | params = [ ( "status", statusOf request.params ) ] }
 
 
 answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )

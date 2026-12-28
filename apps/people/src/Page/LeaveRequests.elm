@@ -6,7 +6,7 @@ shared and locked) and a bulk approve whose answer names every row that was refu
 The list is in the address, the active view too (`?view=Rejected`).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (BulkRow, Request)
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
@@ -16,6 +16,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -27,31 +28,35 @@ import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.ListViews as ListViews
 import Route
 import Ui
 
 
+{-| `event` is the newest thing that had happened when the list was read; it goes back with a decision on
+many, so that "approve all that match" is another write when something has come in between.
+-}
 type alias Model =
     { list : ServerList.State Int Request
+    , views : ListViews.Model
     , busy : Bool
     , last : Maybe ServerList.Request
+    , event : Int
     , outcome : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Request)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Request))
-    | GotViews (Result Failure (List SavedViews.SavedView))
-    | SavedViewsDone (Result Failure (List SavedViews.SavedView))
+    | Answered ServerList.Request (Result Remote.Problem ( Int, ServerList.Answer Request ))
+    | ViewsMsg ListViews.Msg
     | ApproveSelected
     | ExportCsv
-    | Bulk (Result Failure (List BulkRow))
+    | Bulk (KlarApi.Reply (List BulkRow))
     | Open Request
     | DismissOutcome
     | NoOp
@@ -60,18 +65,23 @@ type Msg
 init : Context -> String -> ( Model, Cmd Msg, List Out )
 init ctx query =
     let
+        ( views, viewsCmd ) =
+            ListViews.init ctx "leave"
+
         start =
             { list = (ServerList.init "leave-requests" []).state
+            , views = views
             , busy = False
             , last = Nothing
+            , event = 0
             , outcome = Nothing
-            , writes = Api.noWrites
+            , keys = Context.keys ctx "leave-requests"
             }
 
         ( model, cmd, outs ) =
             follow ctx start (ServerList.fromQueryString query start.list)
     in
-    ( model, Cmd.batch [ cmd, Api.get (Ui.lang ctx) "/api/saved-views?list=leave" Leave.viewsDecoder GotViews ], outs )
+    ( model, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ], outs )
 
 
 {-| The ticker saw a change: the list asks again; its rows and selection stay.
@@ -94,24 +104,30 @@ update ctx msg model =
         Answered request result ->
             let
                 remembered =
-                    { model | last = Just request }
+                    { model | last = Just request, event = result |> Result.map Tuple.first |> Result.withDefault model.event }
             in
-            case result of
-                Err failure ->
-                    if failure.status == 401 then
-                        ( remembered, Cmd.none, [ SessionEnded ] )
+            if Ui.expired result then
+                ( remembered, Cmd.none, [ SessionEnded ] )
 
-                    else
-                        follow ctx remembered (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) remembered.list)
+            else
+                follow ctx remembered (ServerList.update (ServerList.got request (Result.map Tuple.second result)) remembered.list)
 
-                Ok answer ->
-                    follow ctx remembered (ServerList.update (ServerList.got request (Ok answer)) remembered.list)
+        ViewsMsg inner ->
+            let
+                { views, cmd, step, ended } =
+                    ListViews.update ctx inner model.list model.views
 
-        GotViews result ->
-            viewsCame ctx model result
+                ( next, stepCmd, outs ) =
+                    follow ctx { model | views = views } step
+            in
+            ( next
+            , Cmd.batch [ Cmd.map ViewsMsg cmd, stepCmd ]
+            , if ended then
+                SessionEnded :: outs
 
-        SavedViewsDone result ->
-            viewsCame ctx model result
+              else
+                outs
+            )
 
         ExportCsv ->
             -- the same filters as the list; the server answers a file and the page stays
@@ -138,16 +154,16 @@ update ctx msg model =
                     _ ->
                         ( model, Cmd.none, [] )
 
-        Bulk result ->
+        Bulk reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok rows ->
                     let
                         ( cleared, clearCmd, outs ) =
-                            follow ctx { model | busy = False, writes = writes, outcome = Just (outcomeOf ctx rows) } (ServerList.mapTable Table.clearSelection model.list)
+                            follow ctx { model | busy = False, keys = keys, outcome = Just (outcomeOf ctx rows) } (ServerList.mapTable Table.clearSelection model.list)
 
                         ( refreshed, refreshCmd, _ ) =
                             follow ctx cleared (ServerList.refresh cleared.list)
@@ -156,7 +172,16 @@ update ctx msg model =
                     ( refreshed, Cmd.batch [ clearCmd, refreshCmd, Klar.focus "bulk-outcome" NoOp ], InboxStale :: outs )
 
                 Err failure ->
-                    ( { model | busy = False, writes = writes, outcome = Just ( Theme.Danger, failure.message ) }, Cmd.none, endOf result )
+                    let
+                        said =
+                            { model | busy = False, keys = keys, outcome = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure ) }
+                    in
+                    if Ui.expired result then
+                        ( said, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        -- some of them may be decided all the same: the list as it is now
+                        follow ctx said (ServerList.refresh said.list)
 
         Open request ->
             ( model, Nav.pushUrl ctx.key (Route.href (Route.LeaveRequest request.id)), [] )
@@ -166,30 +191,6 @@ update ctx msg model =
 
         NoOp ->
             ( model, Cmd.none, [] )
-
-
-endOf : Result Failure a -> List Out
-endOf result =
-    if Ui.expired result then
-        [ SessionEnded ]
-
-    else
-        []
-
-
-viewsCame : Context -> Model -> Result Failure (List SavedViews.SavedView) -> ( Model, Cmd Msg, List Out )
-viewsCame ctx model result =
-    case result of
-        Ok views ->
-            let
-                step =
-                    ServerList.setViews views model.list
-            in
-            -- The views came from the server: they are not saved again.
-            followWith False ctx model step
-
-        Err failure ->
-            ( { model | outcome = Just ( Theme.Warning, failure.message ) }, Cmd.none, endOf result )
 
 
 postBulk : Context -> Model -> List Int -> ( Model, Cmd Msg, List Out )
@@ -228,15 +229,12 @@ sendBulk : Context -> Model -> List ( String, E.Value ) -> ( Model, Cmd Msg, Lis
 sendBulk ctx model target =
     let
         payload =
-            E.object (target ++ [ ( "approve", E.bool True ), ( "comment", E.string "" ) ])
+            E.object (target ++ [ ( "approve", E.bool True ), ( "comment", E.string "" ), ( "event", E.int model.event ) ])
 
-        ( key, writes ) =
-            Api.keyFor ctx.keySeed "bulk-approve" payload model.writes
+        ( keys, cmd ) =
+            Api.write (Ui.lang ctx) { method = "POST", url = "/api/leave/requests/bulk/decision", body = Just payload } Leave.bulkDecoder Bulk model.keys
     in
-    ( { model | busy = True, writes = writes, outcome = Nothing }
-    , Api.send (Ui.lang ctx) "POST" "/api/leave/requests/bulk/decision" key payload Leave.bulkDecoder Bulk
-    , []
-    )
+    ( { model | busy = True, keys = keys, outcome = Nothing }, cmd, [] )
 
 
 remoteMaybe : Remote a -> Maybe a
@@ -297,33 +295,13 @@ reason ctx code =
 
 
 follow : Context -> Model -> ServerList.Step Int Request -> ( Model, Cmd Msg, List Out )
-follow =
-    followWith True
-
-
-followWith : Bool -> Context -> Model -> ServerList.Step Int Request -> ( Model, Cmd Msg, List Out )
-followWith store ctx model step =
+follow ctx model step =
     let
-        payload views =
-            E.list SavedViews.encode views
-
-        ( saved, writes ) =
-            case ( store, step.save ) of
-                ( True, Just views ) ->
-                    let
-                        ( key, w ) =
-                            Api.keyFor ctx.keySeed "views" (payload views) model.writes
-                    in
-                    ( [ Api.send (Ui.lang ctx) "PUT" "/api/saved-views?list=leave" key (payload views) Leave.viewsDecoder SavedViewsDone ], w )
-
-                _ ->
-                    ( [], model.writes )
-
-        next =
-            { model | list = step.state, writes = writes }
+        ( views, saving ) =
+            ListViews.keep ctx step.save model.views
     in
-    ( next
-    , Cmd.batch (Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests ++ saved)
+    ( { model | list = step.state, views = views }
+    , Cmd.batch (Cmd.map ListMsg step.cmd :: Cmd.map ViewsMsg saving :: List.map (fetch ctx) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -357,9 +335,10 @@ fetch ctx request =
     Api.get (Ui.lang ctx) (requestUrl ctx request) answerDecoder (Answered request)
 
 
-answerDecoder : D.Decoder (ServerList.Answer Request)
+answerDecoder : D.Decoder ( Int, ServerList.Answer Request )
 answerDecoder =
-    D.map2 (\rows total -> { rows = rows, total = Just total })
+    D.map3 (\event rows total -> ( event, { rows = rows, total = Just total } ))
+        (D.field "event" D.int)
         (D.field "items" (D.list Leave.requestDecoder))
         (D.field "total" D.int)
 
@@ -416,7 +395,7 @@ view ctx model =
             Nothing ->
                 Html.text ""
         , Layout.row [ Layout.gap 3, Layout.alignCenter ]
-            [ ServerList.viewSavedViews ListMsg [ SavedViews.settings ctx.settings, SavedViews.label (t "Visninger" "Views") ] model.list ]
+            [ ListViews.view ctx { list = ListMsg, views = ViewsMsg } model.views model.list ]
         , ServerList.viewFilterBar ListMsg
             [ FilterBar.fields (fieldsOf lang)
             , FilterBar.settings ctx.settings

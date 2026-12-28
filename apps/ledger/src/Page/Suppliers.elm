@@ -6,15 +6,12 @@ on the server like the customers'. The filters are the bar's rule in the address
 link is the server's file of everything that matches the filters and the search.
 -}
 
-import Api
 import Api.Suppliers exposing (Supplier)
 import Context exposing (Context)
 import Copy.Customers as Words
 import Copy.Lists as Lists
 import Copy.Suppliers as S
 import Html exposing (Html)
-import Json.Decode as Decode
-import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
@@ -22,33 +19,29 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Page.ListFilters as ListFilters
 import Page.ListKit as ListKit
+import Page.ListViews as ListViews
 import Route
 import Ui exposing (Effect(..))
-import Url.Builder
 
 
 type alias Model =
     { list : ServerList.State Int Supplier
     , asked : Bool
-    , viewsLoad : Remote ()
-    , keys : Api.Keys
+    , views : ListViews.Model
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Supplier)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Supplier))
-    | GotViews (Result Api.Failure (List SavedViews.SavedView))
-    | ReloadViews
-    | ViewsStored (Result Api.Failure ())
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Supplier))
+    | ViewsMsg ListViews.Msg
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.
@@ -57,8 +50,7 @@ init : Model
 init =
     { list = (ServerList.init "suppliers" []).state
     , asked = False
-    , viewsLoad = Remote.NotAsked
-    , keys = Api.initKeys ""
+    , views = ListViews.init
     }
 
 
@@ -78,16 +70,9 @@ paramSpecs =
     ]
 
 
-enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
-enter seed query start =
+enter : Settings.Settings -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter settings seed query model =
     let
-        model =
-            if start.keys.seed == "" then
-                { start | keys = Api.initKeys seed }
-
-            else
-                start
-
         first =
             ServerList.fromQueryString query model.list
 
@@ -111,16 +96,11 @@ enter seed query start =
                 Nothing ->
                     first
 
-        ( withViews, viewsCmd ) =
-            case model.viewsLoad of
-                Remote.NotAsked ->
-                    ( { model | viewsLoad = Remote.refresh Remote.NotAsked }, loadViews )
-
-                _ ->
-                    ( model, Cmd.none )
+        ( views, viewsCmd ) =
+            ListViews.open viewsSource settings seed model.views
 
         ( next, cmd, effect ) =
-            follow withViews
+            follow { model | views = views }
                 (if List.isEmpty step.requests && not model.asked then
                     ServerList.refresh step.state
 
@@ -128,30 +108,12 @@ enter seed query start =
                     step
                 )
     in
-    ( next, Cmd.batch [ cmd, viewsCmd ], effect )
+    ( next, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ], effect )
 
 
-loadViews : Cmd Msg
-loadViews =
-    Ui.get "/api/views/suppliers" (Decode.field "views" (Decode.oneOf [ Decode.list SavedViews.decoder, Decode.null [] ])) GotViews
-
-
-storeViews : List SavedViews.SavedView -> Model -> ( Model, Cmd Msg )
-storeViews views model =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    ( { model | keys = keys }
-    , Api.request
-        { method = "PUT"
-        , path = "/api/views/suppliers"
-        , key = key
-        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode views ) ])
-        , decoder = Decode.succeed ()
-        , toMsg = ViewsStored
-        }
-    )
+viewsSource : ListViews.Source
+viewsSource =
+    { list = "suppliers", builtIn = \_ -> [] }
 
 
 fields : Locale -> List (Rule.Field Supplier)
@@ -183,49 +145,29 @@ update _ msg model =
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
 
-        GotViews result ->
-            case result of
-                Ok views ->
-                    follow { model | viewsLoad = Remote.Loaded () } (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update viewsSource inner model.list model.views
 
-                Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
+                ( next, cmd, effect ) =
+                    follow { model | views = answer.views } answer.step
+            in
+            ( next
+            , Cmd.batch [ cmd, Cmd.map ViewsMsg answer.cmd ]
+            , if answer.ended then
+                Unauthorized
 
-                    else
-                        ( { model | viewsLoad = Remote.settle model.viewsLoad (Err (Api.toProblem failure)) }, Cmd.none, NoEffect )
-
-        ReloadViews ->
-            ( { model | viewsLoad = Remote.refresh model.viewsLoad }, loadViews, NoEffect )
-
-        ViewsStored result ->
-            if failureStatus result == 401 then
-                ( model, Cmd.none, Unauthorized )
-
-            else
-                ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
-
-
-failureStatus : Result Api.Failure a -> Int
-failureStatus result =
-    case result of
-        Err failure ->
-            failure.status
-
-        Ok _ ->
-            0
+              else
+                effect
+            )
 
 
 follow : Model -> ServerList.Step Int Supplier -> ( Model, Cmd Msg, Effect )
-follow start step =
+follow model step =
     let
-        ( model, storeCmd ) =
-            case step.save of
-                Just views ->
-                    storeViews views start
-
-                Nothing ->
-                    ( start, Cmd.none )
+        ( views, viewsCmd ) =
+            ListViews.keep viewsSource step.save model.views
 
         ( state, cmd, effect ) =
             ListKit.followRule
@@ -238,43 +180,15 @@ follow start step =
                 }
                 step
     in
-    ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }
-    , Cmd.batch [ cmd, storeCmd ]
+    ( { model | list = state, views = views, asked = model.asked || not (List.isEmpty step.requests) }
+    , Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ]
     , effect
     )
 
 
 exportUrl : Model -> String
 exportUrl model =
-    let
-        query =
-            ServerList.query model.list
-
-        sort =
-            case query.sort of
-                ( column, direction ) :: _ ->
-                    [ Url.Builder.string "sort" (Table.columnName column)
-                    , Url.Builder.string "dir"
-                        (if direction == Table.Descending then
-                            "desc"
-
-                         else
-                            "asc"
-                        )
-                    ]
-
-                [] ->
-                    []
-
-        search =
-            if String.isEmpty (String.trim query.search) then
-                []
-
-            else
-                [ Url.Builder.string "q" (String.trim query.search) ]
-    in
-    Url.Builder.absolute [ "api", "suppliers", "export.csv" ]
-        (sort ++ search ++ List.map (\( name, value ) -> Url.Builder.string name value) (ListFilters.paramsOf paramSpecs (ServerList.rule model.list)))
+    ListKit.exportUrl "suppliers" (ListFilters.paramsOf paramSpecs (ServerList.rule model.list)) model.list
 
 
 view : Context -> Model -> Html Msg
@@ -308,13 +222,7 @@ view context model =
         }
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-                [ ServerList.viewSavedViews ListMsg
-                    [ SavedViews.label (Words.views locale)
-                    , SavedViews.remote model.viewsLoad
-                    , SavedViews.onRetry ReloadViews
-                    , SavedViews.settings settings
-                    ]
-                    model.list
+                [ ListViews.view { label = Words.views, list = ListMsg, views = ViewsMsg } settings model.views model.list
                 , Layout.spacer
                 , Button.view
                     [ Button.secondary

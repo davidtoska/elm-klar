@@ -12,6 +12,7 @@ import Copy
 import Fmt
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -50,17 +51,17 @@ type alias State =
 
 
 type Msg
-    = GotCounts (Result Api.Failure Tile.Counts)
-    | GotCompliance (Result Api.Failure Tile.Compliance)
-    | GotCsat (Result Api.Failure Tile.Csat)
-    | GotFlow (Result Api.Failure (List Tile.FlowDay))
-    | GotByQueue (Result Api.Failure (List Tile.QueueBars))
-    | GotSlaStates (Result Api.Failure (List Tile.SlaSegment))
-    | GotBacklogAge (Result Api.Failure (List Tile.QueueAge))
-    | GotDueNext (Result Api.Failure (List Tile.DueItem))
-    | GotBadRatings (Result Api.Failure ( List Tile.BadRating, String ))
-    | GotAgentLoad (Result Api.Failure (List Tile.AgentRow))
-    | GotMrr (Result Api.Failure Tile.Mrr)
+    = GotCounts (Result Remote.Problem Tile.Counts)
+    | GotCompliance (Result Remote.Problem Tile.Compliance)
+    | GotCsat (Result Remote.Problem Tile.Csat)
+    | GotFlow (Result Remote.Problem (List Tile.FlowDay))
+    | GotByQueue (Result Remote.Problem (List Tile.QueueBars))
+    | GotSlaStates (Result Remote.Problem (List Tile.SlaSegment))
+    | GotBacklogAge (Result Remote.Problem (List Tile.QueueAge))
+    | GotDueNext (Result Remote.Problem (List Tile.DueItem))
+    | GotBadRatings (Result Remote.Problem ( List Tile.BadRating, String ))
+    | GotAgentLoad (Result Remote.Problem (List Tile.AgentRow))
+    | GotMrr (Result Remote.Problem Tile.Mrr)
     | ScopeChanged String
     | DaysChanged String
     | Retry
@@ -293,23 +294,21 @@ ticketsRoute params =
     Route.Tickets ("rule=" ++ Url.percentEncode (Encode.encode 0 (Rule.encode rule)))
 
 
-fill : (Result Remote.Problem a -> State) -> Result Api.Failure a -> ( State, Cmd Msg, Maybe Out )
+fill : (Result Remote.Problem a -> State) -> Result Remote.Problem a -> ( State, Cmd Msg, Maybe Out )
 fill apply result =
-    case result of
+    ( apply result
+    , Cmd.none
+    , case result of
         Err failure ->
-            ( apply (Err failure.problem), Cmd.none, sessionEnd failure )
+            if KlarApi.sessionEnded failure then
+                Just SessionEnded
 
-        Ok value ->
-            ( apply (Ok value), Cmd.none, Nothing )
+            else
+                Nothing
 
-
-sessionEnd : Api.Failure -> Maybe Out
-sessionEnd failure =
-    if Api.expired failure then
-        Just SessionEnded
-
-    else
-        Nothing
+        Ok _ ->
+            Nothing
+    )
 
 
 

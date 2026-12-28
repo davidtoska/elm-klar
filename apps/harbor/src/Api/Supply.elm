@@ -11,11 +11,12 @@ module Api.Supply exposing
 command `create-purchases` and the purchase page (`P/purchases/{id}`, its `view` block).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Event, Record)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Money as Money exposing (Money)
+import Klar.Remote as Remote
 import Page.Approval as Approval exposing (Approval)
 
 
@@ -71,21 +72,17 @@ suggestionDecoder =
 
 {-| The command of the replenishment screen: the selected rows as product, warehouse and quantity.
 -}
-createPurchases : (String -> String) -> String -> List Suggestion -> (Result Failure (List String) -> msg) -> Cmd msg
+createPurchases : (String -> String) -> String -> List Suggestion -> (Result Remote.Problem (List String) -> msg) -> Cmd msg
 createPurchases scope key selected toMsg =
     let
         line s =
             E.object [ ( "product", E.string s.product ), ( "warehouse", E.string s.warehouse ), ( "quantity", E.int s.quantity ) ]
-
-        body =
-            E.object
-                [ ( "id", E.string key )
-                , ( "action", E.string "create-purchases" )
-                , ( "revision", E.int 0 )
-                , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list line selected)) ) ] )
-                ]
     in
-    Api.change key "POST" (scope "replenishment/commands") (Just body) createdDecoder toMsg
+    Api.repeatable key
+        (scope "replenishment/commands")
+        [ ( "action", E.string "create-purchases" ), ( "revision", E.int 0 ), ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list line selected)) ) ] ) ]
+        createdDecoder
+        toMsg
 
 
 createdDecoder : Decoder (List String)

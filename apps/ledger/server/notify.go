@@ -1,12 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"strconv"
+	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// notificationsSQL is migration 18 (plan S23): the bell's rows. A notification belongs to one
-// person; read_at and dismissed_at are that person's own state and write no audit row.
+// notificationsSQL is migration 18 (plan S23): the bell's rows as they were until migration 29
+// moved them to klar_notifications.
 const notificationsSQL = `
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), at TEXT NOT NULL,
@@ -16,17 +18,14 @@ CREATE TABLE notifications(
 CREATE INDEX notifications_user ON notifications(user_id, read_at, id);
 `
 
-// notifyUsers writes one notification per person. The text is a code and parameters: the client
-// words it in the person's language.
+// notifyUsers sends one notice to each person, at a stored moment (Ctx.stamp). The text is a code and
+// parameters: the client words it in the person's language.
 func notifyUsers(db DB, at string, users []int64, kind string, params map[string]any, entity string, id int64) error {
-	raw, _ := json.Marshal(params)
-	for _, u := range users {
-		if _, err := db.Exec(`INSERT INTO notifications(user_id,at,kind,title_code,params_json,entity,entity_id) VALUES(?,?,?,?,?,?,?)`,
-			u, at, kind, kind, string(raw), entity, id); err != nil {
-			return err
-		}
+	when, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return err
 	}
-	return nil
+	return klar.Notify(db, when, klar.Notification{Kind: kind, Params: params, Entity: entity, EntityID: id}, users...)
 }
 
 // usersWith lists the active people whose role holds a permission, except one person.
@@ -65,7 +64,7 @@ func overdueStep(db DB, today, at string) (int, error) {
 	since := parseDay(today).AddDate(0, 0, -3).Format("2006-01-02")
 	rows, err := db.Query(`SELECT i.id,i.number,c.name,i.created_by FROM invoices i JOIN customers c ON c.id=i.customer_id JOIN users u ON u.id=i.created_by
 WHERE i.kind='invoice' AND i.status='issued' AND i.due_date<? AND i.due_date>=? AND u.active=1
-AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.kind='invoice.overdue' AND n.entity='invoice' AND n.entity_id=i.id) ORDER BY i.id`, today, since)
+AND NOT EXISTS(SELECT 1 FROM klar_notifications n WHERE n.kind='invoice.overdue' AND n.entity='invoice' AND n.entity_id=i.id) ORDER BY i.id`, today, since)
 	if err != nil {
 		return 0, err
 	}
@@ -91,74 +90,10 @@ AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.kind='invoice.overdue' AND 
 	return len(hits), nil
 }
 
-// Notification is one row of the bell.
-type Notification struct {
-	ID       int64           `json:"id"`
-	At       string          `json:"at"`
-	Kind     string          `json:"kind"`
-	Title    string          `json:"titleCode"`
-	Params   json.RawMessage `json:"params"`
-	Entity   string          `json:"entity"`
-	EntityID int64           `json:"entityId"`
-	ReadAt   *string         `json:"readAt"`
-}
-
-func listNotifications(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT id,at,kind,title_code,params_json,entity,entity_id,read_at FROM notifications
-WHERE user_id=? AND dismissed_at IS NULL ORDER BY id DESC LIMIT 50`, c.user.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Notification{}
-	for rows.Next() {
-		var n Notification
-		var raw string
-		if err := rows.Scan(&n.ID, &n.At, &n.Kind, &n.Title, &raw, &n.Entity, &n.EntityID, &n.ReadAt); err != nil {
-			return nil, err
-		}
-		n.Params = json.RawMessage(raw)
-		items = append(items, n)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return map[string]any{"items": items, "unread": unreadCount(c.db, c.user.ID)}, nil
-}
-
-func unreadCount(db DB, user int64) int64 {
-	n, _ := scalar(db, `SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, user)
-	return n
-}
-
-// markNotification sets one of the caller's own rows; another person's row is a 404.
-func markNotification(column string) handler {
-	return func(c *Ctx) (any, error) {
-		id, err := c.id()
-		if err != nil {
-			return nil, err
-		}
-		res, err := c.db.Exec(`UPDATE notifications SET `+column+`=COALESCE(`+column+`,?) WHERE id=? AND user_id=?`, c.stamp(), id, c.user.ID)
-		if err != nil {
-			return nil, err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return nil, fail(404, "notFound", "That notification does not exist.")
-		}
-		return map[string]any{"id": id, "unread": unreadCount(c.db, c.user.ID)}, nil
-	}
-}
-
-func readAllNotifications(c *Ctx) (any, error) {
-	if _, err := c.db.Exec(`UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL`, c.stamp(), c.user.ID); err != nil {
-		return nil, err
-	}
-	return map[string]any{"unread": int64(0)}, nil
-}
-
 // changes is GET /api/changes?since=<audit id> (COMMON 1.17): the newest audit id, the entities
-// written since by someone else (the caller knows their own writes), and the unread count. One
-// indexed read of klar_audit's primary key, cheap enough for every ten seconds.
+// written since by someone else (the caller knows their own writes), how many of the caller's notices are
+// unread, and the newest notice: the client asks for the inbox when either of those two changes. A few
+// indexed reads, cheap enough for every ten seconds.
 func changes(c *Ctx) (any, error) {
 	since := int64(0)
 	if v := c.str("since"); v != "" {
@@ -190,5 +125,9 @@ func changes(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"latest": latest, "entities": entities, "unread": unreadCount(c.db, c.user.ID)}, nil
+	unread, newest, err := c.Unread()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"latest": latest, "entities": entities, "unread": unread, "newestNotification": newest}, nil
 }

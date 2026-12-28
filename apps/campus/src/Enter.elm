@@ -1,4 +1,4 @@
-module Enter exposing (apply, cleanGuard, enter, nextKey, signedOut, switchDemo, switched)
+module Enter exposing (apply, cleanGuard, endSession, enter, signedOut, switchDemo, switched)
 
 {-| What Main does around a page: opening the page of the current route, carrying out what a
 page asked of Main, and the reset when the session ends. Split out of Main (the page list grows
@@ -80,20 +80,7 @@ apply effect ( model, cmd ) =
             ( model, cmd )
 
         Unauthorized ->
-            -- the session ended under the person's hands: a form draft is kept for after sign-in
-            let
-                out =
-                    signedOut model
-
-                draft =
-                    case model.page of
-                        StudentFormPage _ ->
-                            model.page
-
-                        _ ->
-                            NoPage
-            in
-            ( { out | page = draft, signIn = Page.SignIn.ended (Settings.locale model.settings), guard = model.guard }, cmd )
+            ( endSession model, cmd )
 
         GoTo url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
@@ -144,18 +131,61 @@ apply effect ( model, cmd ) =
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
 
 
-{-| Back to the sign-in screen with nothing of the old session kept. The address stays, so the
-person comes back to the page they were on.
+{-| The server ended the session under the person's hands: the sign-in page says so, and the draft of a student form is
+kept for the same person. A page that asks for several things hears it several times, and the later ones change nothing.
+After a press on "Sign out" it is what the person asked for.
+-}
+endSession : Model -> Model
+endSession model =
+    case model.auth of
+        SignedIn session _ ->
+            if model.leaving then
+                signedOut model
+
+            else
+                let
+                    out =
+                        cleared model
+                in
+                { out
+                    | page =
+                        case model.page of
+                            StudentFormPage _ ->
+                                model.page
+
+                            _ ->
+                                NoPage
+                    , signIn = Page.SignIn.ended (Settings.locale model.settings)
+                    , guard = model.guard
+                    , resume = Just session
+                }
+
+        _ ->
+            model
+
+
+{-| Back to the sign-in screen with nothing of the old session kept: what comes next is another person's, for all the
+window knows. The address stays, so the person comes back to the page they were on.
 -}
 signedOut : Model -> Model
 signedOut model =
+    let
+        out =
+            cleared model
+    in
+    { out | resume = Nothing, mark = { person = model.mark.person + 1, signIns = model.mark.signIns, opened = model.mark.opened } }
+
+
+cleared : Model -> Model
+cleared model =
     { model
         | auth = SignedOut
         , signIn = Page.SignIn.init
-        , chrome = Chrome.init
+        , chrome = Chrome.reset model.chrome
         , students = Page.Students.init
         , guard = cleanGuard model.guard
         , page = NoPage
+        , leaving = False
     }
 
 
@@ -163,17 +193,11 @@ signedOut model =
 -}
 switchDemo : String -> Model -> ( Model, Cmd Msg )
 switchDemo email model =
-    let
-        ( key, keyed ) =
-            nextKey model
-    in
-    ( keyed
-    , Api.request
+    ( model
+    , Api.query
         { language = Context.language model.settings
-        , method = "POST"
         , path = "/api/demo-session"
-        , key = key
-        , body = Just (Encode.object [ ( "email", Encode.string email ) ])
+        , body = Encode.object [ ( "email", Encode.string email ) ]
         , decoder = Api.Session.sessionDecoder
         , toMsg = GotSwitched
         }
@@ -220,7 +244,7 @@ enter model =
         SignedIn session _ ->
             let
                 context =
-                    Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow
+                    Context.fromSession model.settings session |> Context.withNarrow model.narrow
 
                 ( nonce, counted ) =
                     nextKey model
@@ -326,7 +350,7 @@ enter model =
                     Route.Students ->
                         let
                             ( next, cmd, effect ) =
-                                Page.Students.enter context model.query model.students
+                                Page.Students.enter context nonce model.query model.students
                         in
                         apply effect ( { shelled | students = next }, Cmd.map StudentsMsg cmd )
 
@@ -442,10 +466,10 @@ enter model =
                                         previous
 
                                     _ ->
-                                        Page.AbsenceLog.init
+                                        Page.AbsenceLog.init nonce
 
                             ( next, cmd, effect ) =
-                                Page.AbsenceLog.enter context model.query kept
+                                Page.AbsenceLog.enter context nonce model.query kept
                         in
                         apply effect ( { shelled | page = AbsenceLogPage next }, Cmd.map AbsenceLogMsg cmd )
 
@@ -553,7 +577,7 @@ enter model =
                                         page
 
                                     _ ->
-                                        Page.Timetable.init context.keySeed
+                                        Page.Timetable.init nonce
 
                             ( next, cmd, effect ) =
                                 Page.Timetable.enter context model.query kept

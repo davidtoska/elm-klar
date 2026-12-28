@@ -6,7 +6,7 @@ draft, Submit locks the form. From `shared` the employee sees the self form besi
 manager's in `Compare` and acknowledges the result.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Goal as Goal exposing (Goal)
 import Api.Review as Review exposing (Competency)
 import Context exposing (Context, Out(..))
@@ -15,6 +15,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -256,7 +257,7 @@ type alias Model =
     { id : Int
     , source : Remote Review.Form
     , form : Form.State ()
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , notice : Maybe ( Theme.Tone, String )
     , conflict : Maybe (List Conflict.Change)
     , busy : Bool
@@ -266,20 +267,20 @@ type alias Model =
 
 type Msg
     = FormMsg Form.Msg
-    | Got (Result Failure Review.Form)
+    | Got (Result Remote.Problem Review.Form)
     | Save
     | SubmitForm
-    | Replied Submission.Ticket (Result Failure Review.Form)
+    | Replied Submission.Ticket (KlarApi.Reply Review.Form)
     | Acknowledge
-    | Acknowledged (Result Failure ())
+    | Acknowledged (KlarApi.Reply ())
     | NoOp
     | Reload
-    | GotGoals (Result Failure (List Goal))
+    | GotGoals (Result Remote.Problem (List Goal))
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
 init ctx id =
-    ( { id = id, source = Remote.Loading, form = Form.init form, writes = Api.noWrites, notice = Nothing, conflict = Nothing, busy = False, goals = Remote.NotAsked }
+    ( { id = id, source = Remote.Loading, form = Form.init form, keys = Context.keys ctx "review-form", notice = Nothing, conflict = Nothing, busy = False, goals = Remote.NotAsked }
     , load ctx id
     )
 
@@ -310,27 +311,27 @@ update ctx msg model =
                     ( { model | source = Remote.Loaded f, conflict = Nothing, form = Form.markClean (fillForm (fromServer f) model.form) }, Api.get (Ui.lang ctx) (Goal.path f.employeeId) Goal.listDecoder GotGoals, [] )
 
                 Err failure ->
-                    ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, expired result )
+                    ( { model | source = Remote.Failed failure }, Cmd.none, expired result )
 
         GotGoals result ->
-            ( { model | goals = Ui.settle model.goals result }, Cmd.none, expired result )
+            ( { model | goals = Remote.settle model.goals result }, Cmd.none, expired result )
 
         Reload ->
             ( { model | source = Remote.Loading }, load ctx model.id, [] )
 
         Save ->
-            send ctx "save" "PUT" "" model
+            send ctx "PUT" "" model
 
         SubmitForm ->
-            send ctx "submit" "POST" "/submit" model
+            send ctx "POST" "/submit" model
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 outcome =
-                    result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission
+                    result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError KlarApi.submissionError
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
@@ -340,7 +341,7 @@ update ctx msg model =
                     ( { model
                         | source = Remote.Loaded f
                         , form = Form.markClean (fillForm (fromServer f) state)
-                        , writes = writes
+                        , keys = keys
                         , conflict = Nothing
                         , busy = False
                         , notice =
@@ -363,7 +364,7 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    case ( Remote.toMaybe model.source, Api.current Review.formDecoder failure ) of
+                    case ( Remote.toMaybe model.source, Remote.extension "current" Review.formDecoder failure ) of
                         ( Just old, Just f ) ->
                             -- saved in another window first: go on from that version, with what was written here on top
                             let
@@ -375,7 +376,7 @@ update ctx msg model =
                                 | source = Remote.Loaded f
                                 , form = state |> fillForm (fromServer f) |> Form.markClean |> fillForm found.merged
                                 , conflict = Just found.changes
-                                , writes = writes
+                                , keys = keys
                                 , busy = False
                                 , notice = Nothing
                               }
@@ -384,42 +385,48 @@ update ctx msg model =
                             )
 
                         _ ->
-                            ( { model | form = state, writes = writes, conflict = Nothing, busy = False, notice = Nothing }, Cmd.map FormMsg cmd, expired result )
+                            ( { model | form = state, keys = keys, conflict = Nothing, busy = False, notice = Nothing }, Cmd.map FormMsg cmd, expired result )
 
         Acknowledge ->
-            let
-                payload =
-                    E.object []
-
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed "acknowledge" payload model.writes
-            in
             case Remote.toMaybe model.source of
                 Just f ->
-                    ( { model | writes = writes, busy = True }
-                    , Api.send (Ui.lang ctx) "POST" ("/api/review-results/" ++ String.fromInt f.cycleId ++ "/" ++ String.fromInt f.employeeId ++ "/acknowledge") key payload (D.succeed ()) Acknowledged
-                    , []
-                    )
+                    let
+                        -- a result that is acknowledged stays so, however often it is said
+                        ( keys, cmd ) =
+                            Api.writeAnew (Ui.lang ctx)
+                                { method = "POST"
+                                , url = "/api/review-results/" ++ String.fromInt f.cycleId ++ "/" ++ String.fromInt f.employeeId ++ "/acknowledge"
+                                , body = Just (E.object [])
+                                }
+                                (D.succeed ())
+                                Acknowledged
+                                model.keys
+                    in
+                    ( { model | keys = keys, busy = True }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Acknowledged result ->
+        Acknowledged reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok () ->
-                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just ( Theme.Success, Ui.pick ctx "Du har bekreftet resultatet." "You acknowledged the result." ) }
+                    ( { model | busy = False, keys = keys, notice = Just ( Theme.Success, Ui.pick ctx "Du har bekreftet resultatet." "You acknowledged the result." ) }
                     , Cmd.batch [ load ctx model.id, Klar.focus "review-said" NoOp ]
                     , []
                     )
 
                 Err failure ->
-                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just ( Theme.Danger, failure.message ) }, Cmd.none, expired result )
+                    ( { model | busy = False, keys = keys, notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure ) }, Cmd.none, expired result )
 
         NoOp ->
             ( model, Cmd.none, [] )
 
 
-expired : Result Failure a -> List Out
+expired : Result Remote.Problem a -> List Out
 expired result =
     if Ui.expired result then
         [ SessionEnded ]
@@ -428,8 +435,8 @@ expired result =
         []
 
 
-send : Context -> String -> String -> String -> Model -> ( Model, Cmd Msg, List Out )
-send ctx scope method suffix model =
+send : Context -> String -> String -> Model -> ( Model, Cmd Msg, List Out )
+send ctx method suffix model =
     case Remote.toMaybe model.source of
         Nothing ->
             ( model, Cmd.none, [] )
@@ -446,19 +453,14 @@ send ctx scope method suffix model =
                 case attempt.request of
                     Just request ->
                         let
-                            payload =
-                                body f.version request.values
-
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed ("review-" ++ scope) payload model.writes
+                            ( keys, cmd ) =
+                                Api.write (Ui.lang ctx)
+                                    { method = method, url = "/api/review-forms/" ++ String.fromInt model.id ++ suffix, body = Just (body f.version request.values) }
+                                    Review.formDecoder
+                                    (Replied request.ticket)
+                                    model.keys
                         in
-                        ( { model | form = attempt.state, writes = writes, busy = True, notice = Nothing }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.send (Ui.lang ctx) method ("/api/review-forms/" ++ String.fromInt model.id ++ suffix) key payload Review.formDecoder (Replied request.ticket)
-                            ]
-                        , []
-                        )
+                        ( { model | form = attempt.state, keys = keys, busy = True, notice = Nothing }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
                     Nothing ->
                         ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )

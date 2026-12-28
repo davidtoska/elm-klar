@@ -1,15 +1,12 @@
 module Page.Settings exposing (Model, Msg, init, update, view)
 
-{-| Language, mode and density. A change applies at once and is stored on the server
-as the one preferences object of `Klar.Settings`. Below them the password and, for somebody
-who approves, the deputy.
+{-| Language, mode and density. A change applies at once, and `Main` stores it on the server
+(`SettingsChanged`). Below them the password and, for somebody who approves, the deputy.
 -}
 
-import Api exposing (Failure)
 import Context exposing (Context, Out(..))
 import Copy
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar.Card as Card
 import Klar.Layout as Layout
@@ -17,7 +14,6 @@ import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Deputy
 import Page.Password
@@ -28,7 +24,6 @@ type alias Model =
     { language : Select.State String
     , mode : Select.State String
     , density : Select.State String
-    , writes : Api.Writes
     , deputy : Maybe Page.Deputy.Model
     , password : Page.Password.Model
     }
@@ -38,7 +33,6 @@ type Msg
     = LanguageMsg (Select.Msg String)
     | ModeMsg (Select.Msg String)
     | DensityMsg (Select.Msg String)
-    | Saved (Result Failure D.Value)
     | DeputyMsg Page.Deputy.Msg
     | PasswordMsg Page.Password.Msg
 
@@ -56,15 +50,34 @@ init ctx =
             else
                 ( Nothing, Cmd.none )
     in
-    ( { language = Select.init "settings-language" |> Select.setValue (Just (Locale.toCode (Settings.locale settings)))
-      , mode = Select.init "settings-theme" |> Select.setValue (Just (Theme.modeKey (Settings.mode settings)))
-      , density = Select.init "settings-density" |> Select.setValue (Just (densityKey (Settings.density settings)))
-      , writes = Api.noWrites
-      , deputy = deputy
-      , password = Page.Password.init
-      }
+    ( follow settings
+        { language = Select.init "settings-language"
+        , mode = Select.init "settings-theme"
+        , density = Select.init "settings-density"
+        , deputy = deputy
+        , password = Page.Password.init (Context.keys ctx "password")
+        }
     , cmd
     )
+
+
+{-| The three selects show what holds, also when it was chosen in the palette while the page was open.
+-}
+follow : Settings -> Model -> Model
+follow settings model =
+    let
+        show value select =
+            if Select.value select == Just value then
+                select
+
+            else
+                Select.setValue (Just value) select
+    in
+    { model
+        | language = show (Locale.toCode (Settings.locale settings)) model.language
+        , mode = show (Theme.modeKey (Settings.mode settings)) model.mode
+        , density = show (densityKey (Settings.density settings)) model.density
+    }
 
 
 densityKey : Theme.Density -> String
@@ -104,7 +117,11 @@ chosen settings model =
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
-update ctx msg model =
+update ctx msg shown =
+    let
+        model =
+            follow ctx.settings shown
+    in
     case msg of
         LanguageMsg inner ->
             let
@@ -142,25 +159,12 @@ update ctx msg model =
         PasswordMsg inner ->
             let
                 ( password, cmd, outs ) =
-                    Page.Password.update { settings = ctx.settings, keySeed = ctx.keySeed, first = False } inner model.password
+                    Page.Password.update { settings = ctx.settings, first = False } inner model.password
             in
             ( { model | password = password }, Cmd.map PasswordMsg cmd, outs )
 
-        Saved (Ok _) ->
-            ( model, Cmd.none, [ Notify Theme.Success (Ui.t ctx Copy.settingsSaved) ] )
 
-        Saved (Err failure) ->
-            ( model
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                [ Notify Theme.Warning (Ui.t ctx Copy.settingsSaveFailed) ]
-            )
-
-
-{-| After a change in one of the selects: apply it at once and store it on the server.
+{-| After a change in one of the selects.
 -}
 changed : Context -> Model -> Cmd Msg -> ( Model, Cmd Msg, List Out )
 changed ctx model cmd =
@@ -171,26 +175,22 @@ changed ctx model cmd =
         encode settings =
             E.encode 0 (Settings.encodePreferences settings)
     in
-    if encode next == encode ctx.settings then
-        ( model, cmd, [] )
+    ( model
+    , cmd
+    , if encode next == encode ctx.settings then
+        []
 
-    else
-        let
-            payload =
-                Settings.encodePreferences next
-
-            ( key, writes ) =
-                Api.keyFor ctx.keySeed "preferences" payload model.writes
-        in
-        ( { model | writes = writes }
-        , Cmd.batch [ cmd, Api.send (Settings.locale next) "PUT" "/api/me/preferences" key payload D.value Saved ]
-        , [ SettingsChanged next ]
-        )
+      else
+        [ SettingsChanged next ]
+    )
 
 
 view : Context -> Model -> Html Msg
-view ctx model =
+view ctx shown =
     let
+        model =
+            follow ctx.settings shown
+
         t =
             Ui.t ctx
     in

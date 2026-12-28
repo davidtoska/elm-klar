@@ -1,6 +1,6 @@
 module App exposing
-    ( Auth(..), Model, Msg(..), Source(..)
-    , contextOf, contextFor, visitor, anyContext, isSignedIn, working
+    ( Auth(..), Mark, Model, Msg(..), Source(..)
+    , contextOf, contextFor, visitor, anyContext, isSignedIn, working, freshSeed, isOfSession
     , missingPermission, inviteCount, navEntries
     , andThen, withContext, withInbox, withNavigation
     )
@@ -8,8 +8,8 @@ module App exposing
 {-| The shell's model and messages, and the questions the update and the view both ask of
 them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 
-@docs Auth, Model, Msg, Source
-@docs contextOf, contextFor, visitor, anyContext, isSignedIn, working
+@docs Auth, Mark, Model, Msg, Source
+@docs contextOf, contextFor, visitor, anyContext, isSignedIn, working, freshSeed, isOfSession
 @docs missingPermission, inviteCount, navEntries
 @docs andThen, withContext, withInbox, withNavigation
 
@@ -22,6 +22,7 @@ import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context)
 import Dialogs
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
@@ -81,8 +82,22 @@ type Auth
     | SignedIn User
 
 
+{-| Where an answer belongs: the number of sign-ins so far, of those with another person than the one before, and of
+the pages opened. `Find a time` is the same visit as its editor.
+-}
+type alias Mark =
+    { person : Int, signIns : Int, visit : Int }
+
+
+{-| `person` is whose pages the model holds: the one who is signed in, or was when the session ended. `round` counts
+the times that everything began again, so that no key of a write is used twice (`freshSeed`).
+-}
 type alias Model =
-    { shell : AppShell.State Page
+    { seed : String
+    , round : Int
+    , mark : Mark
+    , person : Maybe User
+    , shell : AppShell.State Page
     , page : Page
     , route : Route
     , key : Nav.Key
@@ -117,7 +132,7 @@ type alias Model =
     , search : SearchPage.Model
     , dashboard : DashboardPage.Model
     , peopleList : PeopleList.Model
-    , person : PersonPage.Model
+    , personPage : PersonPage.Model
     , eventMinutes : Int
     , settingsPage : SettingsPage.Model
     , organization : OrganizationPage.Model
@@ -159,7 +174,8 @@ type Source
 
 
 type Msg
-    = ShellMsg AppShell.Msg
+    = From Mark Msg
+    | ShellMsg AppShell.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | ToastMsg Toast.Msg
@@ -171,10 +187,10 @@ type Msg
     | SignOut
     | SignedOutDone (Result Problem ())
       -- the session and the person's choices
-    | GotSession (Result Api.Failure Api.Session)
+    | GotSession (Result Problem Api.Session)
     | UserMenuMsg Menu.Msg
     | Choose (Settings.Settings -> Settings.Settings)
-    | SavedPreferences (Result Api.Failure ())
+    | SavedPreferences (KlarApi.Reply ())
     | GotPeople (Result Problem (List User))
     | InboxMsg Inbox.Msg
     | Reload
@@ -273,6 +289,64 @@ anyContext model =
 isSignedIn : Model -> Bool
 isSignedIn model =
     Maybe.map (\_ -> True) (contextOf model) |> Maybe.withDefault False
+
+
+{-| A seed for the keys of the writes that no earlier page, dialog or person had.
+-}
+freshSeed : Model -> ( String, Model )
+freshSeed model =
+    ( model.seed ++ "-" ++ String.fromInt (model.round + 1), { model | round = model.round + 1 } )
+
+
+{-| What the person who is signed in asked for or did. The rest is the shell's, the sign-in's or a visitor's.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        From _ inner ->
+            isOfSession inner
+
+        ShellMsg _ ->
+            False
+
+        LinkClicked _ ->
+            False
+
+        GuardMsg _ ->
+            False
+
+        ToastMsg _ ->
+            False
+
+        ClockMsg _ ->
+            False
+
+        GotConfig _ ->
+            False
+
+        SignInMsg _ ->
+            False
+
+        UserMenuMsg _ ->
+            False
+
+        ShortcutMsg _ ->
+            False
+
+        KeysMsg _ ->
+            False
+
+        CalendarMsg inner ->
+            not (Calendar.isOfScreen inner)
+
+        BookMsg _ ->
+            False
+
+        BookManageMsg _ ->
+            False
+
+        _ ->
+            True
 
 
 {-| Signed in and not signing out: a request sent while the sign-out is on its way
@@ -398,13 +472,19 @@ andThen f ( model, cmd ) =
     ( next, Cmd.batch [ cmd, cmd2 ] )
 
 
+{-| For the update of a page. After the session ended the page behind the sign-in still takes the answers to what it
+asked for, so that it is not left waiting when the same person comes back.
+-}
 withContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
 withContext model f =
-    case contextOf model of
-        Just ctx ->
+    case ( contextOf model, model.person ) of
+        ( Just ctx, _ ) ->
             f ctx
 
-        Nothing ->
+        ( Nothing, Just user ) ->
+            f (contextFor user model)
+
+        ( Nothing, Nothing ) ->
             ( model, Cmd.none )
 
 

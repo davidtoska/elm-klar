@@ -14,7 +14,6 @@ whole series, or cancel.
 
 -}
 
-import Api exposing (Failure)
 import Api.Rooms as Rooms exposing (Alternative, Clash, Room, Site)
 import Copy.Rooms
 import Html exposing (Html)
@@ -25,7 +24,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Picking as Picking
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Klar.TreeSelect as TreeSelect
@@ -43,7 +42,7 @@ type alias State =
 
 type Msg
     = PickerMsg (TreeSelect.Msg String)
-    | GotTree (Result Failure (List Site))
+    | GotTree (Result Problem (List Site))
     | Retry
     | BookFree
     | UseAlternative String
@@ -106,7 +105,7 @@ skipDates state =
 
 {-| The refusal of a save, when it is a clash: the panel opens.
 -}
-withClash : Failure -> State -> State
+withClash : Problem -> State -> State
 withClash failure state =
     { state | clash = Rooms.clashOf failure }
 
@@ -149,7 +148,7 @@ update msg state =
             ( { state | picker = picker, skip = keepIf (not changed) state.skip }, Cmd.map PickerMsg cmd, Stay )
 
         GotTree result ->
-            ( { state | tree = Remote.settle state.tree (Result.mapError Api.toProblem result) }, Cmd.none, Stay )
+            ( { state | tree = Remote.settle state.tree result }, Cmd.none, Stay )
 
         Retry ->
             ( { state | window = "" }, Cmd.none, Stay )

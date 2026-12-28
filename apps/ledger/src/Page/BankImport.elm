@@ -18,6 +18,7 @@ import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Ids as Ids
@@ -48,17 +49,17 @@ type Phase
 
 
 type alias Entry =
-    { id : Int, file : File, status : UploadQueue.Status, ticket : Int }
+    { id : Int, key : String, file : File, status : UploadQueue.Status, ticket : Int }
 
 
 type alias Model =
-    { keys : Api.Keys
+    { keys : KlarApi.Keys
     , accounts : Remote (List Api.Bank.BankAccount)
     , account : Select.State Int
     , queue : UploadQueue.State
     , uploads : List Entry
     , nextId : Int
-    , uploadProblem : Maybe Api.Failure
+    , uploadProblem : Maybe Remote.Problem
     , resumed : Maybe Int
     , left : Remote Api.Bank.Import
     , staged : Maybe Api.Bank.Import
@@ -66,32 +67,32 @@ type alias Model =
     , phase : Phase
     , ticket : Int
     , busy : Bool
-    , writeFailure : Maybe Api.Failure
+    , writeFailure : Maybe Remote.Problem
     , table : Table.State Int
     }
 
 
 type Msg
-    = GotLeft (Result Api.Failure Api.Bank.Import)
+    = GotLeft (Result Remote.Problem Api.Bank.Import)
     | ReloadLeft
-    | GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
+    | GotAccounts (Result Remote.Problem (List Api.Bank.BankAccount))
     | AccountMsg (Select.Msg Int)
     | QueueMsg UploadQueue.Msg
     | Add (List File)
     | Start Int
     | Progress Int Int Http.Progress
-    | Uploaded Int Int (Result Api.Failure Api.Bank.Import)
+    | Uploaded Int Int (Result Remote.Problem Api.Bank.Import)
     | Cancel Int
     | Remove Int
     | FieldMsg String (Select.Msg String)
-    | Mapped Int (Result Api.Failure Api.Bank.Import)
+    | Mapped Int (KlarApi.Reply Api.Bank.Import)
     | ToReview
     | ToColumns
     | Commit
     | CommitAccept
-    | Committed (Result Api.Failure Api.Bank.Import)
+    | Committed (KlarApi.Reply Api.Bank.Import)
     | Discard
-    | Discarded (Result Api.Failure ())
+    | Discarded (KlarApi.Reply ())
     | Another
     | ReloadAccounts
     | TableMsg Table.Msg
@@ -102,7 +103,7 @@ type Msg
 -}
 init : String -> Maybe Int -> ( Model, Cmd Msg )
 init seed resumed =
-    ( { keys = Api.initKeys seed
+    ( { keys = KlarApi.keys seed
       , accounts = Remote.NotAsked |> Remote.refresh
       , account = Select.init "bank-import-account"
       , queue = UploadQueue.init "bank-upload"
@@ -219,12 +220,22 @@ update settings msg model =
 
         Add files ->
             let
-                entries =
-                    List.indexedMap (\i f -> { id = model.nextId + i, file = f, status = UploadQueue.pending, ticket = 0 }) files
+                ( keys, entries ) =
+                    List.indexedMap Tuple.pair files
+                        |> List.foldl
+                            (\( i, f ) ( before, made ) ->
+                                let
+                                    ( after, key ) =
+                                        KlarApi.newKey before
+                                in
+                                ( after, made ++ [ { id = model.nextId + i, key = key, file = f, status = UploadQueue.pending, ticket = 0 } ] )
+                            )
+                            ( model.keys, [] )
 
                 added =
                     { model
-                        | uploads = model.uploads ++ entries
+                        | keys = keys
+                        , uploads = model.uploads ++ entries
                         , nextId = model.nextId + List.length files
                         , queue = UploadQueue.clear model.queue
                         , uploadProblem = Nothing
@@ -279,7 +290,7 @@ update settings msg model =
 
         Uploaded id ticket (Err failure) ->
             ( { model
-                | uploads = mapCurrent id ticket (\u -> { u | status = UploadQueue.failed (Api.toProblem failure) }) model.uploads
+                | uploads = mapCurrent id ticket (\u -> { u | status = UploadQueue.failed failure }) model.uploads
                 , uploadProblem = Just failure
               }
             , Klar.focus "bank-upload" NoOp
@@ -311,24 +322,21 @@ update settings msg model =
                     case changed of
                         Just ( mapping, guess ) ->
                             let
-                                ( id, keys ) =
-                                    Api.takeKey model.keys
-
                                 ticket =
                                     model.ticket + 1
+
+                                ( keys, send ) =
+                                    Ui.writeAnew locale
+                                        { method = "PUT"
+                                        , url = "/api/bank/imports/" ++ String.fromInt staged.id ++ "/mapping"
+                                        , body = Just (Api.Bank.encodeMapping guess mapping)
+                                        }
+                                        Api.Bank.importDecoder
+                                        (Mapped ticket)
+                                        model.keys
                             in
                             ( { base | keys = keys, ticket = ticket, busy = True, writeFailure = Nothing }
-                            , Cmd.batch
-                                [ Cmd.map (FieldMsg key) cmd
-                                , Api.requestIn locale
-                                    { method = "PUT"
-                                    , path = "/api/bank/imports/" ++ String.fromInt staged.id ++ "/mapping"
-                                    , key = id
-                                    , body = Just (Api.Bank.encodeMapping guess mapping)
-                                    , decoder = Api.Bank.importDecoder
-                                    , toMsg = Mapped ticket
-                                    }
-                                ]
+                            , Cmd.batch [ Cmd.map (FieldMsg key) cmd, send ]
                             , NoEffect
                             )
 
@@ -338,10 +346,10 @@ update settings msg model =
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Mapped ticket result ->
+        Mapped ticket reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             if ticket /= model.ticket then
                 ( { model | keys = keys }, Cmd.none, NoEffect )
@@ -374,10 +382,10 @@ update settings msg model =
         CommitAccept ->
             write locale "commit" (Encode.object [ ( "acceptExact", Encode.bool True ) ]) Committed Api.Bank.importDecoder model
 
-        Committed result ->
+        Committed reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok staged ->
@@ -389,10 +397,10 @@ update settings msg model =
         Discard ->
             write locale "discard" (Encode.object []) Discarded (Decode.succeed ()) model
 
-        Discarded result ->
+        Discarded reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
@@ -442,7 +450,7 @@ write :
     Locale.Locale
     -> String
     -> Encode.Value
-    -> (Result Api.Failure a -> Msg)
+    -> (KlarApi.Reply a -> Msg)
     -> Decode.Decoder a
     -> Model
     -> ( Model, Cmd Msg, Effect )
@@ -450,20 +458,17 @@ write locale action body toMsg decoder model =
     case model.staged of
         Just staged ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, send ) =
+                    Ui.write locale
+                        { method = "POST"
+                        , url = "/api/bank/imports/" ++ String.fromInt staged.id ++ "/" ++ action
+                        , body = Just body
+                        }
+                        decoder
+                        toMsg
+                        model.keys
             in
-            ( { model | keys = keys, busy = True, writeFailure = Nothing }
-            , Api.requestIn locale
-                { method = "POST"
-                , path = "/api/bank/imports/" ++ String.fromInt staged.id ++ "/" ++ action
-                , key = key
-                , body = Just body
-                , decoder = decoder
-                , toMsg = toMsg
-                }
-            , NoEffect
-            )
+            ( { model | keys = keys, busy = True, writeFailure = Nothing }, send, NoEffect )
 
         Nothing ->
             ( model, Cmd.none, NoEffect )
@@ -491,7 +496,7 @@ begin locale id model =
               }
             , Api.upload locale
                 { path = "/api/bank/imports"
-                , key = "ledger-" ++ model.keys.seed ++ "-up-" ++ String.fromInt id
+                , key = entry.key
                 , parts = [ Http.stringPart "bankAccountId" (String.fromInt account), Http.filePart "file" entry.file ]
                 , tracker = tracker id
                 , decoder = Api.Bank.importDecoder

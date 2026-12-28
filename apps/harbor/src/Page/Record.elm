@@ -5,7 +5,6 @@ with its facts, actions, notes, sections, related work and history. The open act
 sits above either.
 -}
 
-import Api exposing (Failure)
 import Api.Records exposing (Detail, Page)
 import Command
 import Context exposing (Context)
@@ -122,15 +121,15 @@ view ctx config route command page detail table =
 
 {-| A detail answer: a missing record replaces the old one; other failures keep it.
 -}
-settle : Remote Detail -> Result Failure Detail -> Remote Detail
+settle : Remote Detail -> Result Remote.Problem Detail -> Remote Detail
 settle current reply =
     case reply of
         Err failure ->
-            if failure.status == 404 then
-                Remote.Failed (Api.failureProblem failure)
+            if Remote.kind failure == Remote.notFound then
+                Remote.Failed failure
 
             else
-                Remote.settle current (Err (Api.failureProblem failure))
+                Remote.settle current (Err failure)
 
         Ok detail ->
             Remote.settle current (Ok detail)

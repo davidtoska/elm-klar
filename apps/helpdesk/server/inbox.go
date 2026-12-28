@@ -211,6 +211,9 @@ func snoozeTicket(c *Ctx) (any, error) {
 	if err = c.DB.QueryRow(`SELECT snoozed_until FROM tickets WHERE id=?`, id).Scan(&before); err != nil {
 		return nil, err
 	}
+	if before == until {
+		return c.asItIs(getDetail(c, id))
+	}
 	if _, err = c.DB.Exec(`UPDATE tickets SET snoozed_until=?,updated_at=?,version=version+1 WHERE id=?`, until, stamp(c.Now()), id); err != nil {
 		return nil, err
 	}

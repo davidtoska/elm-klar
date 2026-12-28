@@ -46,6 +46,7 @@ import Copy.NewTicket
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Operator(..))
 import Set
 import Time
@@ -185,7 +186,7 @@ reasons l =
             )
 
 
-optionRequests : Locale -> (String -> Result Api.Failure (List ( String, String )) -> msg) -> List (Cmd msg)
+optionRequests : Locale -> (String -> Result Remote.Problem (List ( String, String )) -> msg) -> List (Cmd msg)
 optionRequests l toMsg =
     List.map
         (\( name, path, decoder ) -> Api.get l path decoder (toMsg name))

@@ -1,97 +1,9 @@
 package main
 
-import (
-	"database/sql"
-	"encoding/json"
-	"strings"
-)
+import "strings"
 
-// The ten theme keys of Klar.Theme, and the other values a preference may take.
+// The ten theme keys of Klar.Theme: what a person may choose, and an organisation.
 var themeKeys = []string{"klar", "ocean", "teal", "indigo", "violet", "plum", "slate", "graphite", "sand", "contrast"}
-
-var preferenceValues = map[string][]string{
-	"locale":  {"en", "nb"},
-	"mode":    {"light", "dark", "system"},
-	"density": {"compact", "normal", "comfortable"},
-	"theme":   themeKeys,
-	"zone":    {"browser", "utc"},
-}
-
-func defaultPreferences() map[string]string {
-	return map[string]string{"locale": "en", "mode": "system", "density": "normal", "theme": "klar", "zone": "browser"}
-}
-
-// loadPreferences returns the five keys, the stored ones over the defaults.
-func loadPreferences(db DB, userID int64) (map[string]string, error) {
-	out := defaultPreferences()
-	var raw string
-	err := db.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, userID).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return out, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	stored := map[string]string{}
-	if json.Unmarshal([]byte(raw), &stored) == nil {
-		for k, v := range stored {
-			if _, known := out[k]; known {
-				out[k] = v
-			}
-		}
-	}
-	return out, nil
-}
-
-// putPreferences takes any of the five keys; an unknown key or value is 422.
-func putPreferences(c *Ctx) (any, error) {
-	in := map[string]any{}
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	v := c.Fields()
-	for key, val := range in {
-		allowed, known := preferenceValues[key]
-		text, isText := val.(string)
-		if !known {
-			v.Add(key, "Unknown setting.", "Ukjent innstilling.")
-			continue
-		}
-		ok := false
-		for _, a := range allowed {
-			ok = ok || (isText && a == text)
-		}
-		if !ok {
-			v.Add(key, "This value is not allowed.", "Denne verdien er ikke tillatt.")
-		}
-	}
-	if err := v.Err(); err != nil {
-		return nil, err
-	}
-	prefs, err := loadPreferences(c.DB, c.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	var diff []change
-	for key, val := range in {
-		text := val.(string)
-		if prefs[key] != text {
-			diff = append(diff, change{Field: key, From: prefs[key], To: text})
-			prefs[key] = text
-		}
-	}
-	raw, err := json.Marshal(prefs)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := c.DB.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.User.ID, string(raw)); err != nil {
-		return nil, err
-	}
-	if err := c.audit("preferences.update", "user", c.User.ID, c.User.Name+" changed their settings", changes(diff...)); err != nil {
-		return nil, err
-	}
-	return prefs, nil
-}
 
 // getPermissions is the tenant permission catalogue with the five system roles' cells.
 func getPermissions(c *Ctx) (any, error) {

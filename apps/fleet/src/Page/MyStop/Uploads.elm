@@ -5,32 +5,45 @@ answer of an upload that was cancelled or started again. `unstored` are the file
 the server does not have: the page asks before a recording leaves them behind.
 -}
 
-import Api exposing (Failure)
 import File exposing (File)
 import Http
+import Klar.Api as KlarApi
+import Klar.Remote as Remote
 import Klar.UploadQueue as UploadQueue
 
 
+{-| The key is the file's own, so that a file that is sent again is the same upload to the server.
+-}
 type alias Entry =
-    { id : Int, file : File, phase : Phase, ticket : Int }
+    { id : Int, file : File, key : String, phase : Phase, ticket : Int }
 
 
 type Phase
     = Waiting
     | Sending Int
-    | Broken Failure
+    | Broken Remote.Problem
     | Dropped
 
 
 {-| A file that would be lost: its name, and why it is not stored (nothing while it is on its way).
 -}
 type alias Unstored =
-    { name : String, why : Maybe Failure }
+    { name : String, why : Maybe Remote.Problem }
 
 
-fromFiles : Int -> List File -> List Entry
-fromFiles nextId files =
-    List.indexedMap (\i f -> { id = nextId + i, file = f, phase = Waiting, ticket = 0 }) files
+fromFiles : Int -> List File -> KlarApi.Keys -> ( KlarApi.Keys, List Entry )
+fromFiles nextId files keys =
+    List.foldl
+        (\file ( before, entries ) ->
+            let
+                ( after, key ) =
+                    KlarApi.newKey before
+            in
+            ( after, { id = nextId + List.length entries, file = file, key = key, phase = Waiting, ticket = 0 } :: entries )
+        )
+        ( keys, [] )
+        files
+        |> Tuple.mapSecond List.reverse
 
 
 tracker : Int -> String
@@ -50,7 +63,7 @@ unstored =
                     Nothing
 
                 Broken f ->
-                    if f.code == "duplicateFile" then
+                    if KlarApi.code f == "duplicateFile" then
                         Nothing
 
                     else
@@ -107,7 +120,7 @@ toUpload e =
                     UploadQueue.transferring { sent = sent, total = Just (File.size e.file) }
 
                 Broken f ->
-                    UploadQueue.failed (Api.failureProblem f)
+                    UploadQueue.failed f
 
                 Dropped ->
                     UploadQueue.cancelled

@@ -4,7 +4,6 @@ module Page.Rooms.Print exposing (Model, Msg, enter, init, update, view)
 time of its site, on paper. It is drawn without the app shell and in light mode.
 -}
 
-import Api exposing (Failure)
 import Api.Occurrences exposing (Mask(..))
 import Api.RoomRecords as Records exposing (Booking, Detail)
 import Context exposing (Context, Out(..))
@@ -21,7 +20,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Table as Table
 import Klar.Text as Text
@@ -34,7 +33,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure Detail)
+    = Got (Result Problem Detail)
     | Retry
     | TableMsg Table.Msg
     | Print
@@ -58,7 +57,7 @@ update : Msg -> Model -> ( Model, Cmd Msg, List Out )
 update msg model =
     case msg of
         Got result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, [] )
 
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, Records.detail model.id model.date Got, [] )

@@ -13,6 +13,7 @@ import Copy.Reports as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -29,10 +30,10 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.ToggleGroup as ToggleGroup
 import Route
+import Transport
 import Ui
 
 
@@ -53,7 +54,7 @@ type alias Model =
 type Msg
     = PickerMsg DateRangePicker.Msg
     | CurrencyChosen (Maybe Currency)
-    | Got Int (Result Api.Failure Revenue)
+    | Got Int (Result Remote.Problem Revenue)
     | Retry
     | LastTwelve
     | TableMsg Table.Msg
@@ -164,15 +165,7 @@ fetch context model =
                 |> String.join "&"
     in
     ( { model | ticket = ticket, data = Remote.refresh (loadingOrKept model.data), rangeError = Nothing }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/reports/revenue?" ++ pairs
-        , key = ""
-        , body = Nothing
-        , decoder = Reports.revenueDecoder
-        , toMsg = Got ticket
-        }
+    , Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/reports/revenue?" ++ pairs) Reports.revenueDecoder) (Got ticket)
     , []
     )
 
@@ -248,12 +241,12 @@ update context msg model =
                         )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            case ( failure.status, Api.fieldMessage "range" failure ) of
-                                ( 422, Just message ) ->
+                            case Api.fieldMessage "range" failure of
+                                Just message ->
                                     ( { model
                                         | rangeError = Just message
                                         , data =
@@ -262,14 +255,14 @@ update context msg model =
                                                     Remote.Loaded old
 
                                                 Nothing ->
-                                                    Remote.settle model.data (Err (Api.toProblem failure))
+                                                    Remote.settle model.data (Err failure)
                                       }
                                     , Cmd.none
                                     , []
                                     )
 
-                                _ ->
-                                    ( { model | data = Remote.settle model.data (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                                Nothing ->
+                                    ( { model | data = Remote.settle model.data (Err failure) }, Cmd.none, [] )
 
         Retry ->
             fetch context model

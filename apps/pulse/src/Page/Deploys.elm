@@ -6,14 +6,13 @@ caused, and Roll back behind a `ConfirmDialog`.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Deploys as Deploys exposing (Feed, Impact, ImpactWindow)
 import Context exposing (Context, Out(..))
 import Copy.Catalogue as CatalogueCopy
 import Copy.Deploys as Copy exposing (pick)
 import Html exposing (Html)
 import Json.Decode as D
-import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Compare as Compare
@@ -29,13 +28,14 @@ import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.ListViews as ListViews
 import Route
+import SharedViews
 import Ui
 
 
@@ -46,24 +46,24 @@ type alias Model =
     , shown : Maybe Feed
     , impact : Remote Impact
     , onlyDifferences : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
+    , views : ListViews.Model
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Feed)
-    | GotDeploys ServerList.Request (Result Api.Failure (ServerList.Answer Feed))
-    | GotViews (Result Api.Failure (List SavedViews.SavedView))
-    | SavedViewsDone (Result Api.Failure ())
+    | GotDeploys ServerList.Request (Result Remote.Problem (ServerList.Answer Feed))
+    | ViewsMsg ListViews.Msg
     | Open Feed
     | DrawerMsg Drawer.Msg
-    | GotImpact Int (Result Api.Failure Impact)
+    | GotImpact Int (Result Remote.Problem Impact)
     | OnlyDifferences Bool
     | RetryImpact
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
     | RollbackConfirmed Int
-    | RolledBack (Result Api.Failure ())
+    | RolledBack (KlarApi.Reply ())
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -91,11 +91,15 @@ init ctx query =
                 , shown = Nothing
                 , impact = Remote.NotAsked
                 , onlyDifferences = False
-                , counter = 0
+                , keys = KlarApi.keys ctx.keySeed
+                , views = ListViews.init
                 }
                 step
+
+        ( views, viewsCmd ) =
+            ListViews.open SharedViews.deploys ctx.settings ctx.keySeed model.views
     in
-    ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
+    ( { model | views = views }, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ], outs )
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -103,40 +107,14 @@ urlChanged ctx query model =
     follow ctx model (ServerList.fromQueryString query model.list)
 
 
-loadViews : Context -> Cmd Msg
-loadViews ctx =
-    Api.get (Settings.locale ctx.settings)
-        "/saved-views/deploys"
-        (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity))
-        GotViews
-
-
-saveViews : Context -> Model -> List SavedViews.SavedView -> ( Model, Cmd Msg )
-saveViews ctx model views =
-    ( { model | counter = model.counter + 1 }
-    , Api.send (Settings.locale ctx.settings)
-        "PUT"
-        "/saved-views/deploys"
-        (ctx.keySeed ++ "-deploy-views-" ++ String.fromInt model.counter)
-        (Just (E.list SavedViews.encode views))
-        (D.succeed ())
-        SavedViewsDone
-    )
-
-
 follow : Context -> Model -> ServerList.Step Int Feed -> ( Model, Cmd Msg, List Out )
 follow ctx model step =
     let
-        ( kept, saveCmd ) =
-            case step.save of
-                Just views ->
-                    saveViews ctx { model | list = step.state } views
-
-                Nothing ->
-                    ( { model | list = step.state }, Cmd.none )
+        ( views, saveCmd ) =
+            ListViews.keep SharedViews.deploys step.save model.views
     in
-    ( kept
-    , Cmd.batch (saveCmd :: Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
+    ( { model | list = step.state, views = views }
+    , Cmd.batch (Cmd.map ViewsMsg saveCmd :: Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -149,7 +127,7 @@ fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl "/deploys" request)
-        (Catalogue.answerDecoder Deploys.feedDecoder)
+        (KlarApi.pageDecoder Deploys.feedDecoder)
         (GotDeploys request)
 
 
@@ -169,34 +147,24 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotDeploys request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotDeploys request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
-        GotViews (Ok views) ->
-            follow ctx model (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update SharedViews.deploys inner model.list model.views
 
-        GotViews (Err failure) ->
-            ( model, Cmd.none, endIf (Api.endsSession failure) )
-
-        SavedViewsDone (Err failure) ->
-            ( model
-            , Cmd.none
-            , [ if Api.endsSession failure then
-                    SessionEnded
-
-                else
-                    Notify Theme.Danger failure.message
-              ]
-            )
-
-        SavedViewsDone (Ok _) ->
-            ( model, Cmd.none, [] )
+                ( next, cmd, outs ) =
+                    follow ctx { model | views = answer.views } answer.step
+            in
+            ( next, Cmd.batch [ Cmd.map ViewsMsg answer.cmd, cmd ], endIf answer.ended ++ outs )
 
         Open row ->
             let
@@ -252,12 +220,20 @@ update ctx msg model =
             ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] )
 
         RollbackConfirmed id ->
-            ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-            , Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") (ctx.keySeed ++ "-deploy-rollback-" ++ String.fromInt model.counter) Nothing (D.succeed ()) RolledBack
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") Nothing (D.succeed ()) RolledBack model.keys
+            in
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
-        RolledBack (Ok ()) ->
+        RolledBack reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> rolledBack ctx l result { model | keys = keys })
+
+
+rolledBack : Context -> Locale -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, List Out )
+rolledBack ctx l result model =
+    case result of
+        Ok () ->
             let
                 ( confirm, confirmCmd ) =
                     ConfirmDialog.close model.confirm
@@ -273,8 +249,8 @@ update ctx msg model =
             , Notify Theme.Success (pick l "Rolled back." "Rullet tilbake.") :: outs
             )
 
-        RolledBack (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, endIf (Api.endsSession failure) )
+        Err failure ->
+            ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, endIf (KlarApi.sessionEnded failure) )
 
 
 endIf : Bool -> List Out
@@ -359,7 +335,7 @@ view ctx model =
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
-                [ ServerList.viewSavedViews ListMsg [ SavedViews.label (Copy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                [ ListViews.view { label = Copy.viewsLabel, list = ListMsg, views = ViewsMsg } ctx.settings model.views model.list
                 , ServerList.viewFilterBar ListMsg
                     [ FilterBar.fields (fields l ctx), FilterBar.ariaLabel (Copy.deploysAria l), FilterBar.settings ctx.settings ]
                     model.list

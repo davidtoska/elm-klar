@@ -4,10 +4,11 @@ module Api.Work exposing (Answer, BulkLine, Comment, Comments, Item, Outcome, ap
 several, and `P/{kind}/{id}/comments`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 import Page.Approval as Approval exposing (Approval)
 
 
@@ -43,36 +44,33 @@ type alias BulkLine =
     { id : String, title : String, done : Bool, reason : String }
 
 
-load : (String -> String) -> (Result Failure Answer -> msg) -> Cmd msg
+load : (String -> String) -> (Result Remote.Problem Answer -> msg) -> Cmd msg
 load scope toMsg =
     Api.get (scope "work") (D.map2 Answer (D.field "items" (D.list itemDecoder)) (D.field "more" D.bool)) toMsg
 
 
-outcome : (String -> String) -> String -> (Result Failure Outcome -> msg) -> Cmd msg
+outcome : (String -> String) -> String -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 outcome scope id toMsg =
     Api.get (scope ("work-outcome/" ++ id)) (D.map3 Outcome (D.field "by" D.string) (D.field "action" D.string) (D.field "at" D.string)) toMsg
 
 
-approveItem : (String -> String) -> String -> String -> Item -> (Result Failure () -> msg) -> Cmd msg
+approveItem : (String -> String) -> String -> String -> Item -> (Result Remote.Problem () -> msg) -> Cmd msg
 approveItem scope key reason item toMsg =
-    Api.command key
+    Api.repeatable key
         (scope (item.kind ++ "/" ++ item.id ++ "/commands"))
-        (E.object [ ( "id", E.string key ), ( "action", E.string "approve" ), ( "revision", E.int item.revision ), ( "fields", E.object [ ( "reason", E.string reason ) ] ) ])
+        [ ( "action", E.string "approve" ), ( "revision", E.int item.revision ), ( "fields", E.object [ ( "reason", E.string reason ) ] ) ]
         (D.succeed ())
         toMsg
 
 
-approveAll : (String -> String) -> String -> String -> String -> List Item -> (Result Failure (List BulkLine) -> msg) -> Cmd msg
+approveAll : (String -> String) -> String -> String -> String -> List Item -> (Result Remote.Problem (List BulkLine) -> msg) -> Cmd msg
 approveAll scope key reason kind items toMsg =
-    Api.command key
+    Api.repeatable key
         (scope (kind ++ "/bulk/approve"))
-        (E.object
-            [ ( "id", E.string key )
-            , ( "ids", E.list (.id >> E.string) items )
-            , ( "revisions", E.object (List.map (\item -> ( item.id, E.int item.revision )) items) )
-            , ( "fields", E.object [ ( "reason", E.string reason ) ] )
-            ]
-        )
+        [ ( "ids", E.list (.id >> E.string) items )
+        , ( "revisions", E.object (List.map (\item -> ( item.id, E.int item.revision )) items) )
+        , ( "fields", E.object [ ( "reason", E.string reason ) ] )
+        ]
         (D.field "results" (D.list (D.map4 BulkLine (D.field "id" D.string) (D.field "title" D.string) (D.field "done" D.bool) (D.field "reason" D.string))))
         toMsg
 
@@ -127,24 +125,21 @@ commentDecoder =
         (D.field "at" D.string)
 
 
-postComment : String -> String -> { shared : Bool, parent : Maybe Int, body : String } -> (Result Failure Comment -> msg) -> Cmd msg
+postComment : String -> String -> { shared : Bool, parent : Maybe Int, body : String } -> (Result Remote.Problem Comment -> msg) -> Cmd msg
 postComment key path comment toMsg =
-    Api.command key
+    Api.repeatable key
         path
-        (E.object
-            [ ( "id", E.string key )
-            , ( "visibility"
-              , E.string
-                    (if comment.shared then
-                        "shared"
+        [ ( "visibility"
+          , E.string
+                (if comment.shared then
+                    "shared"
 
-                     else
-                        "internal"
-                    )
-              )
-            , ( "parent", E.int (Maybe.withDefault 0 comment.parent) )
-            , ( "body", E.string comment.body )
-            ]
-        )
+                 else
+                    "internal"
+                )
+          )
+        , ( "parent", E.int (Maybe.withDefault 0 comment.parent) )
+        , ( "body", E.string comment.body )
+        ]
         commentDecoder
         toMsg

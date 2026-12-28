@@ -187,3 +187,41 @@ test('console-f2-5: an error under the email leaves the role beside it where it 
   const tops = await page.evaluate(`[document.querySelector('input[id^=invite-invitations-][id$=-email]').closest('.klar-input'), document.querySelector('button[id^=invite-invitations-][id$=-role]')].map(e => Math.round(e.getBoundingClientRect().top))`);
   assert.ok(Math.abs(tops[0] - tops[1]) <= 2, `the two fields are level: ${tops}`);
 });
+
+// The server has done it, and the page hears that the network failed: the link is in no other answer.
+test('a lost answer with a link: pressed again it says that the invitation went out and how to get a new link', { timeout: 240000 }, async () => {
+  const lose = () => page.evaluate(`(() => { const Real = window.XMLHttpRequest; let left = 1;
+    window.XMLHttpRequest = class extends Real {
+      constructor() { super(); this.addEventListener('load', (event) => {
+        if (left > 0 && this.verb === 'POST' && this.address.includes('/invitations')) { left--; window.__lost = true; event.stopImmediatePropagation(); this.dispatchEvent(new ProgressEvent('error')); } }); }
+      open(method, address, ...rest) { this.verb = method; this.address = address; super.open(method, address, ...rest); }
+    }; })()`);
+  const lost = async () => { await page.wait('window.__lost === true', 'the lost answer'); await page.wait(`!document.querySelector('[aria-busy="true"]')`, 'the page to be ready again'); };
+  await signedInAsKari();
+  await open(`/tenants/${tenantId}/invitations/new`);
+  await settled('Invite members');
+  await typeEmail(0, 'lost.link@nordlys.example');
+  await lose();
+  await press('Send invitations');
+  await lost();
+  const made = (await list('&q=lost.link')).items;
+  assert.equal(made.length, 1, 'the server had done it');
+  await press('Send invitations');
+  await see(page, 'The invitations were sent, but the answer with their links never arrived');
+  assert.equal((await list('&q=lost.link')).items.length, 1, 'and did it once');
+
+  await open(`/tenants/${tenantId}/invitations?q=lost.link`);
+  await settled('Invitations');
+  await see(page, 'lost.link@nordlys.example');
+  await lose();
+  await openRowMenu();
+  await press('Resend');
+  await lost();
+  await openRowMenu();
+  await press('Resend');
+  await see(page, 'The invitation was sent again, but the answer with its link never arrived');
+  await openRowMenu();
+  await press('Resend');
+  await page.wait(`!!document.querySelector('#invitation-link')`, 'the new link');
+  await page.key('Escape');
+});

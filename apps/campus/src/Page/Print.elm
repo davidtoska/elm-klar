@@ -5,7 +5,6 @@ an invoice and the statement of a payer. The host reads the
 document of the address and draws it with its Print button, which asks Main for the `printPage` port.
 -}
 
-import Api
 import Api.Billing as Billing
 import Api.ReportCards as Data exposing (Card, Transcript)
 import Context exposing (Context)
@@ -33,10 +32,10 @@ type Model
 
 
 type Msg
-    = GotCards (Result Api.Failure (List Card))
-    | GotTranscript (Result Api.Failure Transcript)
-    | GotInvoice (Result Api.Failure Billing.Document)
-    | GotStatement (Result Api.Failure Billing.Statement)
+    = GotCards (Result Remote.Problem (List Card))
+    | GotTranscript (Result Remote.Problem Transcript)
+    | GotInvoice (Result Remote.Problem Billing.Document)
+    | GotStatement (Result Remote.Problem Billing.Statement)
     | Retry
     | PrintClicked
 

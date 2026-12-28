@@ -7,7 +7,7 @@ the write changed (a Diff of its fields) and the raw detail (a JSON viewer); the
 and the other filters also decide what the CSV button downloads.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Context exposing (Context)
 import Copy.Audit as Words
 import Html exposing (Html)
@@ -120,7 +120,7 @@ type alias Model =
 
 type Msg
     = TableMsg Table.Msg
-    | GotEntries Int (Result Failure (Page Entry))
+    | GotEntries Int (Result Remote.Problem (Page Entry))
     | Refresh
     | RangeMsg DateRangePicker.Msg
     | DrawerMsg Drawer.Msg
@@ -245,7 +245,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | entries = Ui.settle model.entries result }, Cmd.none, Ui.expired result )
+                ( { model | entries = Remote.settle model.entries result }, Cmd.none, Ui.expired result )
 
         Refresh ->
             let

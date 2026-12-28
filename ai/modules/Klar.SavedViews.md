@@ -450,7 +450,7 @@ What to send to a backend that keeps each view by its key:
     is an update of that name, not a second view.
   - `Deleted key`: the key of a view that the user deleted. A locked view is never
     `Deleted`: the user cannot delete one, so a locked view missing from the list after
-    (left out of what is stored, as `ServerList`'s `save` leaves it out) gives nothing.
+    (left out of what is stored) gives nothing.
 
 The default is the user's own choice: a locked view (`asLocked`) whose only change is
 that it became, or stopped being, the default gives nothing, so nothing is written
@@ -479,9 +479,10 @@ The library keeps nothing. `encode` and `decoder` write and read one view as JSO
 the application can keep its list wherever it keeps user settings: its backend, the
 address, a cookie that it sets through a port of its own.
 
-Store only the user's own views: a locked view (`asLocked`) comes from your server and
-is left out of what the user stores ([Klar.ServerList](Klar.ServerList.md)'s `save` leaves
-it out for you). `encode` writes the lock (`"locked"`) and `decoder` reads it back, so
+On a klar-go server, [Klar.Api](Klar.Api.md) does all of this (`Api.views` and
+`Api.saveViews`). With another backend, store only the user's own views: a locked view
+(`asLocked`) comes from your server or your code and is left out of what the user stores
+(the `save` of [Klar.ServerList](Klar.ServerList.md) holds it, so filter there too). `encode` writes the lock (`"locked"`) and `decoder` reads it back, so
 a list your server sends keeps it.
 
     -- the user's own views, as text
@@ -625,7 +626,8 @@ startSave : State -> ( State, Cmd Msg )
 Opens the list with the form for saving the current view open, and moves focus
 to its name field. Use it for a command or a shortcut ("New saved view"); map the
 `Cmd` with your wrapper of the component's `Msg`. The form needs `currentRule` in the
-attributes of `view`; without it the list opens with focus on "Reset".
+attributes of `view`; without it, and until the views have come (`remote`), the list opens
+with focus on "Reset".
 
 ## Attributes
 
@@ -700,6 +702,12 @@ While nothing has come the list says that it is loading (not "No saved views yet
 a failure with no views to show says what went wrong with a retry (`onRetry`), and
 views that are `Kept` stay: dimmed and busy while they are refreshed, marked "Old data"
 with a retry when the refresh failed. Without it the views count as loaded.
+
+Until the views have come (and after a load that failed) the list offers no change: no save,
+rename, delete, share or default, since storing the list then would replace views that
+nobody has seen. Picking a view that is there and "Reset" work all the time. While the views
+are refreshed (`Remote.refresh`) the changes stay open; give `Remote.Loading` when the answer
+could come after a change and undo it.
 
     SavedViews.view ViewsMsg
         [ SavedViews.currentRule model.rule

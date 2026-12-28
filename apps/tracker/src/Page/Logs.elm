@@ -13,11 +13,12 @@ module Page.Logs exposing
 tables over GET /audit and GET /activity.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Copy
 import Copy.Activity as CopyActivity
 import CopyReports as Text
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -61,8 +62,8 @@ type alias Model =
 type Msg
     = TableMsg Table.Msg
     | FilterMsg (Select.Msg String)
-    | AuditReply Int (Result Failure (Page AuditRow))
-    | FeedReply Int (Result Failure (Page FeedRow))
+    | AuditReply Int (Result Remote.Problem (Page AuditRow))
+    | FeedReply Int (Result Remote.Problem (Page FeedRow))
     | Reload
 
 
@@ -136,16 +137,11 @@ load model =
             )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -200,14 +196,14 @@ update msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | audit = settle model.audit result }, Cmd.none, expiredOf result )
+                ( { model | audit = Remote.settle model.audit result }, Cmd.none, expiredOf result )
 
         FeedReply generation result ->
             if generation /= model.generation then
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | feed = settle model.feed result }, Cmd.none, expiredOf result )
+                ( { model | feed = Remote.settle model.feed result }, Cmd.none, expiredOf result )
 
 
 timeText : Settings -> Time.Posix -> String

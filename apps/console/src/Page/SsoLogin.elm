@@ -12,6 +12,7 @@ import Copy.Sso as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
@@ -24,6 +25,7 @@ import Klar.StatusPage as StatusPage
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Url
 
 
@@ -31,15 +33,15 @@ type alias Model =
     { slug : String
     , provider : Remote Provider
     , submitting : Bool
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     }
 
 
 type Msg
-    = Got String (Result Api.Failure Provider)
+    = Got String (Result Remote.Problem Provider)
     | Retry
     | Choose Int
-    | SignedIn (Result Api.Failure Api.Session.Session)
+    | SignedIn (Result Remote.Problem Api.Session.Session)
 
 
 init : String -> Model
@@ -54,15 +56,7 @@ path slug =
 
 load : Settings -> String -> Cmd Msg
 load settings slug =
-    Api.request
-        { locale = Settings.locale settings
-        , method = "GET"
-        , path = path slug
-        , key = ""
-        , body = Nothing
-        , decoder = Sso.providerDecoder
-        , toMsg = Got slug
-        }
+    Transport.send (Settings.locale settings) (KlarApi.get (path slug) Sso.providerDecoder) (Got slug)
 
 
 {-| The session the provider vouched for is the third part.
@@ -75,7 +69,7 @@ update settings msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | provider = Remote.settle model.provider (Result.mapError Api.toProblem result) }, Cmd.none, Nothing )
+                ( { model | provider = Remote.settle model.provider result }, Cmd.none, Nothing )
 
         Retry ->
             ( { model | provider = Remote.refresh model.provider }, load settings model.slug, Nothing )
@@ -86,15 +80,9 @@ update settings msg model =
 
             else
                 ( { model | submitting = True, failure = Nothing }
-                , Api.request
-                    { locale = Settings.locale settings
-                    , method = "POST"
-                    , path = path model.slug
-                    , key = "sso"
-                    , body = Just (Encode.object [ ( "memberId", Encode.int id ) ])
-                    , decoder = Api.Session.sessionDecoder
-                    , toMsg = SignedIn
-                    }
+                , Transport.send (Settings.locale settings)
+                    (KlarApi.query (path model.slug) (Encode.object [ ( "memberId", Encode.int id ) ]) Api.Session.sessionDecoder)
+                    SignedIn
                 , Nothing
                 )
 
@@ -148,7 +136,7 @@ members settings model provider =
     [ Text.paragraph (Texts.providerIntro locale provider.tenantName)
     , case model.failure of
         Just failure ->
-            Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed locale), Alert.settings settings ] failure.message
+            Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed locale), Alert.settings settings ] (Api.message locale failure)
 
         Nothing ->
             Html.text ""

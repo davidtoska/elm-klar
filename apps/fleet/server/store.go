@@ -173,7 +173,32 @@ DROP TABLE idempotency;
 	{Version: 9, Name: "notes", SQL: notesSQL},
 	{Version: 10, Name: "speed", SQL: speedSQL},
 	{Version: 11, Name: "late_risk", SQL: lateRiskSQL},
+	{Version: 12, Name: "personal", SQL: personalSQL},
 }
+
+// personalSQL moves what each person keeps into the tables of klar-go. The interface text of
+// PUT /api/preferences/ui gets a table of its own, first, since a person may have that and no
+// preferences. Only text that no client could read is left behind (broken JSON, or JSON of another
+// shape), also one view of a list: the old client skipped it, and the new one refuses the whole list for it. The notifications get new ids in the order they came: the id is the order of the inbox, and
+// the old seed numbered them otherwise. Their English title and body stay as params, which the client
+// still reads (Copy.Notices).
+const personalSQL = `
+CREATE TABLE user_ui(user_id INTEGER PRIMARY KEY, ui TEXT NOT NULL);
+INSERT INTO user_ui(user_id,ui) SELECT user_id,ui FROM preferences WHERE ui<>'';
+INSERT INTO klar_preferences(user_id,json) SELECT user_id,json FROM preferences
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='object' AND json<>'{}' ELSE 0 END;
+DROP TABLE preferences;
+INSERT INTO klar_saved_views(user_id,list,views) SELECT user_id,list,(
+    SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(saved_views.json)
+      WHERE CASE WHEN type='object' THEN json_type(value,'$.rule')='object' AND json_type(value,'$.name')='text'
+        AND trim(json_extract(value,'$.name'),char(9,10,13,32))<>'' AND NOT (ifnull(json_type(value,'$.v'),'')='integer' AND json_extract(value,'$.v')>1) ELSE 0 END ORDER BY key))
+  FROM saved_views
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='array' ELSE 0 END;
+DROP TABLE saved_views;
+INSERT INTO klar_notifications(user_id,at,kind,params,entity,entity_id,read_at)
+  SELECT user_id,at,kind,json_object('title',title,'body',body),entity,entity_id,read_at FROM notifications ORDER BY at,id;
+DROP TABLE notifications;
+`
 
 func (s *Store) count(table string) int {
 	var n int

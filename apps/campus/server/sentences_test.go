@@ -48,7 +48,6 @@ func TestStoredDaysAndAmountsAreInTheFormatOfTheReader(t *testing.T) {
 		{"feeItem.update", "Tuition: Year 8: 0.00 NOK", "Tuition: Year 8: NOK 0.00", "Tuition: Year 8: 0,00 NOK"},
 		{"notice.create", "Absence notice 2026-12-17 to 2026-12-18 recorded: 1 mark changed", "Absence notice 2026-12-17 to 2026-12-18 recorded: 1 mark changed", "Fraværsmelding 17.12.2026 til 18.12.2026 registrert: 1 føring endret"},
 		{"lesson.update", "Lesson Physics 11-1 2026-12-14 changed: the room: too small", "Lesson Physics 11-1 2026-12-14 changed: the room: too small", "Time Physics 11-1 14.12.2026 endret: the room: too small"},
-		{"registerMissing", "The register of Drama 9 on 2026-12-14 has not been taken.", "The register of Drama 9 on 2026-12-14 has not been taken.", "Fraværslisten for Drama 9 den 14.12.2026 er ikke ført."},
 	} {
 		// the client's spaces inside an amount do not break
 		for lang, want := range map[string]string{"en": x.en, "nb": x.nb} {
@@ -62,7 +61,7 @@ func TestStoredDaysAndAmountsAreInTheFormatOfTheReader(t *testing.T) {
 	}
 }
 
-func TestInvoiceHistoryBellAndAuditLogWriteAmountsAsThePage(t *testing.T) {
+func TestInvoiceHistoryAndAuditLogWriteAmountsAsThePage(t *testing.T) {
 	a := newApp(t, true)
 	c := a.bursar()
 	inv := a.act(c, a.draft(c, "S-20006", "NOK", line("Trip", 1, 5_680_000)), "issue", nil).json()
@@ -81,7 +80,8 @@ func TestInvoiceHistoryBellAndAuditLogWriteAmountsAsThePage(t *testing.T) {
 	if got := read("/api/audit?q=NOK+1,000.00", a.admin(), "en"); !strings.Contains(got, "Payment of NOK 1,000.00 on") {
 		t.Errorf("the audit log in English: %s", got)
 	}
-	if got := read("/api/notifications", c, "nb"); !strings.Contains(got, "Betaling på 1 000,00 NOK for") {
+	// the bell carries the parts of the sentence; tests/BellTest.elm has the words
+	if got := read("/api/notifications", c, "nb"); !strings.Contains(got, `"sum":"1000.00 NOK"`) {
 		t.Errorf("the bell: %s", got)
 	}
 	if r := a.do("POST", fmt.Sprintf("/api/invoices/%.0f/payments", inv["id"]), map[string]any{"version": 3, "receivedOn": "2026-12-14", "amountMinor": 9_000_000, "method": "bank", "reference": ""}, opts{cookie: c, lang: "nb"}); !strings.Contains(strings.ReplaceAll(string(r.body), "\u00a0", " "), "Bare 55 800,00 NOK står åpent") {
@@ -95,10 +95,8 @@ func TestEveryAuditedActionIsInTheFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// klar-go writes auth.sso, and Campus has no such sign-in
-	kinds := map[string]bool{"waitingListPromotion": true}
 	for action := range sentences {
-		if strings.Contains(action, ".") && !kinds[action] && !strings.Contains(string(page), `"`+action+`"`) {
+		if strings.Contains(action, ".") && !strings.Contains(string(page), `"`+action+`"`) {
 			t.Errorf("%s is not in the filter of the audit log", action)
 		}
 	}
@@ -131,7 +129,7 @@ func TestEveryAuditedActionHasASentence(t *testing.T) {
 	}
 }
 
-func TestHistoryAuditLogAndBellSpeakTheLanguageOfTheReader(t *testing.T) {
+func TestHistoryAndAuditLogSpeakTheLanguageOfTheReader(t *testing.T) {
 	a := newApp(t, true)
 	section := a.openSection("Chemistry 11-1")
 	name := a.oneString(`SELECT name FROM sections WHERE id=?`, section)
@@ -150,8 +148,14 @@ func TestHistoryAuditLogAndBellSpeakTheLanguageOfTheReader(t *testing.T) {
 	if r := a.get("/api/audit?q=dropped+from", a.admin()); len(r.items()) != 1 || r.items()[0].(map[string]any)["summary"] != "Dropped from "+name {
 		t.Errorf("the audit log in English: %s", r.body)
 	}
-	if r := nb("/api/notifications", a.registrar()); !strings.Contains(string(r.body), "Fikk plass: Jonas Lie") || !strings.Contains(string(r.body), "flyttet opp fra ventelisten i "+name) {
-		t.Errorf("the bell: %s", r.body)
+	// the bell carries the parts of the sentence; tests/BellTest.elm has the words
+	bell := a.get("/api/notifications", a.registrar()).items()
+	if len(bell) != 1 {
+		t.Fatalf("the bell: %v", bell)
+	}
+	row := bell[0].(map[string]any)
+	if p := row["params"].(map[string]any); row["kind"] != "waitingListPromotion" || p["student"] != "Jonas Lie" || p["section"] != name || row["entity"] != "section" || row["entityId"] != float64(section) {
+		t.Errorf("the bell: %v", row)
 	}
 	if r := nb(fmt.Sprintf("/api/sections/%d/roster", section), a.registrar()); !strings.Contains(string(r.body), "Flyttet opp fra ventelisten.") {
 		t.Errorf("the history of the section: %s", r.body)

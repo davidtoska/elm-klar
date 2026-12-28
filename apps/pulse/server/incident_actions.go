@@ -158,6 +158,7 @@ func (s *Server) mitigateIncident(c *Ctx) (any, error) {
 }
 
 type resolveBody struct {
+	seen
 	Force bool `json:"force"`
 }
 
@@ -345,6 +346,7 @@ func (c *Ctx) detailWithPage(o incidentOut, sent bool) (any, error) {
 }
 
 type responderBody struct {
+	seen
 	UserID     *int64 `json:"userId"`
 	ScheduleID *int64 `json:"scheduleId"`
 	Message    string `json:"message"`

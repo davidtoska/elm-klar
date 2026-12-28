@@ -12,7 +12,7 @@ server finds come back on their fields and the form goes to the first step that 
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Employee exposing (EmployeeOption)
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -23,6 +23,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -159,7 +160,7 @@ type alias Model =
     , locations : Remote (List Location)
     , managers : Remote (List (Select.Option String))
     , names : Dict.Dict String String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , submitting : Bool
     , failure : Maybe String
     }
@@ -167,13 +168,13 @@ type alias Model =
 
 type Msg
     = FormMsg Form.Msg
-    | GotDepartments (Result Failure (List Api.Department))
-    | GotLocations (Result Failure (List Location))
-    | GotManagers String (Result Failure (List EmployeeOption))
+    | GotDepartments (Result Remote.Problem (List Api.Department))
+    | GotLocations (Result Remote.Problem (List Location))
+    | GotManagers String (Result Remote.Problem (List EmployeeOption))
     | Next
     | Previous
     | GoTo Step
-    | Replied (Result Failure Int)
+    | Replied (KlarApi.Reply Int)
     | Reload
 
 
@@ -184,7 +185,7 @@ init ctx =
       , locations = Remote.Loading
       , managers = Remote.NotAsked
       , names = Dict.empty
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "hire"
       , submitting = False
       , failure = Nothing
       }
@@ -235,13 +236,13 @@ update ctx msg model =
             ( { model | form = state }, Cmd.batch [ Cmd.map FormMsg cmd, search ], False )
 
         GotDepartments result ->
-            ( { model | departments = Result.map (List.map (\d -> Select.option (String.fromInt d.id) d.name)) result |> Ui.settle model.departments }
+            ( { model | departments = Result.map (List.map (\d -> Select.option (String.fromInt d.id) d.name)) result |> Remote.settle model.departments }
             , Cmd.none
             , Ui.expired result
             )
 
         GotLocations result ->
-            ( { model | locations = Ui.settle model.locations result }, Cmd.none, Ui.expired result )
+            ( { model | locations = Remote.settle model.locations result }, Cmd.none, Ui.expired result )
 
         GotManagers text result ->
             if text /= Form.query fields.manager model.form then
@@ -249,7 +250,7 @@ update ctx msg model =
 
             else
                 ( { model
-                    | managers = Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result |> Ui.settle model.managers
+                    | managers = Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result |> Remote.settle model.managers
                     , names = Result.map (List.foldl (\o -> Dict.insert (String.fromInt o.id) o.name) model.names) result |> Result.withDefault model.names
                   }
                 , Cmd.none
@@ -285,40 +286,33 @@ update ctx msg model =
                 case next.submit of
                     Just values ->
                         let
-                            payload =
-                                body values
-
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed "hire" payload model.writes
+                            ( keys, cmd ) =
+                                Api.write (Ui.lang ctx) { method = "POST", url = "/api/employees", body = Just (body values) } (D.field "id" D.int) Replied model.keys
                         in
-                        ( { model | form = next.state, writes = writes, submitting = True, failure = Nothing }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg next.cmd
-                            , Api.send (Ui.lang ctx) "POST" "/api/employees" key payload (D.field "id" D.int) Replied
-                            ]
-                        , False
-                        )
+                        ( { model | form = next.state, keys = keys, submitting = True, failure = Nothing }, Cmd.batch [ Cmd.map FormMsg next.cmd, cmd ], False )
 
                     Nothing ->
                         ( { model | form = next.state }, Cmd.map FormMsg next.cmd, False )
 
-        Replied result ->
+        Replied reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok id ->
-                    ( { model | form = Form.markClean model.form, writes = writes, submitting = False }
+                    ( { model | form = Form.markClean model.form, keys = keys, submitting = False }
                     , Nav.pushUrl ctx.key (Route.toPath (Route.Employee id))
                     , False
                     )
 
                 Err failure ->
                     let
+                        named =
+                            KlarApi.fields failure
+
                         problems =
-                            failure.fields
-                                |> Dict.toList
+                            Dict.toList named
                                 |> List.map (\( field, message ) -> { field = field, label = "", message = message, step = Nothing })
 
                         ( state, cmd ) =
@@ -326,11 +320,11 @@ update ctx msg model =
                     in
                     ( { model
                         | form = state
-                        , writes = writes
+                        , keys = keys
                         , submitting = False
                         , failure =
-                            if Dict.isEmpty failure.fields then
-                                Just failure.message
+                            if Dict.isEmpty named then
+                                Just (Ui.explain (Ui.lang ctx) failure)
 
                             else
                                 Nothing

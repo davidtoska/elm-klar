@@ -26,12 +26,14 @@ module Api.Incidents exposing
     )
 
 {-| Incidents as the server sends them (plan 3.1, 6.1): list rows, one incident with its side cards, the
-events of the timeline and the answers of the actions.
+events of the timeline and the answers of the actions. `version` guards an edit; `revision` is the newest event of the
+timeline, which everything that happens to the incident changes.
 -}
 
 import Api
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
 import Time
 
@@ -64,6 +66,7 @@ type alias Row =
     , mergedInto : Maybe Int
     , serviceCount : Int
     , version : Int
+    , revision : Int
     }
 
 
@@ -189,6 +192,7 @@ rowDecoder =
         |> maybeField "mergedInto" D.int
         |> field "serviceCount" D.int
         |> field "version" D.int
+        |> field "revision" D.int
 
 
 alertDecoder : D.Decoder AlertLine
@@ -312,40 +316,41 @@ eventsPath number before =
            )
 
 
-{-| `ack`, `mitigate`, `resolve` or `reopen`; a transition takes no version (rule V). The server answers the incident, or 409
-with its sentence and the incident as it is now.
+{-| `ack`, `mitigate`, `resolve` or `reopen`. The server answers the incident, or 409 with its sentence and the incident as
+it is now. A transition is not checked against what the person saw (rule V), but says it (`Api.seen`): a press after
+the incident was opened again is a new one.
 -}
-transition : Locale -> String -> Int -> String -> Bool -> (Result Api.Failure Detail -> msg) -> Cmd msg
-transition l key number action force =
-    Api.send l "POST" ("/incidents/" ++ String.fromInt number ++ "/" ++ action) key (Just (E.object [ ( "force", E.bool force ) ])) detailDecoder
+transition : Locale -> { row | number : Int, revision : Int } -> String -> Bool -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+transition l row action force =
+    Api.send l "POST" ("/incidents/" ++ String.fromInt row.number ++ "/" ++ action) (Just (E.object [ ( "force", E.bool force ), Api.seen (String.fromInt row.revision) ])) detailDecoder
 
 
-addNote : Locale -> String -> Int -> String -> (Result Api.Failure Event -> msg) -> Cmd msg
-addNote l key number body =
-    Api.send l "POST" ("/incidents/" ++ String.fromInt number ++ "/notes") key (Just (E.object [ ( "body", E.string body ) ])) eventDecoder
+addNote : Locale -> Int -> String -> (KlarApi.Reply Event -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+addNote l number body =
+    Api.send l "POST" ("/incidents/" ++ String.fromInt number ++ "/notes") (Just (E.object [ ( "body", E.string body ) ])) eventDecoder
 
 
 type alias BulkRequest =
-    { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int }, commanderId : Maybe Int, force : Bool }
+    { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int }, commanderId : Maybe Int, force : Bool, seen : ( String, E.Value ) }
 
 
 {-| A bulk action over picked numbers, or over everything the query matches except some.
 -}
 bulk :
     Locale
-    -> String
     -> BulkRequest
-    -> (Result Api.Failure Bulk -> msg)
-    -> Cmd msg
-bulk l key request =
+    -> (KlarApi.Reply Bulk -> msg)
+    -> KlarApi.Keys
+    -> ( KlarApi.Keys, Cmd msg )
+bulk l request =
     Api.send l
         "POST"
         "/incidents/bulk"
-        key
         (Just
             (E.object
                 (( "action", E.string request.action )
                     :: ( "force", E.bool request.force )
+                    :: request.seen
                     :: (case request.matching of
                             Just m ->
                                 [ ( "matching", E.bool True ), ( "q", E.string m.q ), ( "rule", E.string m.rule ), ( "except", E.list E.int m.except ) ]

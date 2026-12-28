@@ -16,10 +16,10 @@ type route struct {
 	handler    handler
 }
 
-// routeTable lists every route of this slice. Later slices add rows at the end of their area.
+// routeTable lists the application's own routes. The ones of preferences, saved views and
+// notifications are klar's (Server.servePersonal).
 func routeTable(demo bool) []route {
 	rows := []route{
-		{kind: "write", method: "PUT", pattern: "/api/preferences", scope: "signedIn", handler: putPreferences},
 		{kind: "write", method: "PUT", pattern: "/api/profile", scope: "signedIn", handler: putProfile},
 		{kind: "read", method: "GET", pattern: "/api/profile/sessions", scope: "signedIn", handler: listOwnSessions},
 		{kind: "write", method: "DELETE", pattern: "/api/profile/sessions/{id}", scope: "signedIn", handler: revokeOwnSession},
@@ -46,8 +46,6 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/tags", scope: "platform", permission: "tenant.read", handler: tenantTags},
 		{kind: "write", method: "POST", pattern: "/api/tenants/bulk", scope: "platform", permission: "tenant.update", handler: bulkTenants},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/transition", scope: "platform", permission: "tenant.transition", handler: transitionTenant},
-		{kind: "read", method: "GET", pattern: "/api/saved-views/{list}", scope: "signedIn", handler: getSavedViews},
-		{kind: "write", method: "PUT", pattern: "/api/saved-views/{list}", scope: "signedIn", handler: putSavedViews},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members", scope: "tenant", permission: "member.read", handler: listMembers},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/{id}", scope: "tenant", permission: "member.read", handler: getMember},
 		{kind: "write", method: "POST", pattern: "/api/tenants", scope: "platform", permission: "tenant.create", handler: createTenant},
@@ -87,8 +85,6 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/audit", scope: "tenant", permission: "org.audit", handler: listTenantAudit},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/audit/export.csv", scope: "tenant", permission: "org.audit", handler: exportTenantAudit},
 		{kind: "read", method: "GET", pattern: "/api/changes", scope: "signedIn", handler: getChanges},
-		{kind: "read", method: "GET", pattern: "/api/notifications", scope: "signedIn", handler: listNotifications},
-		{kind: "write", method: "POST", pattern: "/api/notifications/read", scope: "signedIn", handler: readNotifications},
 		{kind: "read", method: "GET", pattern: "/api/search", scope: "signedIn", handler: search},
 		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
 		{kind: "query", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInvitation},

@@ -1,4 +1,4 @@
-module CorrectionsTest exposing (suite)
+module CorrectionsTest exposing (session, suite)
 
 {-| What two testers found that is plain functions: the unit price of an invoice line (console-1-5,
 console-2-8), the organisation as a chip of the invoice list (console-1-13), the audit sentences in
@@ -26,6 +26,7 @@ import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Page.PlatformSettings as PlatformSettings
+import Refusal exposing (refusal)
 import Test exposing (Test, describe, test)
 import Url
 
@@ -90,12 +91,7 @@ suite =
                         |> Expect.equal ( Just "two to six", Nothing )
             , test "a wrong value of a list is the list's own field in a form, the field of a row keeps its name" <|
                 \_ ->
-                    { status = 422
-                    , code = "invalid"
-                    , message = "Some fields need attention."
-                    , fields = Dict.fromList [ ( "ipAllowlist.0", "first" ), ( "ipAllowlist.2", "third" ), ( "invitations.1.email", "taken" ) ]
-                    , current = Nothing
-                    }
+                    refusal 422 "invalid" [ ( "ipAllowlist.0", "first" ), ( "ipAllowlist.2", "third" ), ( "invitations.1.email", "taken" ) ]
                         |> Api.toSubmission
                         |> Expect.equal
                             (Submission.Rejected
@@ -194,6 +190,8 @@ suite =
                 , ( "Scheduled change applied: Growth to Growth, billed yearly", "Planlagt endring gjennomført: Growth til Growth med årlig betaling" )
                 , ( "Kari Nordmann scheduled a change to Starter with 95 seats", "Kari Nordmann planla en endring til Starter med 95 brukerplasser" )
                 , ( "Endpoint old.nordlys.example was disabled automatically (gone)", "Endepunktet old.nordlys.example ble slått av automatisk (adressen finnes ikke lenger)" )
+                , ( "Preferences changed", "Egne innstillinger endret" )
+                , ( "Saved views changed: tenants", "Lagrede visninger endret: tenants" )
                 , ( "A sentence nobody has written yet", "A sentence nobody has written yet" )
                 ]
                 ++ [ test "an English reader gets the record as it is" <|

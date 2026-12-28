@@ -259,7 +259,7 @@ Server: `server/people.go`: the memberships commands `create`, `change-role`, `s
 
 ## Status (H24, search, palette, shortcuts, saved views)
 
-Server: `GET P/search?q=` (up to eight hits a kind with the number there are; `kind` and `id` name one record), `GET`/`PUT P/views/{quotations,orders,invoices,stock-levels}` (`server/search.go`, migration 7 `saved_views`): the organisation's shared views are seeded and nobody can change them, the person's own are replaced as a whole. Client: `Palette.elm` (palette, shortcut help and the list of shortcuts, all built from the person's permissions), `Page/Search.elm`, `Views.elm` (what a `ServerList` page needs to keep its views on the server). Keys: `Ctrl+K` palette, `?` help, `g` then `h o q c p s d i`, `/` search this list, `n` new, `e` edit, `Ctrl+S` save the lines of a quotation; `g w` comes with My work (H26). Sign out moved to the account menu, where the narrow top bar has room for it. When another person signs in on the page, every list, search and recent record of the last one is dropped. Tests: `TestSearchScope`, `TestSavedViewsPerUserAndShared`, `scripts/browser-keyboard.test.mjs` (C11).
+Server: `GET P/search?q=` (up to eight hits a kind with the number there are; `kind` and `id` name one record), `GET`/`PUT P/views/{quotations,orders,invoices,stock-levels}` (`server/search.go`, migration 7 `saved_views`): the organisation's shared views are seeded and nobody can change them, the person's own are replaced as a whole. Client: `Palette.elm` (palette, shortcut help and the list of shortcuts, all built from the person's permissions), `Page/Search.elm`, `Views.elm` (what a `ServerList` page needs to keep its views on the server: only the person's own are sent, and nothing before they have been read). Keys: `Ctrl+K` palette, `?` help, `g` then `h o q c p s d i`, `/` search this list, `n` new, `e` edit, `Ctrl+S` save the lines of a quotation; `g w` comes with My work (H26). Sign out moved to the account menu, where the narrow top bar has room for it. When another person signs in on the page, every list, search and recent record of the last one is dropped, and so is an answer the last one asked for (`scripts/browser-persons.test.mjs`). Tests: `TestSearchScope`, `TestSavedViewsPerUserAndShared`, `scripts/browser-keyboard.test.mjs` (C11).
 
 ## Status (H23, reports)
 
@@ -395,6 +395,11 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
   (`customerActions`, `customerFields`), the rules as `invalid(field, text)` so a problem lands on
   its field (`sites.<n>.<field>` for a row), the list's computed columns (`customerRows`), the
   typed detail block (`customerView`, in `view`). Tests: `server/customers_test.go`.
+- Sending: `src/Transport.elm` is the only module that knows `elm/http`; `Klar.Api` reads every answer to a
+  `Remote.Problem`. `src/Api.elm` has what is Harbor's own: the scoped paths, a command with its id in the
+  body, and `endsSession`. `Api.repeatable` is for a command the person may press again after a lost answer: its
+  id is made of the wish (`src/Wish.elm`) and of what is sent. A press that sets a state (notifications read,
+  preferences, views, a draft, a group on the delivery board) has a new id each time, and the server looks first.
 - Api: `src/Api/Sales.elm`: the typed `Customer` read from the detail answer (`customerOf`),
   `getCustomer`, and `send` for one command (`create`, `edit`, `set-sites`; the command id is the
   Idempotency-Key). History rows carry their field changes (`Api.Records.Event`).

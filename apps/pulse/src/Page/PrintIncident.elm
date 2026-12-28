@@ -10,6 +10,7 @@ import Context exposing (Context, Out(..))
 import Copy.Incidents as Copy
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
@@ -28,8 +29,8 @@ type alias Model =
 
 
 type Msg
-    = GotDetail (Result Api.Failure Detail)
-    | GotEvents (Result Api.Failure Incidents.EventsPage)
+    = GotDetail (Result Remote.Problem Detail)
+    | GotEvents (Result Remote.Problem Incidents.EventsPage)
     | Retry
     | PrintClicked
 
@@ -62,7 +63,7 @@ update ctx msg model =
             ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
         GotDetail (Err failure) ->
-            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, onSession failure )
+            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, onSession failure )
 
         GotEvents (Ok page) ->
             -- the pages are asked for one after the other until the oldest event is in
@@ -81,7 +82,7 @@ update ctx msg model =
             )
 
         GotEvents (Err failure) ->
-            ( { model | events = Remote.settle model.events (Err (Api.toProblem failure)) }, Cmd.none, onSession failure )
+            ( { model | events = Remote.settle model.events (Err failure) }, Cmd.none, onSession failure )
 
         Retry ->
             ( { model | detail = Remote.Loading, events = Remote.Loading }, load ctx model.number Nothing, [] )
@@ -90,9 +91,9 @@ update ctx msg model =
             ( model, Cmd.none, [ PrintPage ] )
 
 
-onSession : Api.Failure -> List Out
+onSession : Remote.Problem -> List Out
 onSession failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

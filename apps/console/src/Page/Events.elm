@@ -8,12 +8,12 @@ inspector. `?event=evt_...` opens the drawer on that event (the inspector's "Eve
 
 import Api
 import Api.Events as Events exposing (Row)
-import Api.Json as Json
 import Api.Webhooks as Hooks
 import Context exposing (Context, Out(..))
 import Copy.Deliveries as DeliveryTexts
 import Copy.Events as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
@@ -33,6 +33,7 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Route
+import Transport
 import Ui
 
 
@@ -49,10 +50,10 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Row))
-    | GotTypes (Result Api.Failure (List Hooks.EventType))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
+    | GotTypes (Result Remote.Problem (List Hooks.EventType))
     | Open String
-    | GotDetail String (Result Api.Failure Events.Detail)
+    | GotDetail String (Result Remote.Problem Events.Detail)
     | RetryDetail
     | DrawerMsg Drawer.Msg
     | CloseDrawer
@@ -136,15 +137,7 @@ ifLeading prefix text =
 
 loadTypes : Context -> Cmd Msg
 loadTypes context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/event-types"
-        , key = ""
-        , body = Nothing
-        , decoder = Hooks.eventTypesDecoder
-        , toMsg = GotTypes
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/event-types" Hooks.eventTypesDecoder) GotTypes
 
 
 open : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -166,15 +159,7 @@ open context id model =
 
 loadDetail : Context -> String -> Cmd Msg
 loadDetail context id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/events/" ++ id
-        , key = ""
-        , body = Nothing
-        , decoder = Events.detailDecoder
-        , toMsg = GotDetail id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/events/" ++ id) Events.detailDecoder) (GotDetail id)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -186,11 +171,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -214,11 +199,11 @@ update context msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         RetryDetail ->
             case model.openId of
@@ -268,15 +253,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "events" (Events.listParams (fields locale model.types) request ++ request.params) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Events.rowDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "events" (Events.listParams (fields locale model.types) request ++ request.params) request) (KlarApi.pageDecoder Events.rowDecoder))
+                        (Answered request)
                 )
                 step.requests
         )

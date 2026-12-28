@@ -79,7 +79,7 @@ func TestDeclarePagesLevelOne(t *testing.T) {
 	if got := pages[0].(map[string]any)["user"].(map[string]any)["name"]; got != want {
 		t.Errorf("paged %v, policy says %v", got, want)
 	}
-	if c := x.scalar(`SELECT COUNT(*) FROM notifications WHERE kind='page' AND entity_id='1012'`); c != 1 {
+	if c := x.scalar(`SELECT COUNT(*) FROM klar_notifications WHERE kind='page' AND entity_id=1012`); c != 1 {
 		t.Errorf("notifications %d", c)
 	}
 	if c := x.scalar(`SELECT COUNT(*) FROM klar_audit WHERE action='incident.declare' AND entity_id=1012`); c != 1 {
@@ -210,7 +210,7 @@ func TestAddResponderPages(t *testing.T) {
 	expect(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/responders", n), map[string]any{"scheduleId": sched}), 200)
 	expect(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/responders", n), map[string]any{"scheduleId": sched, "userId": jonas}), 422)
 	expect(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/responders", n), map[string]any{"userId": 9999}), 422)
-	if x.scalar(`SELECT COUNT(*) FROM notifications WHERE kind='page' AND entity_id=?`, fmt.Sprint(n)) != 3 {
+	if x.scalar(`SELECT COUNT(*) FROM klar_notifications WHERE kind='page' AND entity_id=?`, n) != 3 {
 		t.Error("each paged person gets a notification")
 	}
 }

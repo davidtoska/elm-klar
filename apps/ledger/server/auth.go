@@ -19,8 +19,7 @@ func credentials(db DB, email string) (int64, string, error) {
 // loadUserByID is the signed-in user of a request; a deactivated account is signed out.
 func loadUserByID(db DB, id int64) (*User, error) {
 	var u User
-	err := db.QueryRow(`SELECT id,email,name,role,COALESCE((SELECT json_extract(json,'$.locale') FROM preferences WHERE user_id=users.id),'')
- FROM users WHERE id=? AND active=1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Language)
+	err := db.QueryRow(`SELECT id,email,name,role FROM users WHERE id=? AND active=1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Role)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +35,11 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"user": c.user, "permissions": permissionsOf(c.user), "demo": s.demo, "preferences": preferencesOf(c.db, c.user.ID)}, nil
+	preferences, err := c.Preferences()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"user": c.user, "permissions": permissionsOf(c.user), "demo": s.demo, "preferences": preferences}, nil
 }
 
 // demoUserList answers GET /api/demo-users (registered with --demo only): no passwords.

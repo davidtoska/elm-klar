@@ -5,10 +5,9 @@ leaving the company (rule R13): who still organises meetings for others hands th
 has them cancelled before the account is closed.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin exposing (Plan)
 import Api.People as People exposing (Person)
-import Api.Write as Write
 import Context exposing (Context)
 import Copy.Admin as Copy
 import Copy.People
@@ -18,6 +17,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -27,14 +27,13 @@ import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.People.Hours as Hours
-import WriteKey
 
 
 
@@ -122,7 +121,8 @@ type alias Model =
     , change : Form.State ()
     , leave : Form.State ()
     , discard : Discard.Model
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -136,11 +136,11 @@ type Msg
     | SaveNew
     | SaveChange
     | SaveLeave
-    | SavedNew Submission.Ticket (Result Failure Person)
-    | SavedChange Submission.Ticket (Result Failure Person)
-    | SavedLeave Submission.Ticket (Result Failure Person)
+    | SavedNew Submission.Ticket (KlarApi.Reply Person)
+    | SavedChange Submission.Ticket (KlarApi.Reply Person)
+    | SavedLeave Submission.Ticket (KlarApi.Reply Person)
     | ShowSaved
-    | GotPlan (Result Failure Plan)
+    | GotPlan (Result Problem Plan)
     | ReadPlan
     | Told
 
@@ -153,15 +153,16 @@ type Result_
     | Lost
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { modal = Modal.init "user-dialog"
     , dialog = Nothing
     , new = Form.init newForm
     , change = Form.init changeForm
     , leave = Form.init (leaveForm False)
     , discard = Discard.init "user-discard"
-    , keys = WriteKey.init "users"
+    , keys = KlarApi.keys (seed ++ "-users")
+    , openings = KlarApi.keys (seed ++ "-users-dialog")
     }
 
 
@@ -170,8 +171,11 @@ opened opener dialog more model =
     let
         ( modal, cmd ) =
             Modal.open opener model.modal
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
-    ( { model | modal = modal, dialog = Just dialog }, Cmd.batch [ Cmd.map ModalMsg cmd, more ] )
+    ( { model | modal = modal, openings = openings, keys = keys, dialog = Just dialog }, Cmd.batch [ Cmd.map ModalMsg cmd, more ] )
 
 
 openNew : String -> Model -> ( Model, Cmd Msg )
@@ -254,7 +258,7 @@ update ctx msg model =
                 attempt =
                     Form.submit l newForm model.new
             in
-            send ctx SavedNew (attempt.request |> Maybe.map (\r -> ( r.ticket, Admin.create r.values ))) { model | new = attempt.state }
+            send SavedNew (attempt.request |> Maybe.map (\r -> ( r.ticket, Admin.create r.values ))) { model | new = attempt.state }
                 |> alongside (Cmd.map NewMsg attempt.cmd)
                 |> quiet
 
@@ -266,7 +270,7 @@ update ctx msg model =
                 request values =
                     Admin.change changing.person [ ( "role", Encode.string values.role ), ( "manager", Encode.string (Maybe.withDefault "" values.manager) ) ]
             in
-            send ctx SavedChange (attempt.request |> Maybe.map (\r -> ( r.ticket, request r.values ))) { model | change = attempt.state }
+            send SavedChange (attempt.request |> Maybe.map (\r -> ( r.ticket, request r.values ))) { model | change = attempt.state }
                 |> alongside (Cmd.map ChangeMsg attempt.cmd)
                 |> quiet
 
@@ -277,22 +281,28 @@ update ctx msg model =
                         attempt =
                             Form.submit l (leaveForm (plan.meetings > 0)) model.leave
                     in
-                    send ctx SavedLeave (attempt.request |> Maybe.map (\r -> ( r.ticket, Admin.offboard plan.person r.values ))) { model | leave = attempt.state }
+                    send SavedLeave (attempt.request |> Maybe.map (\r -> ( r.ticket, Admin.offboard plan.person r.values ))) { model | leave = attempt.state }
                         |> alongside (Cmd.map LeaveMsg attempt.cmd)
                         |> quiet
 
                 _ ->
                     ( model, Cmd.none, Quiet )
 
-        ( SavedNew ticket result, _ ) ->
+        ( SavedNew ticket reply, _ ) ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket (named False Copy.created l result) newForm model.new
             in
-            settled (Copy.created l) result (Cmd.map NewMsg cmd) { model | new = state }
+            settled (Copy.created l) result (Cmd.map NewMsg cmd) { model | new = state, keys = keys }
 
-        ( SavedChange ticket result, _ ) ->
+        ( SavedChange ticket reply, _ ) ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 elsewhere =
                     Hours.stored People.personDecoder result
 
@@ -300,7 +310,7 @@ update ctx msg model =
                     Form.finish ticket (named (elsewhere /= Nothing) Copy.changed l result) changeForm model.change
 
                 next =
-                    { model | change = state }
+                    { model | change = state, keys = keys }
             in
             case elsewhere of
                 Just person ->
@@ -312,21 +322,24 @@ update ctx msg model =
                 Nothing ->
                     settled (Copy.changed l) result (Cmd.map ChangeMsg cmd) next
 
-        ( SavedLeave ticket result, Just (Leave leaving) ) ->
+        ( SavedLeave ticket reply, Just (Leave leaving) ) ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket (named False Copy.deactivated l result) (leaveForm (asksOf leaving.plan)) model.leave
 
                 conflict =
                     case result of
                         Err failure ->
-                            failure.status == 409
+                            Remote.kind failure == Remote.conflict
 
                         Ok _ ->
                             False
 
                 ( next, resultCmd, out ) =
-                    settled (Copy.deactivated l) result (Cmd.map LeaveMsg cmd) { model | leave = state }
+                    settled (Copy.deactivated l) result (Cmd.map LeaveMsg cmd) { model | leave = state, keys = keys }
             in
             if conflict then
                 -- The person or their meetings changed: the numbers are read again.
@@ -339,7 +352,7 @@ update ctx msg model =
             ( { model | change = fillChange changing.person, dialog = Just (Change { changing | elsewhere = False }) }, Cmd.map ChangeMsg (Form.focus (Form.fields changeForm).role), Quiet )
 
         ( GotPlan result, Just (Leave leaving) ) ->
-            ( { model | dialog = Just (Leave { leaving | plan = Remote.settle leaving.plan (Result.mapError Api.toProblem result) }) }, Cmd.none, Quiet )
+            ( { model | dialog = Just (Leave { leaving | plan = Remote.settle leaving.plan result }) }, Cmd.none, Quiet )
 
         ( ReadPlan, Just (Leave leaving) ) ->
             ( { model | dialog = Just (Leave { leaving | plan = Remote.refresh leaving.plan }) }, Admin.plan leaving.person.email GotPlan, Quiet )
@@ -348,7 +361,7 @@ update ctx msg model =
             ( model, Cmd.none, Quiet )
 
 
-named : Bool -> (Locale -> String -> String) -> Locale -> Result Failure Person -> Result Submission.Error String
+named : Bool -> (Locale -> String -> String) -> Locale -> Result Problem Person -> Result Submission.Error String
 named told text l =
     Result.map (.name >> text l) >> Result.mapError (Hours.refused told l)
 
@@ -358,11 +371,11 @@ alongside more ( model, cmd ) =
     ( model, Cmd.batch [ cmd, more ] )
 
 
-send : Context -> (Submission.Ticket -> Result Failure Person -> Msg) -> Maybe ( Submission.Ticket, Write.Request Person ) -> Model -> ( Model, Cmd Msg )
-send ctx toMsg request model =
+send : (Submission.Ticket -> KlarApi.Reply Person -> Msg) -> Maybe ( Submission.Ticket, Api.Write Person ) -> Model -> ( Model, Cmd Msg )
+send toMsg request model =
     case request of
         Just ( ticket, write ) ->
-            Write.send ctx.now (toMsg ticket) write model.keys |> Tuple.mapFirst (\keys -> { model | keys = keys })
+            Api.write write (toMsg ticket) model.keys |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
         Nothing ->
             ( model, Cmd.none )
@@ -370,7 +383,7 @@ send ctx toMsg request model =
 
 {-| A saved dialog closes; one that was refused stays with what was written.
 -}
-settled : (String -> String) -> Result Failure Person -> Cmd Msg -> Model -> ( Model, Cmd Msg, Result_ )
+settled : (String -> String) -> Result Problem Person -> Cmd Msg -> Model -> ( Model, Cmd Msg, Result_ )
 settled text result cmd model =
     case result of
         Ok person ->
@@ -378,12 +391,12 @@ settled text result cmd model =
                 ( modal, closing ) =
                     Modal.close model.modal
             in
-            ( { model | modal = modal, keys = WriteKey.confirm model.keys }, Cmd.batch [ cmd, Cmd.map ModalMsg closing ], Done (text person.name) )
+            ( { model | modal = modal }, Cmd.batch [ cmd, Cmd.map ModalMsg closing ], Done (text person.name) )
 
         Err failure ->
             ( model
             , cmd
-            , if failure.status == 401 then
+            , if KlarApi.sessionEnded failure then
                 Lost
 
               else

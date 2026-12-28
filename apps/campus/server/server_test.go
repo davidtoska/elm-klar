@@ -314,6 +314,13 @@ func TestPreferencesRoundTrip(t *testing.T) {
 	if p["locale"] != "nb" || p["mode"] != "system" || p["density"] != "comfortable" {
 		t.Fatalf("%v", p)
 	}
+	// the stored language is the one of every request, whatever the browser says
+	if r := a.do("GET", "/api/students/999999", nil, opts{cookie: c, lang: "en"}); r.header.Get("Content-Language") != "nb" {
+		t.Errorf("the answer is in %q: %s", r.header.Get("Content-Language"), r.body)
+	}
+	if a.get("/api/session", a.registrar()).json()["preferences"] != nil {
+		t.Error("somebody else got them")
+	}
 }
 
 func TestEveryRouteNeedsItsPermission(t *testing.T) {

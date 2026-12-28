@@ -14,7 +14,6 @@ It asks only for the days it shows (`TimeGrid.visibleRange`) and asks again when
 opens a drawer with the facts and the way to the record. The page around it says what to ask for.
 -}
 
-import Api exposing (Failure)
 import Api.Roadmap exposing (Schedule, Span)
 import Context exposing (Context)
 import Copy
@@ -47,7 +46,7 @@ type alias Range =
 {-| The request for the spans of a period.
 -}
 type alias Ask =
-    Range -> (Result Failure Schedule -> Msg) -> Cmd Msg
+    Range -> (Result Remote.Problem Schedule -> Msg) -> Cmd Msg
 
 
 type alias Model =
@@ -62,7 +61,7 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Failure Schedule)
+    = Got Int (Result Remote.Problem Schedule)
     | GridMsg TimeGrid.Msg
     | Previous
     | Next
@@ -120,9 +119,9 @@ moved ask grid model =
         reload ask { model | grid = grid, range = range }
 
 
-{-| The third answer is the failure of a request, for the page to see an ended session.
+{-| The third answer is the problem of a request, for the page to see an ended session.
 -}
-update : Context -> Ask -> Msg -> Model -> ( Model, Cmd Msg, Maybe Failure )
+update : Context -> Ask -> Msg -> Model -> ( Model, Cmd Msg, Maybe Remote.Problem )
 update ctx ask msg model =
     let
         step grid =
@@ -134,11 +133,11 @@ update ctx ask msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | spans = Remote.settle model.spans (Result.mapError Api.failureProblem result) }
+                ( { model | spans = Remote.settle model.spans result }
                 , Cmd.none
                 , case result of
-                    Err failure ->
-                        Just failure
+                    Err problem ->
+                        Just problem
 
                     Ok _ ->
                         Nothing
@@ -181,7 +180,7 @@ update ctx ask msg model =
             quiet (reload ask model)
 
 
-quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Failure )
+quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Remote.Problem )
 quiet ( model, cmd ) =
     ( model, cmd, Nothing )
 

@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -62,7 +63,7 @@ type alias Model =
     , target : Select.State Int
     , reason : String
     , consequences : Remote Consequences
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , week : WeekPlan.Model
     , attendance : Attendance.Model
     , grades : Grades.Model
@@ -92,21 +93,21 @@ type Action
 
 
 type Msg
-    = Got (Result Api.Failure Student)
+    = Got (Result Remote.Problem Student)
     | Reload
     | MedicalMsg Popover.Msg
     | GuardiansMsg Table.Msg
     | TabsMsg (Tabs.Msg Tab)
-    | GotEnrolments (Result Api.Failure (List StudentEnrolment))
+    | GotEnrolments (Result Remote.Problem (List StudentEnrolment))
     | EnrolmentsMsg Table.Msg
     | Ask String Action
     | DialogMsg ConfirmDialog.Msg
     | TargetMsg (Select.Msg Int)
     | ReasonInput String
-    | GotConsequences (Result Api.Failure Consequences)
+    | GotConsequences (Result Remote.Problem Consequences)
     | Confirm
     | Cancel
-    | Done (Result Api.Failure ())
+    | Done (KlarApi.Reply ())
     | WeekMsg WeekPlan.Msg
     | AttendanceMsg Attendance.Msg
     | GradesMsg Grades.Msg
@@ -150,13 +151,13 @@ closed context nonce id week =
     , target = Select.init "student-move-target"
     , reason = ""
     , consequences = Remote.Loading
-    , keys = Api.initKeys nonce
+    , keys = KlarApi.keys nonce
     , week = week
     , attendance = Attendance.init context id
     , grades = Grades.init id
     , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
     , fees = FeesTab.init FeesTab.Student ("/api/students/" ++ String.fromInt id ++ "/invoices") "student-fees"
-    , notes = Notes.init nonce id
+    , notes = Notes.init (nonce ++ "-notes") id
     }
 
 
@@ -206,19 +207,6 @@ loadEnrolments context id =
 today : Context -> String
 today context =
     Settings.today context.settings |> Maybe.map Date.toIso |> Maybe.withDefault ""
-
-
-send : Context -> String -> String -> String -> Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
-send context key method path body decoder toMsg =
-    Api.request
-        { language = Context.language context.settings
-        , method = method
-        , path = path
-        , key = key
-        , body = Just body
-        , decoder = decoder
-        , toMsg = toMsg
-        }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -339,14 +327,16 @@ update context msg model =
             in
             case action of
                 WithdrawAction ->
-                    let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-                    in
-                    ( { asked | keys = keys }
+                    ( asked
                     , Cmd.batch
                         [ Cmd.map DialogMsg cmd
-                        , send context key "POST" ("/api/students/" ++ String.fromInt model.id ++ "/withdraw/preview") (Encode.object [ ( "date", Encode.string (today context) ), ( "reason", Encode.string "" ) ]) Api.Sections.consequencesDecoder GotConsequences
+                        , Api.query
+                            { language = Context.language context.settings
+                            , path = "/api/students/" ++ String.fromInt model.id ++ "/withdraw/preview"
+                            , body = Encode.object [ ( "date", Encode.string (today context) ), ( "reason", Encode.string "" ) ]
+                            , decoder = Api.Sections.consequencesDecoder
+                            , toMsg = GotConsequences
+                            }
                         ]
                     , NoEffect
                     )
@@ -359,7 +349,7 @@ update context msg model =
                 ( consequences, effect ) =
                     Ui.settle model.consequences result
             in
-            ( { model | consequences = consequences, keys = Api.settleKey result model.keys }, Cmd.none, effect )
+            ( { model | consequences = consequences }, Cmd.none, effect )
 
         DialogMsg inner ->
             let
@@ -381,26 +371,32 @@ update context msg model =
 
         Confirm ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                busy =
-                    { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
+                send path body =
+                    let
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "POST"
+                                , path = path
+                                , body = Just (Encode.object body)
+                                , decoder = Decode.succeed ()
+                                , toMsg = Done
+                                }
+                                model.keys
+                    in
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }, sending, NoEffect )
 
                 enrolmentPath e suffix =
                     "/api/enrolments/" ++ String.fromInt e.id ++ suffix
             in
             case model.pending of
                 Just (DropAction e) ->
-                    ( busy, send context key "POST" (enrolmentPath e "/drop") (Encode.object [ ( "version", Encode.int e.version ) ]) (Decode.succeed ()) Done, NoEffect )
+                    send (enrolmentPath e "/drop") [ ( "version", Encode.int e.version ) ]
 
                 Just (MoveAction e) ->
                     case Select.value model.target of
                         Just sectionId ->
-                            ( busy
-                            , send context key "POST" (enrolmentPath e "/move") (Encode.object [ ( "version", Encode.int e.version ), ( "sectionId", Encode.int sectionId ) ]) (Decode.succeed ()) Done
-                            , NoEffect
-                            )
+                            send (enrolmentPath e "/move") [ ( "version", Encode.int e.version ), ( "sectionId", Encode.int sectionId ) ]
 
                         Nothing ->
                             ( model, Cmd.none, NoEffect )
@@ -410,18 +406,23 @@ update context msg model =
                         ( model, Cmd.none, NoEffect )
 
                     else
-                        ( busy
-                        , send context key "POST" ("/api/students/" ++ String.fromInt model.id ++ "/withdraw") (Encode.object [ ( "date", Encode.string (today context) ), ( "reason", Encode.string (String.trim model.reason) ) ]) (Decode.succeed ()) Done
-                        , NoEffect
-                        )
+                        -- a student who came back may leave again the same day: the version makes that another write
+                        send ("/api/students/" ++ String.fromInt model.id ++ "/withdraw")
+                            [ ( "date", Encode.string (today context) )
+                            , ( "reason", Encode.string (String.trim model.reason) )
+                            , ( "version", Encode.int (model.student |> Remote.toMaybe |> Maybe.map .version |> Maybe.withDefault 0) )
+                            ]
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok () ->
@@ -435,17 +436,13 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
-                    , if failure.status == 409 then
+                    ( { settled | dialog = ConfirmDialog.setFailed failure model.dialog }
+                    , if Remote.kind failure == Remote.conflict then
                         Cmd.batch [ load context model.id, loadEnrolments context model.id ]
 
                       else
                         Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
 

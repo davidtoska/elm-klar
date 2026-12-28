@@ -15,13 +15,14 @@ and archived projects) and the router to the pages of one project: the overview
 (`Page.Project`), its settings (`Page.ProjectSettings`) and the create form (`Page.ProjectNew`).
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy
 import Copy.Project as CopyProject
 import Copy.ProjectPages as T
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Button as Button
 import Klar.CardList as CardList
@@ -75,7 +76,7 @@ type Model
 
 
 type Msg
-    = GotList (Result Failure (List Api.Project))
+    = GotList (Result Remote.Problem (List Api.Project))
     | SearchMsg SearchInput.Msg
     | Switch View
     | Reload
@@ -188,11 +189,11 @@ updateList msg model =
             ( next, cmd, Nothing )
 
         GotList result ->
-            ( Listing { model | projects = Remote.settle model.projects (Result.mapError Api.failureProblem result) }
+            ( Listing { model | projects = Remote.settle model.projects result }
             , Cmd.none
             , case result of
-                Err failure ->
-                    if failure.status == 401 then
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
                         Just Event.Expired
 
                     else

@@ -89,7 +89,7 @@ func TestPostmortemFlow(t *testing.T) {
 	expect(t, x.send("engineer", "POST", at+"/request-review", map[string]any{"reviewerIds": []int64{aisha}}), 422)
 	expect(t, x.send("engineer", "POST", at+"/request-review", map[string]any{"reviewerIds": []int64{x.idOf("Thomas Berg")}}), 422)
 	expect(t, x.send("engineer", "POST", at+"/request-review", map[string]any{"reviewerIds": []int64{marcus}}), 200)
-	if x.scalar(fmt.Sprintf(`SELECT COUNT(*) FROM notifications WHERE user_id=%d AND kind='postmortem.review' AND entity_id='%v'`, marcus, d["id"])) != 1 {
+	if x.scalar(fmt.Sprintf(`SELECT COUNT(*) FROM klar_notifications WHERE user_id=%d AND kind='postmortem.review' AND entity_id=%v AND params->>'incident' LIKE 'INC-%%' AND params->>'postmortem'<>''`, marcus, d["id"])) != 1 {
 		t.Error("the reviewer got no notification")
 	}
 	me := asMap(t, x.get("lead", "/api/overview/me"))

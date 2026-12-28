@@ -16,25 +16,27 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
+import Transport
 
 
 type alias Model =
     { email : String
     , password : PasswordInput.State
     , submitting : Bool
-    , failure : Maybe Api.Failure
-    , attempts : Int
+    , failure : Maybe Remote.Problem
     , ended : Bool
     , demoUsers : List DemoUser
     }
@@ -45,8 +47,8 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | Submit
     | Pick DemoUser
-    | Got (Result Api.Failure Api.Session.Session)
-    | GotDemoUsers (Result Api.Failure (List DemoUser))
+    | Got (Result Remote.Problem Api.Session.Session)
+    | GotDemoUsers (Result Remote.Problem (List DemoUser))
     | Ignored
 
 
@@ -58,7 +60,6 @@ init ended =
     , password = PasswordInput.init "sign-in-password"
     , submitting = False
     , failure = Nothing
-    , attempts = 0
     , ended = ended
     , demoUsers = []
     }
@@ -68,21 +69,14 @@ init ended =
 -}
 load : Settings -> Cmd Msg
 load settings =
-    Api.request
-        { locale = Settings.locale settings
-        , method = "GET"
-        , path = "/api/demo-users"
-        , key = ""
-        , body = Nothing
-        , decoder = Api.Session.demoUsersDecoder
-        , toMsg = GotDemoUsers
-        }
+    Transport.send (Settings.locale settings) (KlarApi.get "/api/demo-users" Api.Session.demoUsersDecoder) GotDemoUsers
 
 
-{-| The seed names the page's Idempotency-Keys. A signed-in session comes out as the third part.
+{-| A signed-in session comes out as the third part. A sign-in has no Idempotency-Key: it makes another
+session each time.
 -}
-update : Settings -> String -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
-update settings seed msg model =
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
+update settings msg model =
     case msg of
         EmailChanged email ->
             ( { model | email = email }, Cmd.none, Nothing )
@@ -105,22 +99,17 @@ update settings seed msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | submitting = True, failure = Nothing, attempts = model.attempts + 1 }
-                , Api.request
-                    { locale = Settings.locale settings
-                    , method = "POST"
-                    , path = "/api/session"
-                    , key = "console-" ++ seed ++ "-signin-" ++ String.fromInt model.attempts
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "email", Encode.string model.email )
-                                , ( "password", Encode.string (PasswordInput.value model.password) )
-                                ]
-                            )
-                    , decoder = Api.Session.sessionDecoder
-                    , toMsg = Got
-                    }
+                ( { model | submitting = True, failure = Nothing }
+                , Transport.send (Settings.locale settings)
+                    (KlarApi.query "/api/session"
+                        (Encode.object
+                            [ ( "email", Encode.string model.email )
+                            , ( "password", Encode.string (PasswordInput.value model.password) )
+                            ]
+                        )
+                        Api.Session.sessionDecoder
+                    )
+                    Got
                 , Nothing
                 )
 
@@ -175,14 +164,14 @@ view settings model =
                         Html.text ""
                     , case model.failure of
                         Just failure ->
-                            if failure.code == "ssoRequired" then
+                            if KlarApi.code failure == "ssoRequired" then
                                 Layout.stack [ Layout.gap 3, Layout.id "sign-in-sso" ]
-                                    [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] failure.message
+                                    [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (Api.message locale failure)
                                     , Button.view [ Button.primary, Button.id "sign-in-sso-continue", Button.href (Link.internal (Route.href (Route.SsoLogin (slugFrom failure)))), Button.settings settings ] (SsoTexts.continueWith locale)
                                     ]
 
-                            else if Dict.isEmpty failure.fields then
-                                Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed locale), Alert.settings settings ] (failureText failure)
+                            else if Dict.isEmpty (KlarApi.fields failure) then
+                                Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed locale), Alert.settings settings ] (Api.message locale failure)
 
                             else
                                 Html.text ""
@@ -288,19 +277,9 @@ demoUsers settings users =
             ]
 
 
-failureText : Api.Failure -> String
-failureText failure =
-    if String.isEmpty failure.message then
-        failure.code
-
-    else
-        failure.message
-
-
 {-| The organisation whose identity provider the refusal points to.
 -}
-slugFrom : Api.Failure -> String
+slugFrom : Remote.Problem -> String
 slugFrom failure =
-    failure.current
-        |> Maybe.andThen (Decode.decodeValue (Decode.field "slug" Decode.string) >> Result.toMaybe)
+    Remote.extension "current" (Decode.field "slug" Decode.string) failure
         |> Maybe.withDefault ""

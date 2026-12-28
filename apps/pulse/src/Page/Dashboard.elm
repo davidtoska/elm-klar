@@ -9,12 +9,14 @@ import Api.Dashboards as Dashboards exposing (Dashboard)
 import Context exposing (Context, Out(..))
 import Copy.Dashboards as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -27,20 +29,20 @@ import Teams
 
 
 type alias Model =
-    { id : Int, dashboard : Remote Dashboard, board : Board.Model, counter : Int }
+    { id : Int, dashboard : Remote Dashboard, board : Board.Model, keys : KlarApi.Keys }
 
 
 type Msg
-    = Got (Result Api.Failure Dashboard)
+    = Got (Result Remote.Problem Dashboard)
     | Reload
     | BoardMsg Board.Msg
     | Star Bool
-    | GotStar (Result Api.Failure Bool)
+    | GotStar (KlarApi.Reply Bool)
 
 
 init : Context -> Int -> String -> ( Model, Cmd Msg, List Out )
 init ctx id query =
-    ( { id = id, dashboard = Remote.Loading, board = Board.init (Route.href (Route.Dashboard id)) query, counter = 0 }
+    ( { id = id, dashboard = Remote.Loading, board = Board.init (Route.href (Route.Dashboard id)) query, keys = KlarApi.keys ctx.keySeed }
     , Dashboards.get (Settings.locale ctx.settings) id Got
     , []
     )
@@ -68,7 +70,7 @@ update ctx msg model =
                 |> (\( board, cmd ) -> ( { model | dashboard = Remote.Loaded dashboard, board = board }, Cmd.map BoardMsg cmd, [] ))
 
         Got (Err failure) ->
-            ( { model | dashboard = Remote.settle model.dashboard (Err (Api.toProblem failure)) }, Cmd.none, Teams.ended failure )
+            ( { model | dashboard = Remote.settle model.dashboard (Err failure) }, Cmd.none, Teams.ended failure )
 
         Reload ->
             ( { model | dashboard = Remote.refresh model.dashboard }, Dashboards.get l model.id Got, [] )
@@ -77,16 +79,24 @@ update ctx msg model =
             Board.update ctx inner model.board |> (\( board, cmd, outs ) -> ( { model | board = board }, Cmd.map BoardMsg cmd, outs ))
 
         Star on ->
-            ( { model | dashboard = Remote.map (starred on) model.dashboard, counter = model.counter + 1 }
-            , Dashboards.star l (ctx.keySeed ++ "-star-" ++ String.fromInt model.counter) model.id on GotStar
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Dashboards.star l model.id on GotStar model.keys
+            in
+            ( { model | dashboard = Remote.map (starred on) model.dashboard, keys = keys }, cmd, [] )
 
-        GotStar (Ok on) ->
+        GotStar reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> gotStar l result { model | keys = keys })
+
+
+gotStar : Locale -> Result Remote.Problem Bool -> Model -> ( Model, Cmd Msg, List Out )
+gotStar l result model =
+    case result of
+        Ok on ->
             ( { model | dashboard = Remote.map (starred on) model.dashboard }, Cmd.none, [] )
 
-        GotStar (Err failure) ->
-            ( model, Dashboards.get l model.id Got, Teams.ended failure ++ [ Notify Theme.Danger failure.message ] )
+        Err failure ->
+            ( model, Dashboards.get l model.id Got, Teams.ended failure ++ [ Notify Theme.Danger (Api.explain l failure) ] )
 
 
 starred : Bool -> Dashboard -> Dashboard

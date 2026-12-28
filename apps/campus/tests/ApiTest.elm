@@ -2,20 +2,25 @@ module ApiTest exposing (suite)
 
 import Api
 import Api.People
-import Dict
 import Expect
 import Json.Decode as Decode
-import Json.Encode as Encode
-import Klar.Form.Submission as Submission
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Page.TimetableChange as Change
 import Test exposing (Test, describe, test)
 
 
-failure : Int -> Api.Failure
-failure status =
-    { status = status, code = "x", message = "", fields = Dict.fromList [ ( "guardians.1.email", "Another guardian has this email." ) ], body = Encode.null }
+{-| The problem of an answer with this status and body.
+-}
+refused : Int -> String -> Remote.Problem
+refused status body =
+    case (KlarApi.get "/api/students" Decode.value).read (KlarApi.Answered status body) of
+        Err problem ->
+            problem
+
+        Ok _ ->
+            Remote.problem Remote.network
 
 
 studentJson : String
@@ -26,79 +31,30 @@ studentJson =
 suite : Test
 suite =
     describe "Api"
-        [ test "a 422 becomes the server's messages on their keys" <|
+        [ test "the body of a 409 clash gives its clashes and suggestions back" <|
             \_ ->
-                case Api.submissionError (failure 422) of
-                    Submission.Rejected [ { field, message } ] ->
-                        Expect.equal ( "guardians.1.email", "Another guardian has this email." ) ( field, message )
-
-                    _ ->
-                        Expect.fail "expected Rejected"
-        , test "a 409 is a failed save, not field messages" <|
-            \_ ->
-                case Api.submissionError (failure 409) of
-                    Submission.Failed _ ->
-                        Expect.pass
-
-                    _ ->
-                        Expect.fail "expected Failed"
-        , test "a 409 is the conflict kind" <|
-            \_ -> Expect.equal (Remote.problem Remote.conflict |> Remote.withCode "x" |> Remote.withBody Encode.null) (Api.toProblem (failure 409))
-        , test "the server's message stands without the code; the code shows only when there is no message" <|
-            \_ ->
-                let
-                    refused =
-                        failure 409
-                in
-                Expect.equal ( True, False )
-                    ( Api.toProblem { refused | message = "You cannot deactivate yourself." } == Api.toProblem { refused | message = "You cannot deactivate yourself.", code = "" }
-                    , Api.toProblem refused == Api.toProblem { refused | code = "" }
-                    )
-        , test "the body of a 409 clash gives its clashes and suggestions back" <|
-            \_ ->
-                let
-                    body =
-                        Decode.decodeString Decode.value """{"code":"clash","message":"m","current":{"clashes":[{"kind":"room","message":"B204 is taken","soft":false}],"suggestions":[{"date":"2026-12-16","period":3,"startsMin":600,"room":"B205","roomId":7}],"overridable":false}}"""
-                            |> Result.withDefault Encode.null
-                in
-                case Change.clashOf { status = 409, code = "clash", message = "m", fields = Dict.empty, body = body } of
+                case Change.clashOf (refused 409 """{"code":"clash","message":"m","current":{"clashes":[{"kind":"room","message":"B204 is taken","soft":false}],"suggestions":[{"date":"2026-12-16","period":3,"startsMin":600,"room":"B205","roomId":7}],"overridable":false}}""") of
                     Just verdict ->
                         Expect.equal ( [ "B204 is taken" ], 1, False ) ( List.map .message verdict.clashes, List.length verdict.suggestions, verdict.overridable )
 
                     Nothing ->
                         Expect.fail "the clash was not read from the body"
         , test "a 409 with no clash in it is not a clash" <|
-            \_ -> Expect.equal Nothing (Change.clashOf (failure 409))
-        , test "a key is kept while the answer is lost and renewed after any answer" <|
-            \_ ->
-                let
-                    ( first, keys ) =
-                        Api.takeKey (Api.initKeys "s")
-
-                    ( again, _ ) =
-                        Api.takeKey (Api.settleKey (Err (failure 0)) keys)
-
-                    ( next, _ ) =
-                        Api.takeKey (Api.settleKey (Err (failure 422)) keys)
-                in
-                Expect.equal ( first, first == next ) ( again, False )
+            \_ -> Expect.equal Nothing (Change.clashOf (refused 409 """{"code":"conflict","message":"m","current":{"id":1,"version":2}}"""))
         , test "the reason of a refusal is what the server says of each field, once; a lost connection has one too (campus-g1-1)" <|
             \_ ->
-                let
-                    refused =
-                        failure 422
-
-                    twice =
-                        { refused | message = "Some fields need attention.", fields = Dict.fromList [ ( "a", "Too many." ), ( "b", "Too many." ), ( "c", "Unknown group." ) ] }
-                in
                 Expect.equal
-                    ( "Too many. Unknown group.", Just "Too many. Unknown group.", True )
-                    ( Api.reason Locale.en twice
-                    , Remote.detail Locale.en (Api.toProblem twice)
-                    , Api.reason Locale.nb { refused | status = 0, fields = Dict.empty } /= ""
+                    ( "Too many. Unknown group.", True )
+                    ( Api.reason Locale.en (refused 422 """{"code":"validation","message":"Some fields need attention.","fields":{"a":"Too many.","b":"Too many.","c":"Unknown group."}}""")
+                    , Api.reason Locale.nb (Remote.problem Remote.network) /= ""
                     )
         , test "a field message is found by its server key" <|
-            \_ -> Expect.equal ( Just "Another guardian has this email.", Nothing ) ( Api.fieldMessage "guardians.1.email" (failure 422), Api.fieldMessage "email" (failure 422) )
+            \_ ->
+                let
+                    problem =
+                        refused 422 """{"code":"validation","message":"","fields":{"guardians.1.email":"Another guardian has this email."}}"""
+                in
+                Expect.equal ( Just "Another guardian has this email.", Nothing ) ( Api.fieldMessage "guardians.1.email" problem, Api.fieldMessage "email" problem )
         , test "a student with a group, a currency and linked guardians decodes" <|
             \_ ->
                 case Decode.decodeString Api.People.studentDecoder studentJson of

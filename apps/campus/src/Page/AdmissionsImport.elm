@@ -16,6 +16,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.EmptyState as EmptyState
@@ -51,23 +52,23 @@ type alias Model =
     , busy : Bool
     , problem : Maybe String
     , created : Maybe Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotIntakes (Result Api.Failure Intakes)
+    = GotIntakes (Result Remote.Problem Intakes)
     | Reload
     | YearMsg (Select.Msg Int)
     | FileMsg FileDrop.Msg
     | Read
     | GotText String
-    | Checked (Result Api.Failure ( List Row, Int ))
+    | Checked (Result Remote.Problem ( List Row, Int ))
     | GridMsg Grid.Msg
     | Remove Int
     | Again
     | Import
-    | Imported (Result Api.Failure Int)
+    | Imported (KlarApi.Reply Int)
     | StartOver
     | Focused
 
@@ -83,7 +84,7 @@ init context nonce =
       , busy = False
       , problem = Nothing
       , created = Nothing
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , readIntakes context
     )
@@ -197,36 +198,31 @@ update context msg model =
         locale =
             Settings.locale context.settings
 
-        ( key, keys ) =
-            Api.takeKey model.keys
+        forYear body =
+            Encode.object [ ( "intakeYearId", Encode.int (Select.value model.year |> Maybe.withDefault 0) ), body ]
 
-        post path body decoder toMsg =
+        check body =
             if model.busy then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | busy = True, problem = Nothing, keys = keys }
-                , Api.request
+                ( { model | busy = True, problem = Nothing }
+                , Api.query
                     { language = Context.language context.settings
-                    , method = "POST"
-                    , path = path
-                    , key = key
-                    , body = Just (Encode.object [ ( "intakeYearId", Encode.int (Select.value model.year |> Maybe.withDefault 0) ), body ])
-                    , decoder = decoder
-                    , toMsg = toMsg
+                    , path = "/api/applications/import/preview"
+                    , body = forYear body
+                    , decoder = Decode.map2 Tuple.pair (Decode.field "rows" (Decode.list rowDecoder)) (Decode.field "problemCount" Decode.int)
+                    , toMsg = Checked
                     }
                 , NoEffect
                 )
 
-        check body =
-            post "/api/applications/import/preview" body (Decode.map2 Tuple.pair (Decode.field "rows" (Decode.list rowDecoder)) (Decode.field "problemCount" Decode.int)) Checked
-
         refused settled failure =
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( settled, Cmd.none, Unauthorized )
 
             else
-                ( { settled | problem = Just (Dict.get "csv" failure.fields |> Maybe.withDefault (Api.reason locale failure)) }, Cmd.none, NoEffect )
+                ( { settled | problem = Just (Api.fieldMessage "csv" failure |> Maybe.withDefault (Api.reason locale failure)) }, Cmd.none, NoEffect )
     in
     case msg of
         GotIntakes result ->
@@ -254,7 +250,7 @@ update context msg model =
         Checked result ->
             let
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False }
             in
             case result of
                 Ok ( rows, wrong ) ->
@@ -294,21 +290,40 @@ update context msg model =
             check ( "rows", Encode.list encodeRow (current context model) )
 
         Import ->
-            post "/api/applications/import" ( "rows", Encode.list encodeRow (current context model) ) (Decode.field "created" Decode.int) Imported
+            if model.busy then
+                ( model, Cmd.none, NoEffect )
 
-        Imported result ->
+            else
+                let
+                    ( keys, sending ) =
+                        Api.write
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/applications/import"
+                            , body = Just (forYear ( "rows", Encode.list encodeRow (current context model) ))
+                            , decoder = Decode.field "created" Decode.int
+                            , toMsg = Imported
+                            }
+                            model.keys
+                in
+                ( { model | busy = True, problem = Nothing, keys = keys }, sending, NoEffect )
+
+        Imported reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok created ->
                     ( { settled | created = Just created, rows = Nothing, file = FileDrop.clear model.file }, Cmd.none, NoEffect )
 
                 Err failure ->
-                    if failure.status == 422 then
+                    if Remote.kind failure == Remote.validation then
                         -- something came in since the check: the next check puts it in the cells
-                        ( { settled | wrong = max 1 (Dict.size failure.fields), problem = Just (text locale "Noen av radene er ikke riktige lenger. Sjekk på nytt." "Some rows are not right any more. Check again.") }, Cmd.none, NoEffect )
+                        ( { settled | wrong = max 1 (Dict.size (KlarApi.fields failure)), problem = Just (text locale "Noen av radene er ikke riktige lenger. Sjekk på nytt." "Some rows are not right any more. Check again.") }, Cmd.none, NoEffect )
 
                     else
                         refused settled failure

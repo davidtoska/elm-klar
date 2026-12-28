@@ -16,6 +16,7 @@ import Dict
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -48,29 +49,31 @@ type alias State =
     , table : Table.State Int
     , busy : Bool
     , error : Maybe String
-    , writes : Int
+    , attempt : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FileMsg FileDrop.Msg
     | Check
-    | GotCheck Int (Result Api.Failure Import.Check)
+    | GotCheck Int (Result Remote.Problem Import.Check)
     | TableMsg Table.Msg
     | Again
     | Confirm Int
-    | GotDone Int (Result Api.Failure Import.Done)
+    | GotDone Int (KlarApi.Reply Import.Done)
     | NoOp
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { stage = Choosing
     , file = FileDrop.init fileId
     , table = Table.init "import-rows" |> Table.setPageSize 25
     , busy = False
     , error = Nothing
-    , writes = 0
+    , attempt = 0
+    , keys = keys
     }
 
 
@@ -79,12 +82,16 @@ fileId =
     "import-file"
 
 
-{-| The page opens on a new import. The number of writes is kept: an answer that is still on
+{-| The page opens on a new import. The number of the attempt goes on: an answer that is still on
 its way belongs to an older number and is dropped.
 -}
 open : State -> State
 open state =
-    { init | writes = state.writes + 1 }
+    let
+        fresh =
+            init state.keys
+    in
+    { fresh | attempt = state.attempt + 1 }
 
 
 update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
@@ -94,15 +101,12 @@ update context msg state =
             Context.locale context
 
         next =
-            state.writes + 1
+            state.attempt + 1
 
-        key =
-            context.keySeed ++ "-import-" ++ String.fromInt next
-
-        failed error =
-            ( { state | busy = False, error = Just (Dict.get "file" error.fields |> Maybe.withDefault error.message) }
+        failed error after =
+            ( { after | busy = False, error = Just (Dict.get "file" (KlarApi.fields error) |> Maybe.withDefault (Api.message l error)) }
             , Cmd.none
-            , if Api.expired error then
+            , if KlarApi.sessionEnded error then
                 Just SessionEnded
 
               else
@@ -131,13 +135,17 @@ update context msg state =
         Check ->
             case ( state.busy, FileDrop.rawFiles state.file ) of
                 ( False, file :: _ ) ->
-                    ( { state | busy = True, error = Nothing, writes = next }, Import.check l key file (GotCheck next), Nothing )
+                    let
+                        ( keys, key ) =
+                            KlarApi.newKey state.keys
+                    in
+                    ( { state | busy = True, error = Nothing, attempt = next, keys = keys }, Import.check l key file (GotCheck next), Nothing )
 
                 _ ->
                     ( state, Cmd.none, Nothing )
 
-        GotCheck write result ->
-            if write /= state.writes then
+        GotCheck attempt result ->
+            if attempt /= state.attempt then
                 ( state, Cmd.none, Nothing )
 
             else
@@ -150,7 +158,7 @@ update context msg state =
                         )
 
                     Err error ->
-                        failed error
+                        failed error state
 
         TableMsg inner ->
             let
@@ -167,19 +175,27 @@ update context msg state =
                 ( state, Cmd.none, Nothing )
 
             else
-                ( { state | busy = True, error = Nothing, writes = next }, Import.confirm l key id (GotDone next), Nothing )
+                let
+                    ( confirming, cmd ) =
+                        Import.confirm l id (GotDone next) state
+                in
+                ( { confirming | busy = True, error = Nothing, attempt = next }, cmd, Nothing )
 
-        GotDone write result ->
-            if write /= state.writes then
-                ( state, Cmd.none, Nothing )
+        GotDone attempt reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply state
+            in
+            if attempt /= settled.attempt then
+                ( settled, Cmd.none, Nothing )
 
             else
                 case result of
                     Ok done ->
-                        ( { state | busy = False, stage = Done done }, Klar.focus resultId NoOp, Nothing )
+                        ( { settled | busy = False, stage = Done done }, Klar.focus resultId NoOp, Nothing )
 
                     Err error ->
-                        failed error
+                        failed error settled
 
         NoOp ->
             ( state, Cmd.none, Nothing )

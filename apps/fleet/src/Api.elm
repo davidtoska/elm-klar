@@ -5,7 +5,6 @@ module Api exposing
     , Driver
     , DriverDetail
     , Exception
-    , Failure
     , Hit
     , Order
     , OrderDetail
@@ -24,7 +23,6 @@ module Api exposing
     , driverDecoder
     , driverDetailDecoder
     , exportUrl
-    , failureProblem
     , get
     , hitsDecoder
     , itemsDecoder
@@ -35,41 +33,29 @@ module Api exposing
     , paramValue
     , queueExceptionDecoder
     , routeDetailDecoder
-    , send
-    , submissionError
-    , upload
     , userDecoder
     , vehicleDecoder
     , withParam
+    , write
+    , writeAnew
     )
 
-{-| The HTTP boundary: every request and every decoder of the Fleet client.
-
-Transport failures become one `Failure`; `failureProblem` maps it to a Klar
-`Remote.Problem` once, so screens never look at status codes.
-
+{-| The records the screens share, their decoders, and the two ways a page asks the server: `get` and
+`write`. `Klar.Api` makes the requests and reads every answer, so a failure is a Klar `Remote.Problem`
+from the start; `Transport` sends them.
 -}
 
-import Dict exposing (Dict)
-import File exposing (File)
-import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
-import Klar.Form.Submission as Submission
+import Klar.Api as KlarApi
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import StatusRule
 import Time
+import Transport
 import Url.Builder
-
-
-type alias Failure =
-    { status : Int
-    , code : String
-    , message : String
-    , fields : Dict String String
-    }
 
 
 {-| The signed-in person and what the server says about the session: named permissions
@@ -530,188 +516,54 @@ depotsDecoder =
         )
 
 
-{-| A rejected save: 422 keeps the server's per-field messages for the form's fields,
-everything else (a 409 included) is a problem of the whole save.
--}
-submissionError : Failure -> Submission.Error
-submissionError failure =
-    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
-
-    else
-        Submission.Failed (failureProblem failure)
-
-
 
 -- REQUESTS
 
 
-{-| The address of a list for a `ServerList` request. `ServerList.Request` says `page` and
-`pageSize` in its query; the server says `page`, `pageSize`, `sort`, `dir` and `q`. The page's own
-parameters (`status`, `window`) go through as they are. This is the one place of the mapping.
+{-| The address of a list for a `ServerList` request: the page, the search and the sort, the statuses of
+the rule, and the page's own parameters (`window`, `depot`).
 -}
 listUrl : String -> ServerList.Request -> String
 listUrl resource request =
-    Url.Builder.absolute [ "api", resource ]
-        (Url.Builder.int "page" request.query.page
-            :: Url.Builder.int "pageSize" request.query.pageSize
-            :: queryParts request.query (request.params ++ StatusRule.params request.rule)
-        )
+    Url.Builder.absolute [ "api", resource ] (KlarApi.listParams (StatusRule.params >> strings) request)
 
 
 {-| The same list as a CSV file: the whole answer of the query, without paging.
 -}
 exportUrl : String -> Table.Query -> List ( String, String ) -> String
 exportUrl resource query params =
-    Url.Builder.absolute [ "api", resource, "export.csv" ] (queryParts query params)
+    Url.Builder.absolute [ "api", resource, "export.csv" ] (KlarApi.queryParams query ++ strings params)
 
 
-queryParts : Table.Query -> List ( String, String ) -> List Url.Builder.QueryParameter
-queryParts query params =
-    List.concat
-        [ case query.sort of
-            ( column, direction ) :: _ ->
-                [ Url.Builder.string "sort" (Table.columnName column)
-                , Url.Builder.string "dir"
-                    (if direction == Table.Descending then
-                        "desc"
-
-                     else
-                        "asc"
-                    )
-                ]
-
-            [] ->
-                []
-        , if String.isEmpty (String.trim query.search) then
-            []
-
-          else
-            [ Url.Builder.string "q" (String.trim query.search) ]
-        , List.map (\( name, value ) -> Url.Builder.string name value) params
-        ]
+strings : List ( String, String ) -> List Url.Builder.QueryParameter
+strings =
+    List.map (\( name, value ) -> Url.Builder.string name value)
 
 
-get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-get path decoder toMsg =
-    send "GET" path Nothing Nothing decoder toMsg
-
-
-{-| Writes carry an Idempotency-Key. A retry of the same attempt must reuse the key.
+{-| A load. The server words what it says in the language the person has stored.
 -}
-send : String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send method path key body decoder toMsg =
-    Http.request
-        { method = method
-        , headers = key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault []
-        , url = path
-        , body = body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
-        , expect = Http.expectStringResponse toMsg (readResponse decoder)
-        , timeout = Just 30000
-        , tracker = Nothing
-        }
+get : String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+get path decoder =
+    Transport.sendPlain (KlarApi.get path decoder)
 
 
-{-| One file as multipart `file`, tracked for progress and cancel; a retry reuses the key.
+{-| One write in the person's language, with its `Idempotency-Key`. The answer is a `KlarApi.Reply`,
+which the page takes in with `KlarApi.settle`.
 -}
-upload : String -> String -> String -> File -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-upload path key tracker file decoder toMsg =
-    Http.request
-        { method = "POST"
-        , headers = [ Http.header "Idempotency-Key" key ]
-        , url = path
-        , body = Http.multipartBody [ Http.filePart "file" file ]
-        , expect = Http.expectStringResponse toMsg (readResponse decoder)
-        , timeout = Just 60000
-        , tracker = Just tracker
-        }
+write : Locale -> { method : String, url : String, body : Maybe E.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+write locale what decoder toMsg keys =
+    KlarApi.write what decoder keys
+        |> Tuple.mapSecond (\request -> Transport.send locale request toMsg)
 
 
-readResponse : Decoder a -> Http.Response String -> Result Failure a
-readResponse decoder response =
-    case response of
-        Http.GoodStatus_ _ raw ->
-            D.decodeString decoder (ifEmpty raw)
-                |> Result.mapError (\_ -> Failure 0 "decode" "The server reply could not be read." Dict.empty)
-
-        Http.BadStatus_ metadata raw ->
-            D.decodeString failureDecoder raw
-                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty)
-                |> (\failure -> Err { failure | status = metadata.statusCode })
-
-        Http.Timeout_ ->
-            Err (Failure 0 "timeout" "The reply timed out." Dict.empty)
-
-        Http.NetworkError_ ->
-            Err (Failure 0 "network" "The connection was interrupted." Dict.empty)
-
-        Http.BadUrl_ _ ->
-            Err (Failure 0 "url" "The request address was invalid." Dict.empty)
-
-
-ifEmpty : String -> String
-ifEmpty raw =
-    if String.isEmpty (String.trim raw) then
-        "null"
-
-    else
-        raw
-
-
-{-| The server answers the flat Problem `{"code", "message", "fields": {"name": "text"}}`
-(COMMON 1.11); a `conflict` also carries `current`, which no screen reads yet.
+{-| As `write`, but every press is a new one: for a button that means "whatever there is to do now" ("Confirm
+shifts", "Copy last week"), whose body does not say what has changed since. Only for a write that is safe to do
+twice.
 -}
-failureDecoder : Decoder Failure
-failureDecoder =
-    D.map3 (Failure 0)
-        (D.field "code" D.string)
-        (D.field "message" D.string)
-        (D.oneOf
-            [ D.field "fields" (D.dict D.string)
-            , D.succeed Dict.empty
-            ]
-        )
-
-
-failureProblem : Failure -> Remote.Problem
-failureProblem failure =
-    Remote.problem
-        (case failure.status of
-            401 ->
-                Remote.unauthorized
-
-            403 ->
-                Remote.forbidden
-
-            404 ->
-                Remote.notFound
-
-            409 ->
-                Remote.conflict
-
-            422 ->
-                Remote.validation
-
-            429 ->
-                Remote.tooManyRequests
-
-            0 ->
-                if failure.code == "timeout" then
-                    Remote.timeout
-
-                else
-                    Remote.network
-
-            _ ->
-                Remote.server
-        )
-        |> (if List.member failure.code [ "timeout", "network", "decode", "url", "server" ] then
-                -- no message of the server: Klar says it from the kind, in the language of the page
-                identity
-
-            else
-                Remote.withDetail failure.message
-           )
+writeAnew : Locale -> { method : String, url : String, body : Maybe E.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+writeAnew locale what decoder toMsg keys =
+    KlarApi.writeAnew what decoder keys
+        |> Tuple.mapSecond (\request -> Transport.send locale request toMsg)
 
 
 {-| The page's own parameters of a list with one set or taken away.

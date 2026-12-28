@@ -24,6 +24,7 @@ import Api
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Rule)
 import Time
 import TimeRange exposing (Compare(..))
@@ -51,7 +52,7 @@ tileDecoder =
         (D.oneOf [ D.field "trend" (D.list (nullable D.float) |> D.map (List.filterMap identity)), D.succeed [] ])
 
 
-tile : Locale -> String -> (Result Api.Failure Tile -> msg) -> Cmd msg
+tile : Locale -> String -> (Result Remote.Problem Tile -> msg) -> Cmd msg
 tile locale name toMsg =
     Api.get locale ("/overview/tiles/" ++ name) tileDecoder toMsg
 
@@ -68,7 +69,7 @@ type alias Matrix =
     { hours : List Time.Posix, rows : List MatrixRow }
 
 
-matrix : Locale -> (Result Api.Failure Matrix -> msg) -> Cmd msg
+matrix : Locale -> (Result Remote.Problem Matrix -> msg) -> Cmd msg
 matrix locale toMsg =
     Api.get locale
         "/metrics/matrix?hours=24"
@@ -105,7 +106,7 @@ type alias Query =
 queryBy :
     Locale
     -> { metric : String, agg : String, groupBy : String, scope : Rule, since : Int, until : Int, compare : TimeRange.Compare }
-    -> (Result Api.Failure Query -> msg)
+    -> (Result Remote.Problem Query -> msg)
     -> Cmd msg
 queryBy locale request toMsg =
     ask locale
@@ -131,7 +132,7 @@ queryBy locale request toMsg =
 query :
     Locale
     -> { metric : String, services : List String, since : Int, until : Int, compare : TimeRange.Compare }
-    -> (Result Api.Failure Query -> msg)
+    -> (Result Remote.Problem Query -> msg)
     -> Cmd msg
 query locale request toMsg =
     ask locale
@@ -157,7 +158,7 @@ query locale request toMsg =
         toMsg
 
 
-ask : Locale -> List Url.Builder.QueryParameter -> (Result Api.Failure Query -> msg) -> Cmd msg
+ask : Locale -> List Url.Builder.QueryParameter -> (Result Remote.Problem Query -> msg) -> Cmd msg
 ask locale params toMsg =
     Api.get locale
         ("/metrics/query" ++ Url.Builder.toQuery params)
@@ -196,7 +197,7 @@ type alias OverviewDeploy =
     }
 
 
-overviewDeploys : Locale -> (Result Api.Failure (List OverviewDeploy) -> msg) -> Cmd msg
+overviewDeploys : Locale -> (Result Remote.Problem (List OverviewDeploy) -> msg) -> Cmd msg
 overviewDeploys locale toMsg =
     Api.get locale
         "/overview/deploys"
@@ -245,7 +246,7 @@ type alias Simulator =
     }
 
 
-simulator : Locale -> (Result Api.Failure Simulator -> msg) -> Cmd msg
+simulator : Locale -> (Result Remote.Problem Simulator -> msg) -> Cmd msg
 simulator locale toMsg =
     Api.get locale
         "/simulator"

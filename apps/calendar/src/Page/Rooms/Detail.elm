@@ -4,11 +4,10 @@ module Page.Rooms.Detail exposing (Model, Msg, enter, init, update, view)
 been used, and for those who run the rooms or read the log what has been changed.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Occurrences exposing (Mask(..))
 import Api.Reports as Reports exposing (RoomUse)
 import Api.RoomRecords as Records exposing (Booking, Detail, Room)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Admin
 import Copy.Dashboard
@@ -16,6 +15,7 @@ import Copy.Door
 import Copy.RoomRecords as Copy
 import Copy.Rooms
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -28,7 +28,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Stat as Stat
 import Klar.Table as Table
@@ -38,37 +38,39 @@ import Links
 import Page.Reports.HeatMap as HeatMap
 import Page.Status as Status
 import Time
-import WriteKey
 
 
 type alias Model =
-    { id : String, detail : Remote Detail, use : Remote RoomUse, table : Table.State String, keys : WriteKey.State }
+    { id : String, detail : Remote Detail, use : Remote RoomUse, table : Table.State String, keys : KlarApi.Keys }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
-    | GotUse (Result Failure RoomUse)
+    = GotDetail (Result Problem Detail)
+    | GotUse (Result Problem RoomUse)
     | ReadDetail
     | ReadUse
     | TableMsg Table.Msg
     | SetActive Room
-    | Changed (Result Failure Room)
+    | Changed (KlarApi.Reply Room)
 
 
-init : Model
-init =
-    { id = "", detail = Remote.NotAsked, use = Remote.NotAsked, table = Table.init "room-bookings", keys = WriteKey.init "room" }
+init : String -> Model
+init seed =
+    { id = "", detail = Remote.NotAsked, use = Remote.NotAsked, table = Table.init "room-bookings", keys = KlarApi.keys (seed ++ "-room") }
 
 
 enter : String -> Model -> ( Model, Cmd Msg )
 enter id model =
     let
+        fresh =
+            init ""
+
         known =
             if model.id == id then
                 model
 
             else
-                { init | id = id, keys = model.keys }
+                { fresh | id = id, keys = model.keys }
     in
     ( { known | detail = Remote.refresh known.detail, use = Remote.refresh known.use }
     , Cmd.batch [ Records.detail id Nothing GotDetail, Reports.roomUse id GotUse ]
@@ -79,10 +81,10 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, [] )
 
         GotUse result ->
-            ( { model | use = Remote.settle model.use (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | use = Remote.settle model.use result }, Cmd.none, [] )
 
         ReadDetail ->
             ( { model | detail = Remote.refresh model.detail }, Records.detail model.id Nothing GotDetail, [] )
@@ -94,14 +96,17 @@ update ctx msg model =
             Table.update inner model.table |> (\( table, cmd ) -> ( { model | table = table }, Cmd.map TableMsg cmd, [] ))
 
         SetActive room ->
-            Write.send ctx.now Changed (Records.setActive (not room.active) room) model.keys
+            Api.write (Records.setActive (not room.active) room) Changed model.keys
                 |> (\( keys, cmd ) -> ( { model | keys = keys }, cmd, [] ))
 
-        Changed result ->
+        Changed reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 -- The history has a new row, or somebody else changed the room first.
                 ( next, cmd ) =
-                    enter model.id { model | keys = WriteKey.confirm model.keys }
+                    enter model.id { model | keys = keys }
             in
             ( next
             , cmd
@@ -117,11 +122,11 @@ update ctx msg model =
                     ]
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         [ SessionLost ]
 
                     else
-                        [ Notify Theme.Danger (Api.message (Context.locale ctx) (Api.toProblem failure)) ]
+                        [ Notify Theme.Danger (Api.message (Context.locale ctx) failure) ]
             )
 
 

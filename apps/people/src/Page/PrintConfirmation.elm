@@ -6,7 +6,7 @@ draws this route outside `AppShell`, in light mode whatever the person's mode is
 Print button asks `Main` for the `printPage` port and is not printed.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Employee exposing (Detail)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
@@ -33,7 +33,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure Detail)
+    = Got (Result Remote.Problem Detail)
     | PrintClicked
     | Reload
 
@@ -52,7 +52,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | detail = Ui.settle model.detail result }
+            ( { model | detail = Remote.settle model.detail result }
             , Cmd.none
             , if Ui.expired result then
                 [ SessionEnded ]

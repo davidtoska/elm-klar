@@ -6,13 +6,13 @@ the press: every scheduled change after the last day. The server's answer for th
 successor (`successorRequired`) lands on the successor field.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Employee exposing (Records)
 import Context exposing (Context)
 import Copy.Employee as C
-import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
@@ -25,7 +25,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
-import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Text as Text
@@ -70,13 +70,17 @@ fields =
     Form.fields form
 
 
+{-| `formKeys` are the keys of the open dialog, anew at each opening: a last day that was undone can be set
+again, and only "try again" in the dialog is the same write. `keys` is what they are taken from.
+-}
 type alias Model =
     { id : Int
     , modal : Modal.State
     , discard : Discard.State
     , form : Form.State ()
     , managers : Remote (List (Select.Option String))
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , formKeys : KlarApi.Keys
     }
 
 
@@ -84,8 +88,8 @@ type Msg
     = ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Replied Submission.Ticket (Result Failure ())
-    | GotOptions String (Result Failure (List Api.Employee.EmployeeOption))
+    | Replied Submission.Ticket (KlarApi.Reply ())
+    | GotOptions String (Result Remote.Problem (List Api.Employee.EmployeeOption))
     | DiscardMsg Discard.Msg
 
 
@@ -95,14 +99,15 @@ type Out
     | Expired
 
 
-init : Int -> Model
-init id =
+init : Context -> Int -> Model
+init ctx id =
     { id = id
     , modal = Modal.init "terminate-dialog"
     , discard = Discard.init "terminate-discard"
     , form = Form.init form
     , managers = Remote.NotAsked
-    , writes = Api.noWrites
+    , keys = Context.keys ctx "terminate"
+    , formKeys = Context.keys ctx "terminate"
     }
 
 
@@ -111,8 +116,11 @@ open opener model =
     let
         ( modal, cmd ) =
             Modal.open opener model.modal
+
+        ( keys, formKeys ) =
+            KlarApi.newKeys model.keys
     in
-    ( { model | modal = modal, form = Form.init form }, Cmd.map ModalMsg cmd )
+    ( { model | modal = modal, form = Form.init form, keys = keys, formKeys = formKeys }, Cmd.map ModalMsg cmd )
 
 
 reasons : Locale -> List (Select.Option String)
@@ -164,7 +172,7 @@ update ctx msg model =
                 ( model, Cmd.none, Stay )
 
             else
-                ( { model | managers = Ui.settle model.managers (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }
+                ( { model | managers = Remote.settle model.managers (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }
                 , Cmd.none
                 , if Ui.expired result then
                     Expired
@@ -185,30 +193,25 @@ update ctx msg model =
                 case attempt.request of
                     Just request ->
                         let
-                            payload =
-                                body request.values
-
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed "terminate" payload model.writes
+                            ( formKeys, cmd ) =
+                                Api.write (Ui.lang ctx)
+                                    { method = "POST", url = "/api/employees/" ++ String.fromInt model.id ++ "/termination", body = Just (body request.values) }
+                                    (D.succeed ())
+                                    (Replied request.ticket)
+                                    model.formKeys
                         in
-                        ( { model | form = attempt.state, writes = writes }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.send (Ui.lang ctx) "POST" ("/api/employees/" ++ String.fromInt model.id ++ "/termination") key payload (D.succeed ()) (Replied request.ticket)
-                            ]
-                        , Stay
-                        )
+                        ( { model | form = attempt.state, formKeys = formKeys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
 
                     Nothing ->
                         ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Stay )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
 
                 outcome =
-                    result |> Result.map (\_ -> words "Siste dag er satt." "The last day is set." (Ui.lang ctx)) |> Result.mapError Api.toSubmission
+                    result |> Result.map (\_ -> words "Siste dag er satt." "The last day is set." (Ui.lang ctx)) |> Result.mapError KlarApi.submissionError
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
@@ -219,10 +222,10 @@ update ctx msg model =
                         ( modal, mcmd ) =
                             Modal.close model.modal
                     in
-                    ( { model | form = Form.markClean state, writes = writes, modal = modal }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd ], Terminated )
+                    ( { model | form = Form.markClean state, formKeys = formKeys, modal = modal }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd ], Terminated )
 
                 Err _ ->
-                    ( { model | form = state, writes = writes }
+                    ( { model | form = state, formKeys = formKeys }
                     , Cmd.map FormMsg cmd
                     , if Ui.expired result then
                         Expired

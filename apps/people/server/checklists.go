@@ -459,9 +459,12 @@ func (s *Server) taskAcknowledge(q *req, db DB) (any, error) {
 	return s.finishTask(q, db, t, "done", "", "Accepted")
 }
 
+// Steps is how many steps the run had when the person was asked: a flow that loops can come to the same
+// question again, and an answer to the one before is not an answer to it. Without it any answer counts.
 type checklistDecisionInput struct {
 	Label string `json:"label"`
 	Note  string `json:"note"`
+	Steps *int   `json:"steps"`
 }
 
 func (s *Server) checklistDecision(q *req, db DB) (any, error) {
@@ -483,6 +486,9 @@ func (s *Server) checklistDecision(q *req, db DB) (any, error) {
 	n := r.def.node(r.active)
 	if r.status != "running" || n == nil || n.Kind != "decision" {
 		return nil, httpErr(409, "notDecision", q.say("The checklist is not waiting for a decision.", "Sjekklisten venter ikke på en avgjørelse."))
+	}
+	if in.Steps != nil && *in.Steps != count(db, `SELECT COUNT(*) FROM checklist_steps WHERE run_id=?`, id) {
+		return nil, httpErr(409, "movedOn", q.say("The checklist has moved on. Look at it again first.", "Sjekklisten har gått videre. Se på den på nytt først."))
 	}
 	var edge *defEdge
 	for _, e := range r.def.exits(n.ID) {

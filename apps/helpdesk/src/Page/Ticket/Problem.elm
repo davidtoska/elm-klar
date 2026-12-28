@@ -18,6 +18,7 @@ import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -43,7 +44,7 @@ type alias State =
     , reply : Maybe String
     , confirm : ConfirmDialog.State
     , count : Int
-    , writes : Int
+    , keys : KlarApi.Keys
     , notice : Maybe ( Theme.Tone, String )
     }
 
@@ -51,15 +52,15 @@ type alias State =
 type Msg
     = Focused
     | SelectMsg (Select.Msg Int)
-    | GotOptions String (Result Api.Failure (Api.Page Api.Ticket))
+    | GotOptions String (Result Remote.Problem (Api.Page Api.Ticket))
     | Unlink
-    | Linked (Result Api.Failure Api.Detail)
+    | Linked (KlarApi.Reply Api.Detail)
     | Reply String
     | Ask Int
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | Cancelled
-    | Solved (Result Api.Failure Solve)
+    | Solved (KlarApi.Reply Solve)
 
 
 type alias Solve =
@@ -75,15 +76,15 @@ type Out
     | Updated Api.Detail
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { select = Select.init "link-problem"
     , options = Remote.NotAsked
     , search = ""
     , reply = Nothing
     , confirm = ConfirmDialog.init "solve-incidents-confirm"
     , count = 0
-    , writes = 0
+    , keys = keys
     , notice = Nothing
     }
 
@@ -122,11 +123,14 @@ update context detail msg state =
         l =
             Context.locale context
 
-        key =
-            context.keySeed ++ "-p" ++ String.fromInt (state.writes + 1)
-
         link problemId =
-            Api.write l "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/link") (E.object [ ( "problemId", problemId ), ( "version", E.int detail.ticket.version ) ]) Api.detail Linked
+            Api.write l
+                { method = "POST"
+                , url = "/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/link"
+                , body = Just (E.object [ ( "problemId", problemId ), ( "version", E.int detail.ticket.version ) ])
+                }
+                Api.detail
+                Linked
 
         failed error s =
             ( s, Cmd.none, ifExpired error )
@@ -152,8 +156,16 @@ update context detail msg state =
 
                     else
                         Nothing
+
+                ( linking, linkCmd ) =
+                    case chosen of
+                        Just id ->
+                            link (E.int id) state
+
+                        Nothing ->
+                            ( state, Cmd.none )
             in
-            ( { state
+            ( { linking
                 | select = next
                 , search =
                     if typed /= "" then
@@ -167,12 +179,6 @@ update context detail msg state =
 
                     else
                         state.options
-                , writes =
-                    if chosen == Nothing then
-                        state.writes
-
-                    else
-                        state.writes + 1
               }
             , Cmd.batch
                 [ Cmd.map SelectMsg cmd
@@ -181,12 +187,7 @@ update context detail msg state =
 
                   else
                     Cmd.none
-                , case chosen of
-                    Just id ->
-                        link (E.int id)
-
-                    Nothing ->
-                        Cmd.none
+                , linkCmd
                 ]
             , Stay
             )
@@ -201,26 +202,32 @@ update context detail msg state =
                         ( { state | options = Remote.settle state.options (Ok (List.map option page.items)) }, Cmd.none, Stay )
 
                     Err error ->
-                        failed error { state | options = Remote.settle state.options (Err error.problem) }
+                        failed error { state | options = Remote.settle state.options (Err error) }
 
         Unlink ->
-            ( { state | writes = state.writes + 1, notice = Nothing }, link E.null, Stay )
+            let
+                ( next, cmd ) =
+                    link E.null state
+            in
+            ( { next | notice = Nothing }, cmd, Stay )
 
-        Linked (Ok next) ->
-            ( { state | select = Select.init "link-problem", options = Remote.NotAsked, search = "", notice = Nothing }
-            , Klar.focus
-                (if next.problem == Nothing then
-                    "link-problem"
+        Linked reply ->
+            case Api.settle reply state of
+                ( settled, Ok next ) ->
+                    ( { settled | select = Select.init "link-problem", options = Remote.NotAsked, search = "", notice = Nothing }
+                    , Klar.focus
+                        (if next.problem == Nothing then
+                            "link-problem"
 
-                 else
-                    "unlink-problem"
-                )
-                Focused
-            , Updated next
-            )
+                         else
+                            "unlink-problem"
+                        )
+                        Focused
+                    , Updated next
+                    )
 
-        Linked (Err error) ->
-            failed error { state | select = Select.init "link-problem", notice = Just ( Theme.Danger, error.message ) }
+                ( settled, Err error ) ->
+                    failed error { settled | select = Select.init "link-problem", notice = Just ( Theme.Danger, Api.message l error ) }
 
         Reply text ->
             ( { state | reply = Just text }, Cmd.none, Stay )
@@ -247,31 +254,48 @@ update context detail msg state =
             ( { state | confirm = confirm }, Cmd.map ConfirmMsg cmd, Stay )
 
         Confirmed ->
-            ( { state | confirm = ConfirmDialog.setBusy state.confirm, writes = state.writes + 1 }
-            , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/solve-incidents") (E.object [ ( "body", E.string (Maybe.withDefault (defaultReply l) state.reply) ) ]) solveDecoder Solved
-            , Stay
-            )
-
-        Solved (Ok done) ->
             let
-                ( confirm, cmd ) =
-                    ConfirmDialog.close state.confirm
+                -- An incident is answered and solved once: a second press takes those that came since.
+                ( next, cmd ) =
+                    Api.writeAnew l
+                        { method = "POST"
+                        , url = "/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/solve-incidents"
+                        , body = Just (E.object [ ( "body", E.string (Maybe.withDefault (defaultReply l) state.reply) ) ])
+                        }
+                        solveDecoder
+                        Solved
+                        state
             in
-            ( { state
-                | confirm = confirm
-                , notice = Just ( Theme.Success, Copy.counted l done.count { nb = ( "hendelse er løst.", "hendelser er løst." ), en = ( "incident solved.", "incidents solved." ) } )
-              }
-            , Cmd.map ConfirmMsg cmd
-            , Updated done.detail
-            )
+            ( { next | confirm = ConfirmDialog.setBusy state.confirm }, cmd, Stay )
 
-        Solved (Err error) ->
-            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, ifExpired error )
+        Solved reply ->
+            case Api.settle reply state of
+                ( settled, Ok done ) ->
+                    let
+                        ( confirm, cmd ) =
+                            ConfirmDialog.close settled.confirm
+                    in
+                    ( { settled
+                        | confirm = confirm
+                        , notice =
+                            if done.count == 0 then
+                                -- pressed again after the answer was lost, or a colleague was first
+                                Just ( Theme.Info, Copy.p l "Ingen åpne hendelser var igjen." "No open incidents were left." )
+
+                            else
+                                Just ( Theme.Success, Copy.counted l done.count { nb = ( "hendelse er løst.", "hendelser er løst." ), en = ( "incident solved.", "incidents solved." ) } )
+                      }
+                    , Cmd.map ConfirmMsg cmd
+                    , Updated done.detail
+                    )
+
+                ( settled, Err error ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed error settled.confirm }, Cmd.none, ifExpired error )
 
 
-ifExpired : Api.Failure -> Out
+ifExpired : Remote.Problem -> Out
 ifExpired error =
-    if Api.expired error then
+    if KlarApi.sessionEnded error then
         Expired
 
     else

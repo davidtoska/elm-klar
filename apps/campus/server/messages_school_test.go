@@ -140,3 +140,31 @@ func TestAudienceLabelFollowsTheReader(t *testing.T) {
 		}
 	}
 }
+
+// What is sent is what the sender saved: with the version of an older draft the send is refused, and nobody gets it.
+func TestSendComparesTheVersion(t *testing.T) {
+	a := newApp(t, false)
+	reg := a.registrar()
+	draft := messageBody("First words", map[string]any{"kind": "school", "id": 0})
+	r := a.do("POST", "/api/messages", draft, opts{cookie: reg})
+	if r.status != 201 {
+		t.Fatalf("create: %d %s", r.status, r.body)
+	}
+	path := fmt.Sprintf("/api/messages/%d", int64(r.json()["id"].(float64)))
+	old := r.json()["version"]
+	draft["version"], draft["subject"] = old, "Other words"
+	changed := a.do("PUT", path, draft, opts{cookie: a.admin()})
+	if changed.status != 200 {
+		t.Fatalf("change: %d %s", changed.status, changed.body)
+	}
+	sent := a.do("POST", path+"/send", map[string]any{"version": old}, opts{cookie: reg})
+	if sent.status != 409 || sent.json()["code"] != "conflict" || sent.json()["current"].(map[string]any)["subject"] != "Other words" {
+		t.Errorf("an older version: %d %s", sent.status, sent.body)
+	}
+	if got := a.get(path, reg).json()["status"]; got != "draft" {
+		t.Errorf("after a refused send the message is %v", got)
+	}
+	if sent = a.do("POST", path+"/send", map[string]any{"version": changed.json()["version"]}, opts{cookie: reg}); sent.status != 200 {
+		t.Errorf("the version shown: %d %s", sent.status, sent.body)
+	}
+}

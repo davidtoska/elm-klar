@@ -1,87 +1,12 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
-	"strconv"
 	"time"
 )
 
-// Notifications (plan 6.1) and what the shell needs about pages: pagedFor in the session answer, and
-// the incident figures of the overview.
-
-type notificationOut struct {
-	ID       int64  `json:"id"`
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	Entity   string `json:"entity"`
-	EntityID string `json:"entityId"`
-	At       int64  `json:"at"`
-	Read     bool   `json:"read"`
-}
-
-// listNotifications is GET /notifications: the person's own, newest first, dismissed ones left out.
-func (s *Server) listNotifications(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT id,kind,title,body,entity,entity_id,at,read_at IS NOT NULL FROM notifications WHERE user_id=? AND dismissed_at IS NULL ORDER BY at DESC, id DESC LIMIT 100`, c.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []notificationOut{}
-	unread := 0
-	for rows.Next() {
-		var n notificationOut
-		var at string
-		if err = rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &n.Entity, &n.EntityID, &at, &n.Read); err != nil {
-			return nil, err
-		}
-		n.At = stampMillis(at)
-		if !n.Read {
-			unread++
-		}
-		out = append(out, n)
-	}
-	return map[string]any{"items": out, "unread": unread}, rows.Err()
-}
-
-// readNotifications is POST /notifications/read: all of the person's, or the ids given.
-func (s *Server) readNotifications(c *Ctx) (any, error) {
-	var in struct {
-		IDs []int64 `json:"ids"`
-	}
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	at := stamp(c.Now())
-	if len(in.IDs) == 0 {
-		if _, err := c.DB.Exec(`UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL`, at, c.User.ID); err != nil {
-			return nil, err
-		}
-	}
-	for _, id := range in.IDs {
-		if _, err := c.DB.Exec(`UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL`, at, id, c.User.ID); err != nil {
-			return nil, err
-		}
-	}
-	return map[string]any{"ok": true}, nil
-}
-
-// dismissNotification is POST /notifications/:id/dismiss. Somebody else's row is a 404.
-func (s *Server) dismissNotification(c *Ctx) (any, error) {
-	id, err := strconv.ParseInt(c.R.PathValue("id"), 10, 64)
-	if err != nil {
-		return nil, c.NotFound()
-	}
-	res, err := c.DB.Exec(`UPDATE notifications SET dismissed_at=?,read_at=COALESCE(read_at,?) WHERE id=? AND user_id=?`, stamp(c.Now()), stamp(c.Now()), id, c.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, c.NotFound()
-	}
-	return map[string]any{"ok": true}, nil
-}
+// What the shell needs about pages: pagedFor in the session answer, and the incident figures of the
+// overview. The notifications themselves (plan 6.1) are kept and served by klar-go, and each place that
+// has something to tell sends a code and its values with klar.Notify; the client words them (Copy.Notices).
 
 type pagedOut struct {
 	Number   int64  `json:"number"`
@@ -90,11 +15,12 @@ type pagedOut struct {
 	Level    int    `json:"level"`
 	Channel  string `json:"channel"`
 	SentAt   int64  `json:"sentAt"`
+	Revision int64  `json:"revision"`
 }
 
 // pagedFor lists the pages of a person on incidents that still wait for somebody to answer.
 func pagedFor(db DB, userID int64) ([]pagedOut, error) {
-	rows, err := db.Query(`SELECT i.number,i.title,i.severity,p.level,p.channel,p.sent_at FROM pages p JOIN incidents i ON i.id=p.incident_id
+	rows, err := db.Query(`SELECT i.number,i.title,i.severity,p.level,p.channel,p.sent_at,`+incidentRevision+` FROM pages p JOIN incidents i ON i.id=p.incident_id
 WHERE p.user_id=? AND p.acked_at IS NULL AND i.status='triggered' ORDER BY p.sent_at DESC, p.id DESC`, userID)
 	if err != nil {
 		return nil, err
@@ -104,7 +30,7 @@ WHERE p.user_id=? AND p.acked_at IS NULL AND i.status='triggered' ORDER BY p.sen
 	for rows.Next() {
 		var p pagedOut
 		var at string
-		if err = rows.Scan(&p.Number, &p.Title, &p.Severity, &p.Level, &p.Channel, &at); err != nil {
+		if err = rows.Scan(&p.Number, &p.Title, &p.Severity, &p.Level, &p.Channel, &at, &p.Revision); err != nil {
 			return nil, err
 		}
 		p.SentAt = stampMillis(at)
@@ -159,7 +85,8 @@ func (s *Server) getOverviewIncidents(c *Ctx) (any, error) {
 	return out, rows.Err()
 }
 
-// getOverviewMe is GET /overview/me: the "For you" row, what waits for this person.
+// getOverviewMe is GET /overview/me: the "For you" row, what waits for this person. The unread count and
+// the newest notice tell the shell, which polls this, when to ask for the inbox again.
 func (s *Server) getOverviewMe(c *Ctx) (any, error) {
 	paged, err := pagedFor(c.DB, c.User.ID)
 	if err != nil {
@@ -179,8 +106,8 @@ func (s *Server) getOverviewMe(c *Ctx) (any, error) {
 		mine = append(mine, o)
 	}
 	rows.Close()
-	var unread int
-	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, c.User.ID).Scan(&unread); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	unread, newest, err := c.Unread()
+	if err != nil {
 		return nil, err
 	}
 	now := c.Now().UTC().Truncate(time.Minute)
@@ -204,5 +131,5 @@ func (s *Server) getOverviewMe(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "onCallNow": onCall, "nextShift": next, "reviews": reviews, "actionItems": items}, nil
+	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "newestNotification": newest, "onCallNow": onCall, "nextShift": next, "reviews": reviews, "actionItems": items}, nil
 }

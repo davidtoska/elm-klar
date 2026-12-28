@@ -6,7 +6,6 @@ may not read the ledger (sales) asks for the receivables and "For you" only. An 
 gets an empty state with two actions in place of the charts.
 -}
 
-import Api
 import Api.Dashboard as D
 import Copy
 import Copy.Bills as B
@@ -70,19 +69,19 @@ type Tile
 
 
 type Msg
-    = GotCash (Result Api.Failure D.Cash)
-    | GotReceivables (Result Api.Failure D.Receivables)
-    | GotVat (Result Api.Failure D.Vat)
-    | GotResult (Result Api.Failure D.ResultTile)
-    | GotBank (Result Api.Failure D.Bank)
-    | GotInvoiced (Result Api.Failure D.Invoiced)
-    | GotMonths (Result Api.Failure D.Months)
-    | GotAged (Result Api.Failure D.Aged)
-    | GotForecast (Result Api.Failure D.Forecast)
-    | GotClasses (Result Api.Failure D.Classes)
-    | GotForYou (Result Api.Failure D.ForYou)
-    | GotPayables (Result Api.Failure D.Payables)
-    | GotClose (Result Api.Failure D.CloseStatus)
+    = GotCash (Result Remote.Problem D.Cash)
+    | GotReceivables (Result Remote.Problem D.Receivables)
+    | GotVat (Result Remote.Problem D.Vat)
+    | GotResult (Result Remote.Problem D.ResultTile)
+    | GotBank (Result Remote.Problem D.Bank)
+    | GotInvoiced (Result Remote.Problem D.Invoiced)
+    | GotMonths (Result Remote.Problem D.Months)
+    | GotAged (Result Remote.Problem D.Aged)
+    | GotForecast (Result Remote.Problem D.Forecast)
+    | GotClasses (Result Remote.Problem D.Classes)
+    | GotForYou (Result Remote.Problem D.ForYou)
+    | GotPayables (Result Remote.Problem D.Payables)
+    | GotClose (Result Remote.Problem D.CloseStatus)
     | Reload Tile
     | SelectMonth Int
     | SelectAged Int
@@ -137,7 +136,7 @@ init permissions =
     )
 
 
-get : String -> Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
+get : String -> Decoder a -> (Result Remote.Problem a -> Msg) -> Cmd Msg
 get name decoder toMsg =
     Ui.get ("/api/reports/dashboard/" ++ name) decoder toMsg
 
@@ -257,7 +256,7 @@ update msg model =
                     ( model, Cmd.none, NoEffect )
 
 
-settle : Remote a -> Result Api.Failure a -> (Remote a -> Model) -> ( Model, Cmd Msg, Effect )
+settle : Remote a -> Result Remote.Problem a -> (Remote a -> Model) -> ( Model, Cmd Msg, Effect )
 settle old result set =
     let
         ( next, effect ) =

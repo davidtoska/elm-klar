@@ -1,10 +1,13 @@
 module Types exposing
-    ( Model
+    ( Mark
+    , Model
     , Msg(..)
     , SessionState(..)
     , context
     , draftFor
     , draftTaken
+    , isOfPage
+    , isOfSession
     , languageOf
     , localeOf
     , recentAfter
@@ -16,18 +19,19 @@ module Types exposing
 `AppView` use. Nothing here updates anything.
 -}
 
-import Api exposing (Failure, Session)
+import Api exposing (Session)
 import Api.Views
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
-import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
@@ -66,13 +70,25 @@ type SessionState
     | SignedIn Session
 
 
+{-| `keys` are for the writes of the frame itself (the way out, the preferences, the current project); a page
+has its own. `person` counts the people who have used this page, `signIns` the sessions and `sequence` the pages
+opened: every command carries them (see `Main.update`). `owner` is the last one signed in, whose draft and dialogs wait for them,
+and `leaving` says that a sign-out is on its way. `browser` is the language and the look of somebody who has
+chosen none.
+-}
 type alias Model =
     { key : Nav.Key
     , seed : String
+    , keys : KlarApi.Keys
+    , person : Int
+    , signIns : Int
+    , owner : Maybe Int
+    , leaving : Bool
     , route : Route
     , query : String
     , shell : AppShell.State Entry
     , settings : Settings
+    , browser : Settings
     , session : SessionState
     , signIn : SignIn.Model
     , userMenu : Menu.State
@@ -95,21 +111,26 @@ type alias Model =
     }
 
 
+type alias Mark =
+    { person : Int, signIns : Int, sequence : Int }
+
+
 type Msg
-    = ShellMsg AppShell.Msg
-    | SessionReply (Result Failure Session)
+    = From Mark Msg
+    | ShellMsg AppShell.Msg
+    | SessionReply (Result Remote.Problem Session)
     | SignInMsg SignIn.Msg
     | SignOut
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
-    | SignedOutReply (Result Failure ())
+    | SignedOutReply (KlarApi.Reply ())
     | UserMenuMsg Menu.Msg
     | SwitchDemoUser String
-    | SwitchedUser (Result Failure Session)
+    | SwitchedUser (Result Remote.Problem Session)
     | IssuesMsg IssuesT.Msg
     | MyMsg IssuesT.Msg
     | ViewsMsg Views.Msg
-    | ViewsLoaded (Result Failure (List Api.Views.Record))
+    | ViewsLoaded (Result Remote.Problem (List Api.Views.Record))
     | IssueMsg Issue.Msg
     | IssueFormMsg IssueForm.Msg
     | QuickMsg QuickCreate.Msg
@@ -123,7 +144,7 @@ type Msg
     | FocusSearch
     | UndoNewest
     | SearchMsg Search.Msg
-    | ProjectStored (Maybe String) (Result Failure ())
+    | ProjectStored (Maybe String) (KlarApi.Reply ())
     | NoOp
     | ProjectsMsg Projects.Msg
     | SprintsMsg SprintsT.Msg
@@ -140,10 +161,128 @@ type Msg
     | RefreshPage
     | RefreshAskMsg ConfirmDialog.Msg
     | RefreshAnyway
-    | PreferencesSaved (Result Failure D.Value)
+    | PreferencesSaved (KlarApi.Reply ())
     | DismissNotice
     | RefusalMsg Toast.Msg
     | Tick Time.Posix
+
+
+{-| Whether a message is of a page, which begins anew each time it is opened (`Driver.enterRoute`).
+-}
+isOfPage : Msg -> Bool
+isOfPage msg =
+    case msg of
+        IssuesMsg _ ->
+            True
+
+        MyMsg _ ->
+            True
+
+        ViewsMsg _ ->
+            True
+
+        IssueMsg _ ->
+            True
+
+        IssueFormMsg _ ->
+            True
+
+        SearchMsg _ ->
+            True
+
+        ProjectsMsg _ ->
+            True
+
+        SprintsMsg _ ->
+            True
+
+        BoardMsg _ ->
+            True
+
+        BacklogMsg _ ->
+            True
+
+        DashboardMsg _ ->
+            True
+
+        VelocityMsg _ ->
+            True
+
+        WorkspaceMsg _ ->
+            True
+
+        LogsMsg _ ->
+            True
+
+        AdminMsg _ ->
+            True
+
+        AccountMsg _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a message is about what the person who is signed in sees, and not about the frame, which is
+the same for everybody. The keys of the frame are settled whoever asked.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        From _ inner ->
+            isOfSession inner
+
+        ShellMsg _ ->
+            False
+
+        SessionReply _ ->
+            False
+
+        SignInMsg _ ->
+            False
+
+        LinkClicked _ ->
+            False
+
+        GuardMsg _ ->
+            False
+
+        SignedOutReply _ ->
+            False
+
+        UserMenuMsg _ ->
+            False
+
+        SwitchedUser _ ->
+            False
+
+        ShortcutMsg _ ->
+            False
+
+        HelpMsg _ ->
+            False
+
+        ProjectStored _ _ ->
+            False
+
+        PreferencesSaved _ ->
+            False
+
+        RefreshAskMsg _ ->
+            False
+
+        RefusalMsg _ ->
+            False
+
+        NoOp ->
+            False
+
+        Tick _ ->
+            False
+
+        _ ->
+            True
 
 
 localeOf : Model -> Locale

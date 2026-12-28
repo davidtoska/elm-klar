@@ -315,8 +315,9 @@ func (a *application) googleAction(ctx context.Context, email, action, method st
 			return nil, err
 		}
 		defer tx.Rollback()
+		// The calendar itself does not count: chosen again after a lost answer, it is there already.
 		var count int
-		if err = tx.QueryRow("SELECT count(*) FROM google_streams WHERE email=?", email).Scan(&count); err != nil {
+		if err = tx.QueryRow("SELECT count(*) FROM google_streams WHERE email=? AND remote_id<>?", email, remote).Scan(&count); err != nil {
 			return nil, err
 		}
 		if count >= 25 {

@@ -17,11 +17,14 @@ from `update` when the retry works.
 import Array exposing (Array)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Decode as Decode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as Api
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
+import Klar.ErrorState as ErrorState
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -549,7 +552,12 @@ view playground locale model =
                 { title = "Server lists"
                 , description = "A table, a filter bar and saved views over rows that live on a server, with no glue in the application: Klar.ServerList compares the query, goes back to page 1, tickets the requests and drops late answers. Make the server slow, jumble the answers or let it fail."
                 }
-                [ Doc.configuredSection playground [] "An inbox" "" [ inbox playground locale model ]
+                [ Doc.configuredSection playground
+                    [ "Api" ]
+                    "The answers of a klar-go server"
+                    "Klar.Api makes the requests and reads every answer; the application sends them. A failure is a Remote.Problem, drawn as it is, with the server's own text when it gave one. These are read here from answers written by hand, with no server."
+                    (List.map (viewAnswer locale) answers)
+                , Doc.configuredSection playground [] "An inbox" "" [ inbox playground locale model ]
                 , Doc.configuredSection playground
                     []
                     "States of a list with pages"
@@ -600,6 +608,37 @@ view playground locale model =
             ]
         , overlays = [ Toast.view ToastMsg (Options.klarToast playground (List.concat [ Config.keep playground "Toast" "settings" (Toast.settings (Settings.withLocale locale Settings.default)) ])) model.toasts ]
         }
+
+
+{-| Answers as an adapter hands them to `Api.read`, each with the code that makes it.
+-}
+answers : List { title : String, code : String, answer : Api.Answer }
+answers =
+    [ { title = "A refusal with a text"
+      , code = "Api.read orderDecoder (Api.Answered 409 \"{\\\"code\\\":\\\"shipped\\\",\\\"message\\\":\\\"The order has shipped.\\\"}\")"
+      , answer = Api.Answered 409 "{\"code\":\"shipped\",\"message\":\"The order has shipped.\"}"
+      }
+    , { title = "The page of a proxy"
+      , code = "Api.read orderDecoder (Api.Answered 502 \"<html>Bad gateway</html>\")"
+      , answer = Api.Answered 502 "<html>Bad gateway</html>"
+      }
+    , { title = "No contact"
+      , code = "Api.read orderDecoder Api.NoAnswer"
+      , answer = Api.NoAnswer
+      }
+    ]
+
+
+viewAnswer : Locale -> { title : String, code : String, answer : Api.Answer } -> Html Msg
+viewAnswer locale shown =
+    Doc.example { title = shown.title, description = Nothing, code = Just shown.code }
+        (case Api.read (Decode.succeed ()) shown.answer of
+            Err problem ->
+                ErrorState.view [ ErrorState.compact, ErrorState.polite, ErrorState.settings (Settings.withLocale locale Settings.default) ] problem
+
+            Ok () ->
+                Text.paragraph "Read"
+        )
 
 
 inbox : Config.Config -> Locale -> Model -> Html Msg

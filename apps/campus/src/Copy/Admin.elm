@@ -27,6 +27,7 @@ module Copy.Admin exposing
     , newUser
     , noEvents
     , noUsers
+    , preference
     , revertBatch
     , revertHint
     , reverted
@@ -47,7 +48,9 @@ school (bruker, rolle, revisjonslogg) is fixed by the plan; a record of what was
 -}
 
 import Copy.People as People
+import Copy.Shell as Shell
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Theme as Theme
 import Plural
 
 
@@ -372,6 +375,67 @@ fieldName locale field =
             People.fieldName locale other
 
 
+{-| One changed preference in the words of the settings page: the server keeps the codes. Nothing for any other field.
+-}
+preference : Locale -> { field : String, from : String, to : String } -> Maybe { label : String, from : String, to : String }
+preference locale { field, from, to } =
+    let
+        told label word =
+            Just { label = label, from = word from, to = word to }
+    in
+    case field of
+        "locale" ->
+            told (Shell.language locale)
+                (\code ->
+                    case code of
+                        "nb" ->
+                            Shell.norwegian locale
+
+                        "en" ->
+                            Shell.english locale
+
+                        _ ->
+                            code
+                )
+
+        "mode" ->
+            told (Shell.appearance locale)
+                (\code ->
+                    case code of
+                        "light" ->
+                            Shell.modeLight locale
+
+                        "dark" ->
+                            Shell.modeDark locale
+
+                        "system" ->
+                            Shell.modeSystem locale
+
+                        _ ->
+                            code
+                )
+
+        "density" ->
+            told (Shell.density locale)
+                (\code ->
+                    case code of
+                        "compact" ->
+                            Shell.densityName locale Theme.Compact
+
+                        "normal" ->
+                            Shell.densityName locale Theme.Normal
+
+                        "comfortable" ->
+                            Shell.densityName locale Theme.Comfortable
+
+                        _ ->
+                            code
+                )
+
+        _ ->
+            Nothing
+
+
 {-| What an entry is about, by the name of its `entity` column.
 -}
 entityName : Locale -> String -> String
@@ -446,8 +510,15 @@ entityName locale entity =
         "followup" ->
             say locale "Fraværsoppfølging" "Absence follow-up"
 
-        "saved_views" ->
+        "savedViews" ->
             say locale "Lagrede visninger" "Saved views"
+
+        "saved_views" ->
+            -- what the lines before migration 19 are kept under
+            say locale "Lagrede visninger (eldre)" "Saved views (older)"
+
+        "preferences" ->
+            say locale "Innstillinger" "Preferences"
 
         _ ->
             entity
@@ -492,7 +563,7 @@ actionWord locale word =
             say locale "Elevnotat" "Student note"
 
         "views" ->
-            say locale "Lagrede visninger" "Saved views"
+            entityName locale "saved_views"
 
         "payment" ->
             say locale "Betaling" "Payment"

@@ -5,13 +5,14 @@ After a sign-in with a one-time password it is the whole page: the server answer
 else until the person has a password of their own.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Out(..))
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form.Layout as FormLayout
@@ -33,7 +34,7 @@ type alias Model =
     , saving : Bool
     , errors : Dict String String
     , problem : Maybe String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
@@ -42,25 +43,25 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | AgainMsg PasswordInput.Msg
     | Save
-    | Saved (Result Failure ())
+    | Saved (KlarApi.Reply ())
     | NoOp
 
 
 {-| `first` is true after a sign-in with a one-time password.
 -}
 type alias Config =
-    { settings : Settings, keySeed : String, first : Bool }
+    { settings : Settings, first : Bool }
 
 
-init : Model
-init =
+init : KlarApi.Keys -> Model
+init keys =
     { current = PasswordInput.init "password-current"
     , password = PasswordInput.init "password-new"
     , again = PasswordInput.init "password-again"
     , saving = False
     , errors = Dict.empty
     , problem = Nothing
-    , writes = Api.noWrites
+    , keys = keys
     }
 
 
@@ -174,53 +175,59 @@ update config msg model =
                                    )
                             )
 
-                    ( key, writes ) =
-                        Api.keyFor config.keySeed "password" body model.writes
+                    ( keys, cmd ) =
+                        Api.write locale { method = "PUT", url = "/api/me/password", body = Just body } (D.succeed ()) Saved model.keys
                 in
                 ( { model
                     | saving = True
                     , errors = Dict.empty
                     , problem = Nothing
-                    , writes = writes
+                    , keys = keys
                     , current = PasswordInput.hide model.current
                     , password = PasswordInput.hide model.password
                     , again = PasswordInput.hide model.again
                   }
-                , Api.send locale "PUT" "/api/me/password" key body (D.succeed ()) Saved
+                , cmd
                 , []
                 )
 
-        Saved (Ok ()) ->
-            ( { init | writes = Api.settleWrite (Ok ()) model.writes }
-            , Cmd.none
-            , Notify Theme.Success (t "Det nye passordet er lagret." "Your new password is saved.")
-                :: (if config.first then
-                        [ SignedIn ]
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( init keys
+                    , Cmd.none
+                    , Notify Theme.Success (t "Det nye passordet er lagret." "Your new password is saved.")
+                        :: (if config.first then
+                                [ SignedIn ]
 
-                    else
+                            else
+                                []
+                           )
+                    )
+
+                ( keys, Err failure ) ->
+                    let
+                        errors =
+                            KlarApi.fields failure
+                    in
+                    ( { model
+                        | saving = False
+                        , keys = keys
+                        , errors = errors
+                        , problem =
+                            if Dict.isEmpty errors then
+                                Just (Ui.explain locale failure)
+
+                            else
+                                Nothing
+                      }
+                    , toField errors
+                    , if KlarApi.sessionEnded failure then
+                        [ SessionEnded ]
+
+                      else
                         []
-                   )
-            )
-
-        Saved (Err failure) ->
-            ( { model
-                | saving = False
-                , writes = Api.settleWrite (Err failure) model.writes
-                , errors = failure.fields
-                , problem =
-                    if Dict.isEmpty failure.fields then
-                        Just failure.message
-
-                    else
-                        Nothing
-              }
-            , toField failure.fields
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+                    )
 
         NoOp ->
             ( model, Cmd.none, [] )

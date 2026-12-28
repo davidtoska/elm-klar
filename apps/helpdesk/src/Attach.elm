@@ -18,14 +18,17 @@ import File exposing (File)
 import Html exposing (Html)
 import Http
 import Klar
+import Klar.Api as KlarApi
 import Klar.Ids as Ids
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.UploadQueue as UploadQueue
 
 
 type alias State =
-    { owner : String
+    { keys : KlarApi.Keys
+    , owner : String
     , ticket : Maybe Int
     , queue : UploadQueue.State
     , entries : List Entry
@@ -54,16 +57,17 @@ type Msg
     | Add (List File)
     | Retry Int
     | Progress Int Int Http.Progress
-    | Uploaded String Int Int (Result Api.Failure Attachment)
+    | Uploaded String Int Int (Result Remote.Problem Attachment)
     | Cancel Int
     | Remove Int
-    | Removed (Result Api.Failure ())
+    | Removed (KlarApi.Reply ())
     | NoOp
 
 
-init : String -> Maybe Int -> State
-init owner ticket =
-    { owner = owner
+init : KlarApi.Keys -> String -> Maybe Int -> State
+init keys owner ticket =
+    { keys = keys
+    , owner = owner
     , ticket = ticket
     , queue = UploadQueue.init (queueId owner)
     , entries = []
@@ -102,12 +106,12 @@ load unsent state =
     { state | entries = List.indexedMap entry unsent, next = state.next + List.length unsent, open = not (List.isEmpty unsent) }
 
 
-{-| The rows go on from the numbers of an earlier queue: a number is part of the idempotency key
-of its upload, and a key used for one file is refused for another.
+{-| The queue goes on from an earlier one: with its keys, and with row numbers that no answer to a row of
+the earlier one can be taken for.
 -}
 after : State -> State -> State
 after earlier state =
-    { state | next = max state.next earlier.next }
+    { state | keys = earlier.keys, next = max state.next earlier.next }
 
 
 {-| After the files were sent.
@@ -170,10 +174,10 @@ tracker state entry =
     "file-" ++ state.owner ++ "-" ++ String.fromInt entry.id ++ "-" ++ String.fromInt entry.attempt
 
 
-{-| `seed` starts the idempotency keys. The `Bool` says the session has ended.
+{-| The `Bool` says the session has ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     let
         focusQueue =
             Klar.focus (queueId state.owner) NoOp
@@ -188,25 +192,34 @@ update l seed msg state =
 
         Add files ->
             let
-                entry i file =
-                    { id = state.next + i
-                    , info = { name = File.name file, size = File.size file, mime = File.mime file }
-                    , file = Just file
-                    , key = seed ++ "-file-" ++ state.owner ++ "-" ++ String.fromInt (state.next + i)
-                    , attempt = 0
-                    , stored = Nothing
-                    , failed = False
-                    , status = UploadQueue.pending
-                    }
+                -- Every file gets its own key, and keeps it for the retries.
+                add file ( before, added ) =
+                    let
+                        ( next, key ) =
+                            KlarApi.newKey before
+                    in
+                    ( next
+                    , { id = state.next + List.length added
+                      , info = { name = File.name file, size = File.size file, mime = File.mime file }
+                      , file = Just file
+                      , key = key
+                      , attempt = 0
+                      , stored = Nothing
+                      , failed = False
+                      , status = UploadQueue.pending
+                      }
+                        :: added
+                    )
 
-                added =
-                    List.indexedMap entry files
+                ( keys, reversed ) =
+                    List.foldl add ( state.keys, [] ) files
 
                 ( started, cmds ) =
-                    List.map (start l state) added |> List.unzip
+                    List.reverse reversed |> List.map (start l state) |> List.unzip
             in
             ( { state
-                | entries = state.entries ++ started
+                | keys = keys
+                , entries = state.entries ++ started
                 , next = state.next + List.length files
                 , queue = UploadQueue.clear state.queue
               }
@@ -265,13 +278,13 @@ update l seed msg state =
                                     }
 
                                 Err error ->
-                                    { e | failed = True, status = UploadQueue.failed (Api.fieldProblem "file" error) }
+                                    { e | failed = True, status = UploadQueue.failed error }
                     )
                     state
                 , Cmd.none
                 , case result of
                     Err error ->
-                        Api.expired error
+                        KlarApi.sessionEnded error
 
                     Ok _ ->
                         False
@@ -284,25 +297,40 @@ update l seed msg state =
             )
 
         Remove id ->
-            ( { state | entries = List.filter (\e -> e.id /= id) state.entries }
+            let
+                ( next, removing ) =
+                    case List.filter (\e -> e.id == id) state.entries |> List.filterMap .stored of
+                        stored :: _ ->
+                            Attachments.remove l stored Removed state
+
+                        [] ->
+                            ( state, Cmd.none )
+            in
+            ( { next | entries = List.filter (\e -> e.id /= id) state.entries }
             , Cmd.batch
                 [ stop id state
-                , List.filter (\e -> e.id == id) state.entries
-                    |> List.filterMap .stored
-                    |> List.map (\stored -> Attachments.remove l (seed ++ "-unfile-" ++ String.fromInt stored) stored Removed)
-                    |> Cmd.batch
+                , removing
                 , UploadQueue.focusNext state.queue Ids.int (List.map toUpload state.entries) id NoOp
                 ]
             , False
             )
 
-        Removed (Err error) ->
+        Removed reply ->
             -- The row is gone either way: an unsent file nobody sends is deleted by the server
             -- later, and one that is already gone needs nothing.
-            ( state, Cmd.none, Api.expired error )
+            let
+                ( next, result ) =
+                    Api.settle reply state
+            in
+            ( next
+            , Cmd.none
+            , case result of
+                Err error ->
+                    KlarApi.sessionEnded error
 
-        Removed (Ok ()) ->
-            ( state, Cmd.none, False )
+                Ok () ->
+                    False
+            )
 
         NoOp ->
             ( state, Cmd.none, False )

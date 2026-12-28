@@ -4,9 +4,9 @@ module Page.LogSections exposing (lookup, search)
 (the select is `serverSearch`) and the name of the one section the address names.
 -}
 
-import Api
 import Context exposing (Context)
 import Json.Decode as Decode
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Ui
 import Url.Builder
@@ -14,7 +14,7 @@ import Url.Builder
 
 {-| Up to eight sections of the current term whose name or course matches `typed`.
 -}
-search : Context -> String -> (Result Api.Failure (List (Select.Option Int)) -> msg) -> Cmd msg
+search : Context -> String -> (Result Remote.Problem (List (Select.Option Int)) -> msg) -> Cmd msg
 search context typed toMsg =
     Ui.get context.settings
         (Url.Builder.absolute [ "api", "sections" ] [ Url.Builder.int "pageSize" 8, Url.Builder.string "sort" "name", Url.Builder.string "q" typed ])
@@ -24,7 +24,7 @@ search context typed toMsg =
 
 {-| The option of one section by id, so the select shows its name when the address has `section=`.
 -}
-lookup : Context -> Int -> (Result Api.Failure (Select.Option Int) -> msg) -> Cmd msg
+lookup : Context -> Int -> (Result Remote.Problem (Select.Option Int) -> msg) -> Cmd msg
 lookup context id toMsg =
     Ui.get context.settings (Url.Builder.absolute [ "api", "sections", String.fromInt id ] []) option toMsg
 

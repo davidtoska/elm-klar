@@ -1,11 +1,11 @@
-module Views exposing (Env, Model, Msg, Result_(..), attributes, init, received, sync)
+module Views exposing (Env, Model, Msg(..), Result_(..), attributes, body, init, received, sync)
 
 {-| The saved views of a list, kept by the server (`P/views/{list}`): the person's own, and the ones
 the whole organisation has, which are locked and named in the language of the person. A list page
 calls `sync` with every step of its `ServerList` and gives the reply to `received`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Copy.Find as T
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
@@ -22,15 +22,16 @@ type alias Env =
     { scope : String -> String, locale : Locale, seed : String }
 
 
-{-| `locale`: the language the views were asked for in; the names of the shared ones follow it.
+{-| `locale`: the language the views were asked for in; the names of the shared ones follow it. `turn` is
+the number of the latest question, read or save, and only its answer counts. `saving`: that question is a save.
 -}
 type alias Model =
-    { locale : Maybe Locale, state : Remote (), sequence : Int }
+    { locale : Maybe Locale, state : Remote (), turn : Int, saving : Bool }
 
 
 type Msg
-    = Loaded (Result Failure (List SavedView))
-    | Stored (Result Failure (List SavedView))
+    = Loaded Int (Result Remote.Problem (List SavedView))
+    | Stored Int (Result Remote.Problem (List SavedView))
     | Retry
 
 
@@ -43,64 +44,94 @@ type Result_
 
 init : Model
 init =
-    { locale = Nothing, state = Remote.NotAsked, sequence = 0 }
+    { locale = Nothing, state = Remote.NotAsked, turn = 0, saving = False }
 
 
 {-| Stores what the step wants kept, or reads the views when this language has none yet.
-`save` is `step.save` and `all` the views of the list after the step.
+`save` is `step.save` and `all` the views of the list after the step. A save replaces the whole list, so
+none is sent before the views have come, and they are not read while a save is on its way.
 -}
 sync : Env -> String -> Maybe (List SavedView) -> List SavedView -> Model -> ( Model, Cmd Msg )
 sync env list save all model =
-    case save of
-        Just own ->
-            ( { model | sequence = model.sequence + 1 }
-            , Api.change (env.seed ++ "-views-" ++ list ++ "-" ++ String.fromInt (model.sequence + 1))
+    let
+        turn =
+            model.turn + 1
+    in
+    case ( save, Remote.toMaybe model.state ) of
+        ( Just changed, Just () ) ->
+            ( { model | turn = turn, saving = True }
+            , Api.change (env.seed ++ "-views-" ++ list ++ "-" ++ String.fromInt turn)
                 "PUT"
                 (env.scope ("views/" ++ list))
-                (Just (E.object [ ( "views", E.list SavedViews.encode own ), ( "default", E.string (defaultOf all) ) ]))
+                (Just (body changed all))
                 (decoder env.locale)
-                Stored
+                (Stored turn)
             )
 
-        Nothing ->
-            if model.locale == Just env.locale then
+        _ ->
+            if model.locale == Just env.locale || model.saving then
                 ( model, Cmd.none )
 
             else
-                ( { model | locale = Just env.locale, state = Remote.refresh model.state }
-                , Api.get (env.scope ("views/" ++ list)) (decoder env.locale) Loaded
+                ( { model | locale = Just env.locale, state = Remote.Loading, turn = turn }
+                , Api.get (env.scope ("views/" ++ list)) (decoder env.locale) (Loaded turn)
                 )
 
 
-{-| `Show`: give the views to the list. `Again`: run `sync` once more. A change the server refused is
-read back, so that the list never shows a view that is not kept.
+{-| What is kept: the person's own views (a step gives the locked ones too), and which of them all is the default.
+-}
+body : List SavedView -> List SavedView -> E.Value
+body changed all =
+    E.object
+        [ ( "views", E.list SavedViews.encode (List.filter (not << .isLocked) changed) )
+        , ( "default", E.string (defaultOf all) )
+        ]
+
+
+{-| `Show`: give the views to the list. `Again`: run `sync` once more. After a save that was refused or not
+answered the list keeps what the person made, and says that it may not be what is kept: Retry reads the stored views
+again, and the next save sends them all.
 -}
 received : Msg -> Model -> ( Model, Result_ )
 received msg model =
     case msg of
-        Loaded (Ok views) ->
-            ( { model | state = Remote.Loaded () }, Show views )
-
-        Stored (Ok _) ->
-            ( { model | state = Remote.Loaded () }, Stay )
-
         Retry ->
             ( { model | locale = Nothing }, Again )
 
-        Loaded (Err failure) ->
-            failed failure model
+        Loaded turn result ->
+            answered turn result Show model
 
-        Stored (Err failure) ->
-            failed failure model
+        Stored turn result ->
+            -- The language may have changed while the save was on its way.
+            answered turn result (\_ -> Again) model
 
 
-failed : Failure -> Model -> ( Model, Result_ )
+answered : Int -> Result Remote.Problem (List SavedView) -> (List SavedView -> Result_) -> Model -> ( Model, Result_ )
+answered turn result good model =
+    case result of
+        Ok views ->
+            if turn == model.turn then
+                ( { model | state = Remote.Loaded (), saving = False }, good views )
+
+            else
+                ( model, Stay )
+
+        Err failure ->
+            if turn == model.turn || Api.endsSession failure then
+                failed failure { model | saving = False }
+
+            else
+                ( model, Stay )
+
+
+failed : Remote.Problem -> Model -> ( Model, Result_ )
 failed failure model =
-    if failure.status == 401 then
-        ( model, SignedOut )
+    if Api.endsSession failure then
+        -- The one who signs in reads them again.
+        ( { model | locale = Nothing, state = Remote.NotAsked }, SignedOut )
 
     else
-        ( { model | state = Remote.settle model.state (Err (Api.failureProblem failure)) }, Stay )
+        ( { model | state = Remote.settle model.state (Err failure) }, Stay )
 
 
 attributes : Settings -> (Msg -> msg) -> Model -> List (SavedViews.Attribute msg)

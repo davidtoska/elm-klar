@@ -15,14 +15,14 @@ server messages on the field that caused them, and a stale version (409): the pe
 latest version and makes the change again.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Vehicles as Vehicles exposing (Detail)
 import Context exposing (Context)
 import Copy.Vehicles as Words
 import Html exposing (Html)
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -52,20 +52,18 @@ type alias Model =
     , base : Remote Detail
     , depots : Remote (List Api.Depot)
     , stale : Bool
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | GotDetail (Result Failure Detail)
+    | GotDetail (Result Remote.Problem Detail)
     | RetryDetail
-    | GotDepots (Result Failure (List Api.Depot))
+    | GotDepots (Result Remote.Problem (List Api.Depot))
     | RetryDepots
     | Save
-    | Saved Submission.Ticket (Result Failure Detail)
+    | Saved Submission.Ticket (KlarApi.Reply Detail)
     | TakeLatest
     | Focused
 
@@ -83,9 +81,7 @@ init seed mode =
                     Remote.Loading
       , depots = Remote.Loading
       , stale = False
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       }
     , Cmd.batch
         [ Api.get "/api/depots" Api.depotsDecoder GotDepots
@@ -119,14 +115,14 @@ dirty model =
 saved : Msg -> Maybe Detail
 saved msg =
     case msg of
-        Saved _ (Ok detail) ->
-            Just detail
+        Saved _ reply ->
+            Result.toMaybe (KlarApi.result reply)
 
         _ ->
             Nothing
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotDetail (Err f) ->
@@ -135,8 +131,8 @@ failure msg =
         GotDepots (Err f) ->
             Just f
 
-        Saved _ (Err f) ->
-            Just f
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -164,7 +160,7 @@ update ctx msg model =
             )
 
         GotDetail (Err f) ->
-            ( { model | base = Remote.settle model.base (Err (Api.failureProblem f)) }, Cmd.none )
+            ( { model | base = Remote.settle model.base (Err f) }, Cmd.none )
 
         RetryDetail ->
             case model.mode of
@@ -175,7 +171,7 @@ update ctx msg model =
                     ( model, Cmd.none )
 
         GotDepots result ->
-            ( { model | depots = Remote.settle model.depots (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | depots = Remote.settle model.depots result }, Cmd.none )
 
         RetryDepots ->
             ( { model | depots = Remote.refresh model.depots }, Api.get "/api/depots" Api.depotsDecoder GotDepots )
@@ -198,38 +194,31 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\d -> Words.saved ctx.locale d.row.plate) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\d -> Words.saved ctx.locale d.row.plate) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok detail ->
-                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing, stale = False }, Cmd.map FormMsg cmd )
+                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, stale = False }, Cmd.map FormMsg cmd )
 
                 Err f ->
-                    if f.status == 409 && f.code == "conflict" then
+                    if KlarApi.code f == "conflict" then
                         -- the alert stands above the form, the button that was pressed below it
                         ( { answered | stale = True }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "vehicle-conflict-alert" Focused ] )
 
                     else
                         ( { answered | stale = False }, Cmd.map FormMsg cmd )
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 save : Context -> Model -> ( Model, Cmd Msg )
@@ -255,12 +244,6 @@ save ctx model =
                         Create ->
                             Nothing
 
-                body =
-                    Declaration.encode version request.values
-
-                ( key, remembered ) =
-                    Ui.attemptKey (model.seed ++ "-vehicle-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-
                 ( method, path ) =
                     case model.mode of
                         Edit id ->
@@ -268,13 +251,15 @@ save ctx model =
 
                         Create ->
                             ( "POST", "/api/vehicles" )
+
+                ( keys, cmd ) =
+                    Api.write ctx.locale
+                        { method = method, url = path, body = Just (Declaration.encode version request.values) }
+                        Vehicles.detailDecoder
+                        (Saved request.ticket)
+                        model.keys
             in
-            ( { next | attempt = remembered, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.send method path (Just key) (Just body) Vehicles.detailDecoder (Saved request.ticket)
-                ]
-            )
+            ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ] )
 
 
 view : Context -> Model -> Html Msg

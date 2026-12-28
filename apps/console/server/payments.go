@@ -439,12 +439,19 @@ func setPaymentSim(c *Ctx) (any, error) {
 	if !oneOf(in.Sim, paymentSims) {
 		return nil, c.Invalid("sim", "Choose one of: ok, declined, insufficientFunds, expiredCard.", "Velg en av: ok, declined, insufficientFunds, expiredCard.")
 	}
-	res, err := c.DB.Exec(`UPDATE subscriptions SET payment_sim=?,version=version+1 WHERE tenant_id=?`, in.Sim, id)
+	var before string
+	err = c.DB.QueryRow(`SELECT payment_sim FROM subscriptions WHERE tenant_id=?`, id).Scan(&before)
+	if err == sql.ErrNoRows {
+		return nil, c.NotFound()
+	}
 	if err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, c.NotFound()
+	if before == in.Sim {
+		return c.asItIs(map[string]any{"paymentSim": in.Sim}, nil)
+	}
+	if _, err := c.DB.Exec(`UPDATE subscriptions SET payment_sim=?,version=version+1 WHERE tenant_id=?`, in.Sim, id); err != nil {
+		return nil, err
 	}
 	if err := c.auditIn(id, "subscription.paymentSim", "subscription", id, c.User.Name+" set the payment demo to "+in.Sim, map[string]any{"sim": in.Sim}); err != nil {
 		return nil, err

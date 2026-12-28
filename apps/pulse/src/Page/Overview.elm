@@ -55,10 +55,10 @@ type Msg
     | PickPoint Int
     | TogglePause
     | Tick Time.Posix
-    | GotTile String (Result Api.Failure Tile)
-    | GotMatrix (Result Api.Failure Matrix)
-    | GotSeries Int String (Result Api.Failure Query)
-    | GotDeploys (Result Api.Failure (List OverviewDeploy))
+    | GotTile String (Result Remote.Problem Tile)
+    | GotMatrix (Result Remote.Problem Matrix)
+    | GotSeries Int String (Result Remote.Problem Query)
+    | GotDeploys (Result Remote.Problem (List OverviewDeploy))
     | Retry
     | RetryTile String
     | PickCell Int

@@ -6,8 +6,8 @@ and today in that zone. A person may choose another zone in Settings (`choose`);
 device is kept, to go back to.
 -}
 
-import Http
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Task
 import Time
 import Zone
@@ -27,8 +27,8 @@ type Msg
     = Tick Time.Posix
     | GotZone Time.Zone
     | GotZoneName Time.ZoneName
-    | GotDevice String (Result Http.Error Time.Zone)
-    | GotZoneEras String (Result Http.Error Time.Zone)
+    | GotDevice String (Result Problem Time.Zone)
+    | GotZoneEras String (Result Problem Time.Zone)
 
 
 {-| What the shell has to do about an answer.

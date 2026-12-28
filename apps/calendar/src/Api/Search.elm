@@ -4,9 +4,10 @@ module Api.Search exposing (Hits, Person, Room, fetch, isEmpty, minimum)
 may read.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Occurrences as Occurrences exposing (Occurrence)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -37,9 +38,10 @@ isEmpty hits =
     List.isEmpty hits.events && List.isEmpty hits.people && List.isEmpty hits.rooms
 
 
-fetch : String -> (Result Failure Hits -> msg) -> Cmd msg
+fetch : String -> (Result Problem Hits -> msg) -> Cmd msg
 fetch text toMsg =
-    Api.call { method = "GET", path = Builder.relative [ "api", "search" ] [ Builder.string "q" text ], key = Nothing, body = Nothing }
+    Api.get
+        (Builder.relative [ "api", "search" ] [ Builder.string "q" text ])
         decoder
         toMsg
 

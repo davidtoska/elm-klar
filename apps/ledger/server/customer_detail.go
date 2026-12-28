@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"time"
 )
 
@@ -131,52 +130,4 @@ func customerStatement(c *Ctx) (any, error) {
 		out.Items = append(out.Items, it)
 	}
 	return out, rows.Err()
-}
-
-// savedViewLists are the lists whose views a person may keep.
-var savedViewLists = map[string]bool{"journal": true, "customers": true, "invoices": true, "suppliers": true, "bills": true}
-
-type viewsBody struct {
-	Views json.RawMessage `json:"views"`
-}
-
-func getViews(c *Ctx) (any, error) {
-	list := c.r.PathValue("list")
-	if !savedViewLists[list] {
-		return nil, fail(404, "notFound", "Not found.")
-	}
-	var raw string
-	err := c.db.QueryRow(`SELECT json FROM saved_views WHERE user_id=? AND list=?`, c.user.ID, list).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return viewsBody{Views: json.RawMessage("null")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return viewsBody{Views: json.RawMessage(raw)}, nil
-}
-
-func putViews(c *Ctx) (any, error) {
-	list := c.r.PathValue("list")
-	if !savedViewLists[list] {
-		return nil, fail(404, "notFound", "Not found.")
-	}
-	var in viewsBody
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
-	if len(in.Views) == 0 {
-		return nil, fail(400, "badRequest", "The request body is not valid JSON for this request.")
-	}
-	if len(in.Views) > 64<<10 {
-		return nil, fail(413, "payloadTooLarge", "The request body is too large or unreadable.")
-	}
-	if _, err := c.db.Exec(`INSERT INTO saved_views(user_id,list,json,updated_at) VALUES(?,?,?,?)
- ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at`, c.user.ID, list, string(in.Views), c.stamp()); err != nil {
-		return nil, err
-	}
-	if err := c.audit("views.save", "views", 0, list); err != nil {
-		return nil, err
-	}
-	return in, nil
 }

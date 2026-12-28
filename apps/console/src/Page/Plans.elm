@@ -5,7 +5,6 @@ plans, the usage tiers and the price history of one plan, and a calculator that 
 the browser and asks the server's preview for the same number. Read-only; the editor is E5.
 -}
 
-import Api
 import Api.Billing as Billing
 import Api.Plans as Plans exposing (Plan, Preview)
 import Context exposing (Context, Out(..))
@@ -14,6 +13,7 @@ import Copy.PlanEdit as PlanTexts
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CardList as CardList
@@ -35,6 +35,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Pricing
 import Route
+import Transport
 import Ui
 import Url.Builder
 
@@ -54,13 +55,13 @@ type alias Model =
 
 
 type Msg
-    = GotPlans (Result Api.Failure (List Plan))
+    = GotPlans (Result Remote.Problem (List Plan))
     | CurrencyMsg (Select.Msg String)
     | ToggleCompare
     | PlanMsg (Select.Msg String)
     | MetricMsg (Select.Msg String)
     | QuantityMsg NumberInput.Msg
-    | GotPreview Int (Result Api.Failure Preview)
+    | GotPreview Int (Result Remote.Problem Preview)
     | TiersMsg Table.Msg
     | VersionsMsg Table.Msg
     | Retry
@@ -122,33 +123,22 @@ enter context model =
 
 fetch : Context -> Cmd Msg
 fetch context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Url.Builder.absolute [ "api", "plans" ] [ Url.Builder.int "pageSize" 50 ]
-        , key = ""
-        , body = Nothing
-        , decoder = Plans.listDecoder
-        , toMsg = GotPlans
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (Url.Builder.absolute [ "api", "plans" ] [ Url.Builder.int "pageSize" 50 ]) Plans.listDecoder) GotPlans
 
 
 preview : Context -> Model -> Cmd Msg
 preview context model =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = "/api/plans/price-preview"
-        , key = context.keySeed ++ "-calc-" ++ String.fromInt model.ticket
-        , body = Just (Plans.previewBody { plan = planOf model, metric = metricOf model, quantity = quantityOf model, currency = currencyOf model })
-        , decoder = Plans.previewDecoder
-        , toMsg = GotPreview model.ticket
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.query "/api/plans/price-preview"
+            (Plans.previewBody { plan = planOf model, metric = metricOf model, quantity = quantityOf model, currency = currencyOf model })
+            Plans.previewDecoder
+        )
+        (GotPreview model.ticket)
 
 
-ended : Api.Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -173,7 +163,7 @@ update context msg model =
             ( { model | plans = Remote.Loaded plans }, Cmd.none, [] )
 
         GotPlans (Err failure) ->
-            ( { model | plans = Remote.settle model.plans (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | plans = Remote.settle model.plans (Err failure) }, Cmd.none, ended failure )
 
         Retry ->
             ( { model | plans = Remote.refresh model.plans }, fetch context, [] )
@@ -247,7 +237,7 @@ update context msg model =
                         ( { model | preview = Remote.Loaded answer }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | preview = Remote.settle model.preview (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+                        ( { model | preview = Remote.settle model.preview (Err failure) }, Cmd.none, ended failure )
 
         TiersMsg inner ->
             let

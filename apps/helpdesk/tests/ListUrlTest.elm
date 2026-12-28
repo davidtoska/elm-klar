@@ -2,10 +2,12 @@ module ListUrlTest exposing (suite)
 
 import Api
 import Expect
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
 import Klar.ServerList as ServerList
 import Page.Tickets
 import Test exposing (Test, describe, test)
+import Url.Builder as Builder
 
 
 {-| The address the list asks the server for, from what the browser address holds.
@@ -25,13 +27,13 @@ url query =
     in
     step.requests
         |> List.head
-        |> Maybe.map (Api.listUrl "tickets" (Page.Tickets.fields Locale.en { queues = [], topics = [], users = [], tags = [] }) [ "status", "priority" ] [])
+        |> Maybe.map (KlarApi.listParams (Api.filterParams (Page.Tickets.fields Locale.en { queues = [], topics = [], users = [], tags = [] }) [ "status", "priority" ]) >> Builder.absolute [ "api", "tickets" ])
         |> Maybe.withDefault "no request"
 
 
 suite : Test
 suite =
-    describe "Api.listUrl"
+    describe "the address of the ticket list"
         [ test "the first request asks for page 1 of /api/tickets" <|
             \_ ->
                 url ""

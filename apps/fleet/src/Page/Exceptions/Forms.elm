@@ -6,7 +6,6 @@ window for a new attempt, a note, the route that takes a stop, a driver and a ve
 change of crew, an amount for a credit.
 -}
 
-import Api exposing (Failure)
 import Api.Exceptions exposing (Crew, Detail)
 import Context exposing (Context)
 import Copy.Exceptions as Words
@@ -21,6 +20,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Radio as Radio
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -112,7 +112,7 @@ setFields fields model =
 
 {-| Where a refused resolution is put right.
 -}
-focus : msg -> Failure -> Cmd msg
+focus : msg -> Remote.Problem -> Cmd msg
 focus =
     Refused.focus
         [ ( "resolution", "exception-resolution" )

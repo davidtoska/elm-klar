@@ -350,6 +350,13 @@ func (c *Ctx) versionIn() (int, error) {
 	return in.Version, err
 }
 
+// asItIs answers a write that finds things as it wants them, as a press repeated after a lost answer does: no
+// second row in the log and no raised version that somebody else has read.
+func (c *Ctx) asItIs(out any, err error) (any, error) {
+	c.NoAudit()
+	return out, err
+}
+
 func (c *Ctx) setActive(cur account, active bool, action, summary string) (any, error) {
 	if _, err := c.db.Exec("UPDATE users SET active=?,version=version+1,updated_at=? WHERE id=?", active, stamp(c.now()), cur.ID); err != nil {
 		return nil, err

@@ -85,6 +85,24 @@ test('a move held with the keyboard over two polls lands where it is dropped', a
   assert.deepEqual(problems(), []);
 });
 
+test('a mark that gets no answer is told, and the inbox shows what the server has', async () => {
+  await open(quiet, 'ada@example.com', 'workplace');
+  const made = await send('POST', 'api/events', { title: 'Lost mark', start: '2027-03-13T10:00', end: '2027-03-13T10:30', zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] });
+  assert.equal(made.status, 201);
+  await open(quiet, 'cleo@example.com', 'events');
+  await page.wait(`${count} >= 1`, 'one unread');
+  const before = await page.evaluate(count);
+  await page.click(bell);
+  await page.wait(`${text}.includes('Lost mark')`, 'the notification');
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*/api/notifications/read*'] });
+  await page.click('#bell-center button', 'Mark loaded as read');
+  await page.wait(`${text}.includes('It is not certain that the notifications were changed')`, 'the reason');
+  assert.equal(await page.evaluate(count), before, 'the server has them unread');
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  page.errors.splice(0); // the blocked address
+});
+
 test('the bell opens a notification, marks all as read and pauses; in Norwegian on a phone', async () => {
   await open(quiet, 'ada@example.com', 'workplace');
   for (const n of [1, 2]) {

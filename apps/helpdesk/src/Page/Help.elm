@@ -25,7 +25,7 @@ type alias State =
 
 
 type Msg
-    = Got String (Result Api.Failure Kb.Public)
+    = Got String (Result Remote.Problem Kb.Public)
     | Retry
 
 
@@ -53,7 +53,7 @@ update l msg state =
     case msg of
         Got token result ->
             if token == state.token then
-                ( { state | article = Remote.settle state.article (Result.mapError .problem result) }, Cmd.none )
+                ( { state | article = Remote.settle state.article result }, Cmd.none )
 
             else
                 ( state, Cmd.none )

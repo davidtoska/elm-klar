@@ -9,16 +9,19 @@ import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
+import Copy
 import Copy.Failure
-import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardAccount, guardForm, guardIssue, guardProjects, guardWorkspace, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
+import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, forget, guardAccount, guardForm, guardIssue, guardProjects, guardWorkspace, listKeysAfter, listReturnAfter, loadViews, sayRefused, signedOut, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
@@ -54,7 +57,8 @@ import Route exposing (Route(..))
 import Shortcuts
 import Subs
 import Time
-import Types exposing (Model, Msg(..), SessionState(..), context, languageOf, localeOf, recentAfter, sessionOf, shortcutsOf)
+import Transport
+import Types exposing (Mark, Model, Msg(..), SessionState(..), context, isOfPage, isOfSession, languageOf, localeOf, recentAfter, sessionOf, shortcutsOf)
 import Url exposing (Url)
 
 
@@ -94,11 +98,17 @@ init flags url key =
             SignIn.init
     in
     ( { key = key
-      , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
+      , seed = seedOf flags
+      , keys = KlarApi.keys (seedOf flags ++ "-main")
+      , person = 0
+      , signIns = 0
+      , owner = Nothing
+      , leaving = False
       , route = Route.parse url
       , query = Maybe.withDefault "" url.query
       , shell = AppShell.init { id = "tracker-shell", key = key, url = url }
       , settings = settings
+      , browser = Preferences.fromBrowser flags
       , session = Checking
       , signIn = signIn
       , userMenu = Menu.init "user-menu"
@@ -110,16 +120,20 @@ init flags url key =
       , refusals = Toast.init "refusals"
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , draft = Nothing
-      , quick = QuickCreate.init (seedOf flags ++ "-quick")
+      , quick = QuickCreate.init (seedOf flags ++ "-quick0")
       , shortcuts = Shortcut.init
       , palette = Palette.init
       , help = ShortcutHelp.init "shortcut-help"
       , recent = []
       , views = []
-      , live = Live.blank (seedOf flags)
+      , live = Live.blank ""
       , refreshAsk = ConfirmDialog.init "refresh-ask"
       }
-    , Cmd.batch [ setLang (languageOf settings), Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
+    , Cmd.batch
+        [ setLang (languageOf settings)
+        , Transport.send (Settings.locale settings) (KlarApi.get (Api.basePath ++ "session") Api.sessionDecoder) SessionReply
+        , Cmd.map SignInMsg signInCmd
+        ]
     )
 
 
@@ -142,9 +156,103 @@ updateWithLang msg model =
         ( next, Cmd.batch [ cmd, setLang (languageOf next.settings) ] )
 
 
+{-| Every command says who asked and in which session, so that an answer to somebody else, or to a session
+that is over, is known when it comes (`From`).
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            handle msg model
+    in
+    ( next, Cmd.map (From { person = next.person, signIns = next.signIns, sequence = next.sequence }) cmd )
+
+
+{-| An answer to what was asked before the last sign-in, or by somebody who has left. The pages were entered
+anew since, so they do not wait for it; neither may it end the session that began. The dialog for a new issue
+and the palette stay open for the same person, and hear their answers.
+-}
+late : Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
     case msg of
+        SignedOutReply reply ->
+            ( settled reply model, Cmd.none )
+
+        ProjectStored _ reply ->
+            ( settled reply model, Cmd.none )
+
+        PreferencesSaved reply ->
+            ( settled reply model, Cmd.none )
+
+        QuickMsg _ ->
+            ifSame mark msg model
+
+        PaletteMsg _ ->
+            ifSame mark msg model
+
+        _ ->
+            if isOfSession msg then
+                ( model, Cmd.none )
+
+            else
+                handle msg model
+
+
+ifSame : Mark -> Msg -> Model -> ( Model, Cmd Msg )
+ifSame mark msg model =
+    if mark.person /= model.person then
+        ( model, Cmd.none )
+
+    else
+        let
+            ( next, cmd ) =
+                handle msg { model | leaving = False }
+        in
+        if sessionOf model /= Nothing && sessionOf next == Nothing then
+            -- the 401 of the session before
+            ( { model | quick = next.quick, palette = next.palette }, Cmd.none )
+
+        else
+            ( { next | leaving = model.leaving }, cmd )
+
+
+{-| The keys of the frame after an answer that says nothing else.
+-}
+settled : KlarApi.Reply a -> Model -> Model
+settled reply model =
+    Tuple.first (Api.settle reply model)
+
+
+{-| Why the sign-out was refused. A session that had ended already is as good as signed out.
+-}
+refusal : KlarApi.Reply () -> Model -> Maybe Remote.Problem
+refusal reply model =
+    case Api.settle reply model of
+        ( _, Err problem ) ->
+            if KlarApi.sessionEnded problem then
+                Nothing
+
+            else
+                Just problem
+
+        ( _, Ok () ) ->
+            Nothing
+
+
+handle : Msg -> Model -> ( Model, Cmd Msg )
+handle msg model =
+    case msg of
+        From mark inner ->
+            if mark.sequence /= model.sequence && isOfPage inner then
+                -- The page was left: its answer must not mark another form as saved, or leave it.
+                ( model, Cmd.none )
+
+            else if mark.person == model.person && mark.signIns == model.signIns then
+                handle inner model
+
+            else
+                late mark inner model
+
         ShellMsg inner ->
             let
                 ( shell, cmd, address ) =
@@ -220,13 +328,21 @@ update msg model =
                     ( moved, Cmd.map SignInMsg cmd )
 
         SignOut ->
-            ( { model | sequence = model.sequence + 1 }
-            , Api.sendIn (languageOf model.settings) { method = "DELETE", path = "session", body = Nothing, key = Just (model.seed ++ "-out" ++ String.fromInt model.sequence) } (D.succeed ()) SignedOutReply
-            )
+            let
+                ( keys, request ) =
+                    KlarApi.writeAnew { method = "DELETE", url = Api.basePath ++ "session", body = Nothing } (D.succeed ()) model.keys
+            in
+            ( { model | keys = keys, leaving = True }, Transport.send (localeOf model) request SignedOutReply )
 
-        SignedOutReply _ ->
-            -- The person chose to leave: nothing waits for them.
-            endSession model |> (\out -> ( { out | draft = Nothing }, Cmd.none ))
+        SignedOutReply reply ->
+            case refusal reply model of
+                Just problem ->
+                    -- The session is still open on the server, so the page stays.
+                    sayRefused (Copy.stillSignedIn (localeOf model) ++ " " ++ Copy.Failure.message (localeOf model) problem) (settled reply { model | leaving = False })
+
+                Nothing ->
+                    -- The person chose to leave: nothing waits for them.
+                    ( signedOut (forget (settled reply model)), Cmd.none )
 
         UserMenuMsg inner ->
             let
@@ -243,9 +359,8 @@ update msg model =
             ( { model | userMenu = closed }
             , Cmd.batch
                 [ Cmd.map UserMenuMsg closeCmd
-                , Api.sendIn (languageOf model.settings)
-                    { method = "POST", path = "demo-session", body = Just (E.object [ ( "email", E.string email ) ]), key = Nothing }
-                    Api.sessionDecoder
+                , Transport.send (localeOf model)
+                    (KlarApi.query (Api.basePath ++ "demo-session") (E.object [ ( "email", E.string email ) ]) Api.sessionDecoder)
                     SwitchedUser
                 ]
             )
@@ -261,8 +376,8 @@ update msg model =
                 in
                 ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href (Navigation.home session)) ] )
 
-        SwitchedUser (Err failure) ->
-            Driver.sayRefused (Copy.Failure.message (localeOf model) failure) model
+        SwitchedUser (Err problem) ->
+            Driver.sayRefused (Copy.Failure.message (localeOf model) problem) model
 
         IssuesMsg inner ->
             step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update inner model
@@ -312,7 +427,7 @@ update msg model =
             in
             case fired of
                 Just next ->
-                    update next { model | shortcuts = shortcuts }
+                    handle next { model | shortcuts = shortcuts }
 
                 Nothing ->
                     ( { model | shortcuts = shortcuts }, Cmd.none )
@@ -375,13 +490,13 @@ update msg model =
             -- The newest live Undo: today the issue page's last change; bulk edits join in S17.
             case ( model.route, model.pages.issue ) of
                 ( IssueRoute _, Just _ ) ->
-                    update (IssueMsg Issue.undoMsg) model
+                    handle (IssueMsg Issue.undoMsg) model
 
                 ( BacklogRoute, _ ) ->
-                    update (IssuesMsg Issues.undoMsg) model
+                    handle (IssuesMsg Issues.undoMsg) model
 
                 ( MyRoute _, _ ) ->
-                    update (MyMsg Issues.undoMsg) model
+                    handle (MyMsg Issues.undoMsg) model
 
                 _ ->
                     ( model, Cmd.none )
@@ -392,18 +507,20 @@ update msg model =
         SearchMsg inner ->
             step .search (\p s -> { s | search = Just p }) SearchMsg (\ctx i p -> Events.outs Search.update ctx i p Events.searchOuts) inner model
 
-        ProjectStored _ (Ok _) ->
-            ( model, Cmd.none )
+        ProjectStored before reply ->
+            case Api.settle reply model of
+                ( next, Err problem ) ->
+                    -- The server knows no such project (a mistyped address, an archived one): the one before stays.
+                    ( if Remote.kind problem == Remote.validation then
+                        withNav { next | session = Maybe.map (\s -> SignedIn { s | currentProject = before }) (sessionOf next) |> Maybe.withDefault next.session }
 
-        ProjectStored before (Err failure) ->
-            -- The server knows no such project (a mistyped address, an archived one): the one before stays.
-            ( if failure.status == 422 then
-                withNav { model | session = Maybe.map (\s -> SignedIn { s | currentProject = before }) (sessionOf model) |> Maybe.withDefault model.session }
+                      else
+                        next
+                    , Cmd.none
+                    )
 
-              else
-                model
-            , Cmd.none
-            )
+                ( next, Ok () ) ->
+                    ( next, Cmd.none )
 
         NoOp ->
             ( model, Cmd.none )
@@ -460,7 +577,7 @@ update msg model =
         RefreshPage ->
             case ( model.route, model.pages.issue |> Maybe.andThen Issue.refreshMsg ) of
                 ( IssueRoute _, Just inner ) ->
-                    update (IssueMsg inner) { model | live = Live.clearStale model.live } |> toContent
+                    handle (IssueMsg inner) { model | live = Live.clearStale model.live } |> toContent
 
                 _ ->
                     if LeaveGuard.isDirty model.guard then
@@ -471,7 +588,7 @@ update msg model =
                         ( { model | refreshAsk = ask }, Cmd.map RefreshAskMsg cmd )
 
                     else
-                        update RefreshAnyway model
+                        handle RefreshAnyway model
 
         RefreshAskMsg inner ->
             let
@@ -483,8 +600,18 @@ update msg model =
         RefreshAnyway ->
             enterRoute (clearPages { model | refreshAsk = Tuple.first (ConfirmDialog.close model.refreshAsk) }) |> toContent
 
-        PreferencesSaved _ ->
-            ( model, Cmd.none )
+        PreferencesSaved reply ->
+            case Api.settle reply model of
+                ( next, Ok () ) ->
+                    ( next, Cmd.none )
+
+                ( next, Err problem ) ->
+                    if KlarApi.sessionEnded problem then
+                        ( endSession next, Cmd.none )
+
+                    else
+                        -- The choice stays on the screen; the next one sends them all again.
+                        sayRefused (Copy.choicesNotSaved (localeOf model) ++ " " ++ Copy.Failure.message (localeOf model) problem) next
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
@@ -547,9 +674,21 @@ enterAddress url model shell shellCmd =
     trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ shellCmd, enterCmd, c ])
 
 
+{-| Somebody is signed in. What another person had here is not shown to this one.
+-}
 signedIn : Session -> Model -> ( Model, Cmd Msg )
-signedIn session model0 =
+signedIn session before =
     let
+        known =
+            if before.owner == Nothing || before.owner == Just session.user.id then
+                before
+
+            else
+                forget before
+
+        model0 =
+            { known | owner = Just session.user.id, signIns = known.signIns + 1, leaving = False }
+
         -- Home is the landing page of everyone but a guest, who lands on their requests.
         homeless =
             model0.route == DashboardRoute && not (Navigation.routeAllowed session DashboardRoute)
@@ -562,7 +701,7 @@ signedIn session model0 =
                 model0
 
         ( live, liveCmd ) =
-            Live.init model.seed
+            Live.init (model.seed ++ "-live" ++ String.fromInt model.signIns)
 
         ( entered, enterCmd ) =
             enterRoute
@@ -571,7 +710,7 @@ signedIn session model0 =
                         { model
                             | live = live
                             , session = SignedIn session
-                            , settings = Preferences.withSession session model.settings
+                            , settings = Preferences.withSession model.browser session model.settings
                             , signIn = SignIn.clear model.signIn
                             , notice = Nothing
                             , refusals = Toast.dismiss "refusal" model.refusals
@@ -597,19 +736,19 @@ signedIn session model0 =
             )
 
 
+{-| The language, the mode and the density: kept in the browser for the sign-in page, and on the server for
+the person.
+-}
 savePrefs : Model -> ( Model, Cmd Msg )
 savePrefs model =
-    ( { model | sequence = model.sequence + 1 }
+    let
+        ( keys, request ) =
+            KlarApi.savePreferences model.settings model.keys
+    in
+    ( { model | keys = keys }
     , Cmd.batch
         [ savePreferences (E.encode 0 (Settings.encodePreferences model.settings))
-        , Api.send
-            { method = "PUT"
-            , path = "preferences"
-            , body = Just (Settings.encodePreferences model.settings)
-            , key = Just (model.seed ++ "-pref" ++ String.fromInt model.sequence)
-            }
-            D.value
-            PreferencesSaved
+        , Transport.sendPlain request PreferencesSaved
         ]
     )
 
@@ -623,28 +762,19 @@ choose choice model =
             ( model, Nav.pushUrl model.key (Route.href route) )
 
         Palette.GoTarget target ->
-            update (GoTarget target) model
+            handle (GoTarget target) model
 
         Palette.Create ->
-            update OpenQuick model
+            handle OpenQuick model
 
         Palette.Help ->
-            update OpenHelp model
+            handle OpenHelp model
 
         Palette.SeeAll text ->
             ( model, Nav.pushUrl model.key (Route.href SearchRoute ++ "?q=" ++ Url.percentEncode text) )
 
         Palette.OnIssue inner ->
-            update (IssueMsg inner) model
+            handle (IssueMsg inner) model
 
         Palette.Switch key ->
-            let
-                session =
-                    Maybe.map (\x -> { x | currentProject = Just key }) (sessionOf model)
-            in
-            ( { model | session = Maybe.map SignedIn session |> Maybe.withDefault model.session }
-            , Cmd.batch
-                [ storeProject model key
-                , Nav.pushUrl model.key (Route.href BoardRoute)
-                ]
-            )
+            storeProject key model |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Nav.pushUrl model.key (Route.href BoardRoute) ])

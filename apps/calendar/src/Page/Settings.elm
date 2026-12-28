@@ -4,17 +4,17 @@ module Page.Settings exposing (Model, Msg, enter, init, isDirty, overlays, updat
 how the calendar opens and what a new event starts with, saved with a button; and the working hours.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit
 import Api.People as People exposing (Detail)
 import Api.Settings as Settings exposing (Personal, Settings)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Search
 import Copy.Settings as Copy
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -27,7 +27,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
@@ -35,7 +35,6 @@ import Klar.Settings
 import Klar.Theme as Theme
 import Page.People.Hours as Hours
 import Page.Settings.Delegates as Delegates
-import WriteKey
 
 
 
@@ -95,7 +94,7 @@ type alias Model =
     { personal : Remote Personal
     , form : Form.State ()
     , elsewhere : Maybe Settings
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     , zones : Remote (List String)
     , detail : Remote Detail
     , hours : Hours.Model
@@ -104,12 +103,12 @@ type alias Model =
 
 
 type Msg
-    = GotPersonal (Result Failure Personal)
-    | GotZones (Result Failure (List String))
-    | GotDetail (Result Failure Detail)
+    = GotPersonal (Result Problem Personal)
+    | GotZones (Result Problem (List String))
+    | GotDetail (Result Problem Detail)
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure Settings)
+    | Saved Submission.Ticket (KlarApi.Reply Settings)
     | ShowSaved Settings
     | Told
     | Look Klar.Settings.Settings
@@ -118,16 +117,16 @@ type Msg
     | Retry
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { personal = Remote.NotAsked
     , form = Form.init form
     , elsewhere = Nothing
-    , keys = WriteKey.init "settings"
+    , keys = KlarApi.keys (seed ++ "-settings")
     , zones = Remote.NotAsked
     , detail = Remote.NotAsked
-    , hours = Hours.init ""
-    , delegates = Delegates.init
+    , hours = Hours.init (seed ++ "-settings")
+    , delegates = Delegates.init seed
     }
 
 
@@ -162,7 +161,7 @@ update ctx msg model =
         GotPersonal result ->
             let
                 next =
-                    { model | personal = Remote.settle model.personal (Result.mapError Api.toProblem result) }
+                    { model | personal = Remote.settle model.personal result }
             in
             case result of
                 Ok personal ->
@@ -179,11 +178,11 @@ update ctx msg model =
                     ( next, Cmd.none, lost failure )
 
         GotZones result ->
-            ( { model | zones = Remote.settle model.zones (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | zones = Remote.settle model.zones result }, Cmd.none, [] )
 
         GotDetail result ->
             ( { model
-                | detail = Remote.settle model.detail (Result.mapError Api.toProblem result)
+                | detail = Remote.settle model.detail result
                 , hours = result |> Result.map (\detail -> Hours.fill detail model.hours) |> Result.withDefault model.hours
               }
             , Cmd.none
@@ -205,8 +204,7 @@ update ctx msg model =
                             request.values
 
                         ( keys, cmd ) =
-                            Write.send ctx.now
-                                (Saved request.ticket)
+                            Api.write
                                 (Settings.save
                                     { zone = values.zone
                                     , second = values.second
@@ -217,6 +215,7 @@ update ctx msg model =
                                     , version = personal.settings.version
                                     }
                                 )
+                                (Saved request.ticket)
                                 model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
@@ -224,8 +223,11 @@ update ctx msg model =
                 _ ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 elsewhere =
                     Hours.stored Settings.decoder result
 
@@ -233,11 +235,11 @@ update ctx msg model =
                     Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused (elsewhere /= Nothing) l)) form model.form
 
                 next =
-                    { model | form = state }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok stored ->
-                    ( { next | elsewhere = Nothing, keys = WriteKey.confirm model.keys } |> store stored, Cmd.map FormMsg cmd, [ SettingsChanged ] )
+                    ( { next | elsewhere = Nothing } |> store stored, Cmd.map FormMsg cmd, [ SettingsChanged ] )
 
                 Err failure ->
                     case elsewhere of
@@ -293,9 +295,9 @@ store stored model =
     { model | personal = Remote.map (\personal -> { personal | settings = stored }) model.personal }
 
 
-lost : Failure -> List Out
+lost : Problem -> List Out
 lost failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionLost ]
 
     else

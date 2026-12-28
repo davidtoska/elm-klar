@@ -7,7 +7,7 @@ days in the workshop) and History. "Retire" asks first and is refused by the ser
 still need the vehicle.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Vehicles as Vehicles exposing (Detail, Use)
 import Api.WorkOrders as WorkOrders
 import Context exposing (Context)
@@ -17,6 +17,7 @@ import Copy.WorkOrders as OrderWords
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Chart as Chart
@@ -58,17 +59,15 @@ type alias Model =
     , orders : Table.State Int
     , weeks : Table.State String
     , dialog : ConfirmDialog.State
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     , flash : Maybe String
     , planDrawer : PlanDrawer.Model
     }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
-    | GotUse (Result Failure Use)
+    = GotDetail (Result Remote.Problem Detail)
+    | GotUse (Result Remote.Problem Use)
     | RetryDetail
     | RetryUse
     | Reload
@@ -80,7 +79,7 @@ type Msg
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | Confirm
-    | Retired (Result Failure Detail)
+    | Retired (KlarApi.Reply Detail)
     | NewPlan
     | EditPlan Int
     | PlanMsg PlanDrawer.Msg
@@ -96,11 +95,9 @@ open seed flash id =
       , orders = Table.init "vehicle-orders"
       , weeks = Table.init "vehicle-weeks"
       , dialog = ConfirmDialog.init "vehicle-dialog"
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       , flash = flash
-      , planDrawer = PlanDrawer.init seed
+      , planDrawer = PlanDrawer.init (seed ++ "-plan")
       }
     , Cmd.batch [ load id, loadUse id ]
     )
@@ -130,7 +127,7 @@ dirty model =
     PlanDrawer.dirty model.planDrawer
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotDetail (Err f) ->
@@ -139,12 +136,8 @@ failure msg =
         GotUse (Err f) ->
             Just f
 
-        Retired (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+        Retired reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         PlanMsg inner ->
             PlanDrawer.failure inner
@@ -157,10 +150,10 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none )
 
         GotUse result ->
-            ( { model | use = Remote.settle model.use (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | use = Remote.settle model.use result }, Cmd.none )
 
         RetryDetail ->
             ( { model | detail = Remote.refresh model.detail }, load model.id )
@@ -199,26 +192,30 @@ update ctx msg model =
         Confirm ->
             case Remote.toMaybe model.detail of
                 Just detail ->
-                    let
-                        body =
-                            E.object [ ( "version", E.int detail.row.version ) ]
-
-                        ( key, attempt ) =
-                            Ui.attemptKey (model.seed ++ "-retire-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-                    in
-                    ( { model | counter = model.counter + 1, attempt = attempt, dialog = ConfirmDialog.setBusy model.dialog }
-                    , Api.send "POST" ("/api/vehicles/" ++ String.fromInt model.id ++ "/retire") (Just key) (Just body) Vehicles.detailDecoder Retired
-                    )
+                    Api.write ctx.locale
+                        { method = "POST"
+                        , url = "/api/vehicles/" ++ String.fromInt model.id ++ "/retire"
+                        , body = Just (E.object [ ( "version", E.int detail.row.version ) ])
+                        }
+                        Vehicles.detailDecoder
+                        Retired
+                        model.keys
+                        |> Tuple.mapFirst (\keys -> { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog })
 
                 Nothing ->
                     ( model, Cmd.none )
 
-        Retired (Ok detail) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | detail = Remote.Loaded detail, dialog = dialog, attempt = Nothing, flash = Just (Words.retired ctx.locale detail.row.plate) }, Cmd.map DialogMsg cmd )
+        Retired reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | keys = keys, detail = Remote.Loaded detail, dialog = dialog, flash = Just (Words.retired ctx.locale detail.row.plate) }, Cmd.map DialogMsg cmd )
+
+                ( keys, Err f ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed f model.dialog }, Cmd.none )
 
         NewPlan ->
             PlanDrawer.open ctx "plan-new" Nothing model.id model.planDrawer
@@ -239,9 +236,6 @@ update ctx msg model =
 
                 PlanDrawer.Quiet ->
                     ( { model | planDrawer = drawer }, Cmd.map PlanMsg cmd )
-
-        Retired (Err f) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)

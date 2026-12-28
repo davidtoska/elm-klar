@@ -11,8 +11,8 @@ import Context exposing (Context, Out(..))
 import Copy.Incidents as Incidents
 import Copy.Postmortems as Copy
 import Html exposing (Html)
-import Json.Decode as D
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -24,6 +24,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -133,19 +134,19 @@ type alias Model =
     , form : Form.State ()
     , loaded : Remote Detail
     , people : Remote (List (Select.Option Int))
-    , counter : Int
+    , keys : KlarApi.Keys
     , theirs : Maybe Detail
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | Got Int (Result Api.Failure Detail)
-    | GotPeople (Result Api.Failure (List (Select.Option Int)))
+    | Got Int (Result Remote.Problem Detail)
+    | GotPeople (Result Remote.Problem (List (Select.Option Int)))
     | RetryPeople
     | Retry
     | Save
-    | Replied Submission.Ticket (Result Api.Failure Detail)
+    | Replied Submission.Ticket (KlarApi.Reply Detail)
     | UseTheirs
     | Focused
     | Cancel
@@ -157,7 +158,7 @@ init ctx id =
         l =
             Settings.locale ctx.settings
     in
-    ( { id = id, form = Form.init form, loaded = Remote.Loading, people = Remote.Loading, counter = 0, theirs = Nothing }
+    ( { id = id, form = Form.init form, loaded = Remote.Loading, people = Remote.Loading, keys = KlarApi.keys ctx.keySeed, theirs = Nothing }
     , Cmd.batch [ Postmortems.load l id (Got id), Postmortems.activePeople l GotPeople ]
     , []
     )
@@ -196,7 +197,7 @@ update ctx msg model =
                     ( put d model, Cmd.none, [] )
 
                 ( Err failure, True ) ->
-                    ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, ended failure )
+                    ( { model | loaded = Remote.Failed failure }, Cmd.none, ended failure )
 
         GotPeople result ->
             case Api.settle model.people result of
@@ -226,7 +227,6 @@ update ctx msg model =
 
                 send request =
                     Postmortems.save l
-                        (ctx.keySeed ++ "-postmortem-edit-" ++ String.fromInt model.counter)
                         { id = model.id, version = version }
                         { body = request.values.body
                         , rootCause = request.values.rootCause
@@ -236,34 +236,14 @@ update ctx msg model =
                                 request.values.items
                         }
                         (Replied request.ticket)
-            in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-            , []
-            )
 
-        Replied ticket (Ok _) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Ok (Copy.saved l)) form model.form
+                ( keys, cmd ) =
+                    attempt.request |> Maybe.map (\request -> send request model.keys) |> Maybe.withDefault ( model.keys, Cmd.none )
             in
-            ( { model | form = state, theirs = Nothing }
-            , Cmd.map FormMsg cmd
-            , [ Notify Theme.Success (Copy.saved l), Go (Route.Postmortem model.id) ]
-            )
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
-        Replied ticket (Err failure) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
-
-                theirs =
-                    Maybe.andThen (D.decodeValue Postmortems.detailDecoder >> Result.toMaybe) failure.current
-            in
-            ( { model | form = state, theirs = theirs }
-            , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict "postmortem-conflict" Focused theirs ]
-            , ended failure
-            )
+        Replied ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> replied l ticket result { model | keys = keys })
 
         UseTheirs ->
             ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.rootCause |> Cmd.map FormMsg, [] )
@@ -275,9 +255,36 @@ update ctx msg model =
             ( model, Cmd.none, [ Go (Route.Postmortem model.id) ] )
 
 
-ended : Api.Failure -> List Out
+replied : Locale -> Submission.Ticket -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, List Out )
+replied l ticket result model =
+    case result of
+        Ok _ ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Ok (Copy.saved l)) form model.form
+            in
+            ( { model | form = state, theirs = Nothing }
+            , Cmd.map FormMsg cmd
+            , [ Notify Theme.Success (Copy.saved l), Go (Route.Postmortem model.id) ]
+            )
+
+        Err failure ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
+
+                theirs =
+                    Remote.extension "current" Postmortems.detailDecoder failure
+            in
+            ( { model | form = state, theirs = theirs }
+            , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict "postmortem-conflict" Focused theirs ]
+            , ended failure
+            )
+
+
+ended : Remote.Problem -> List Out
 ended failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

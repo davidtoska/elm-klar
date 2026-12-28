@@ -6,13 +6,15 @@ the entities written since, and the page that shows them asks again (`Pages.refr
 in the top bar says "Live" or "Paused" and is a toggle.
 -}
 
-import Api
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
+import Transport
 
 
 type alias State =
@@ -22,9 +24,13 @@ type alias State =
     }
 
 
+{-| `unread` and `newestNotification` say how the inbox behind the bell stands (`Shell.Bell.sync`).
+-}
 type alias Answer =
     { latest : Int
     , entities : List String
+    , unread : Int
+    , newestNotification : Int
     }
 
 
@@ -55,22 +61,16 @@ withLatest latest state =
 
 answerDecoder : Decoder Answer
 answerDecoder =
-    Decode.map2 Answer
+    Decode.map4 Answer
         (Decode.field "latest" Decode.int)
         (Decode.field "entities" (Decode.list Decode.string))
+        (Decode.field "unread" Decode.int)
+        (Decode.field "newestNotification" Decode.int)
 
 
-request : Settings -> State -> (Result Api.Failure Answer -> msg) -> Cmd msg
-request settings state toMsg =
-    Api.request
-        { locale = Settings.locale settings
-        , method = "GET"
-        , path = "/api/changes?since=" ++ String.fromInt state.latest
-        , key = ""
-        , body = Nothing
-        , decoder = answerDecoder
-        , toMsg = toMsg
-        }
+request : Settings -> State -> (Result Remote.Problem Answer -> msg) -> Cmd msg
+request settings state =
+    Transport.send (Settings.locale settings) (KlarApi.get ("/api/changes?since=" ++ String.fromInt state.latest) answerDecoder)
 
 
 label : Locale -> Bool -> String

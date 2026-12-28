@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
 import Klar
+import Klar.Api as KlarApi
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
@@ -64,7 +65,7 @@ type alias Model =
     , fieldError : Maybe String
     , busy : Maybe Action
     , commentError : Maybe String
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -78,19 +79,19 @@ type Action
 
 
 type Msg
-    = Got Int (Result Api.Failure Detail)
+    = Got Int (Result Remote.Problem Detail)
     | Retry
     | ThreadMsg Thread.Msg
     | ItemsMsg Table.Msg
     | ModalMsg Modal.Msg
     | Open String Dialog
     | ReviewersMsg (MultiSelect.Msg Int)
-    | GotPeople String (Result Api.Failure (List (Select.Option Int)))
+    | GotPeople String (Result Remote.Problem (List (Select.Option Int)))
     | RetryPeople
     | Reason String
     | Do Action
     | Resolve Int Bool
-    | Done Action (Result Api.Failure Detail)
+    | Done Action (KlarApi.Reply Detail)
     | ScrollTo String
     | NoOp
 
@@ -109,7 +110,7 @@ init ctx id =
       , fieldError = Nothing
       , busy = Nothing
       , commentError = Nothing
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , Postmortems.load (Settings.locale ctx.settings) id (Got id)
     , []
@@ -235,9 +236,27 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | busy = Just Settle, counter = model.counter + 1 }, Postmortems.resolveComment l (keyOf ctx model) id resolved (Done Settle), [] )
+                let
+                    ( keys, cmd ) =
+                        Postmortems.resolveComment l id resolved (Done Settle) model.keys
+                in
+                ( { model | busy = Just Settle, keys = keys }, cmd, [] )
 
-        Done action (Ok detail) ->
+        Done action reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> done l action result { model | keys = keys })
+
+        ScrollTo id ->
+            -- the shell's main column scrolls, not the page; the focus brings the heading into view in both
+            ( model, Klar.focus id NoOp, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
+
+
+done : Locale -> Action -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, List Out )
+done l action result model =
+    case result of
+        Ok detail ->
             let
                 ( modal, cmd ) =
                     if List.member action [ Request, SendBack ] then
@@ -259,12 +278,11 @@ update ctx msg model =
             , doneText l action |> Maybe.map (\text -> [ Notify Theme.Success text ]) |> Maybe.withDefault []
             )
 
-        Done action (Err failure) ->
+        Err failure ->
             let
                 -- a 409 carries the document as it is now: show it, so the buttons fit the state
                 detail =
-                    failure.current
-                        |> Maybe.andThen (D.decodeValue Postmortems.detailDecoder >> Result.toMaybe)
+                    Remote.extension "current" Postmortems.detailDecoder failure
                         |> Maybe.map Remote.Loaded
                         |> Maybe.withDefault model.detail
 
@@ -272,15 +290,15 @@ update ctx msg model =
                     { model | busy = Nothing, detail = detail }
 
                 fieldText =
-                    Dict.values failure.fields |> List.head
+                    Dict.values (KlarApi.fields failure) |> List.head
             in
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( kept, Cmd.none, [ SessionEnded ] )
 
             else
                 case ( action, fieldText ) of
                     ( Post _, _ ) ->
-                        ( { kept | commentError = Just (Maybe.withDefault failure.message fieldText) }, Cmd.none, [] )
+                        ( { kept | commentError = Just (Api.explain l failure) }, Cmd.none, [] )
 
                     ( Request, Just text ) ->
                         ( { kept | fieldError = Just text }, Cmd.none, [] )
@@ -289,19 +307,7 @@ update ctx msg model =
                         ( { kept | fieldError = Just text }, Cmd.none, [] )
 
                     _ ->
-                        ( kept, Cmd.none, [ Notify Theme.Danger failure.message ] )
-
-        ScrollTo id ->
-            -- the shell's main column scrolls, not the page; the focus brings the heading into view in both
-            ( model, Klar.focus id NoOp, [] )
-
-        NoOp ->
-            ( model, Cmd.none, [] )
-
-
-keyOf : Context -> Model -> String
-keyOf ctx model =
-    ctx.keySeed ++ "-postmortem-" ++ String.fromInt model.id ++ "-" ++ String.fromInt model.counter
+                        ( kept, Cmd.none, [ Notify Theme.Danger (Api.explain l failure) ] )
 
 
 perform : Context -> Action -> Model -> ( Model, Cmd Msg, List Out )
@@ -310,11 +316,15 @@ perform ctx action model =
         l =
             Settings.locale ctx.settings
 
-        send cmd =
-            ( { model | busy = Just action, counter = model.counter + 1, commentError = Nothing, fieldError = Nothing }, cmd (Done action), [] )
+        send write =
+            let
+                ( keys, cmd ) =
+                    write (Done action) model.keys
+            in
+            ( { model | busy = Just action, keys = keys, commentError = Nothing, fieldError = Nothing }, cmd, [] )
 
-        key =
-            keyOf ctx model
+        onRow change =
+            Remote.toMaybe model.detail |> Maybe.map (.row >> change) |> Maybe.withDefault ( model, Cmd.none, [] )
     in
     if model.busy /= Nothing then
         ( model, Cmd.none, [] )
@@ -326,23 +336,23 @@ perform ctx action model =
                     ( { model | fieldError = Just (Copy.noChoice l) }, Cmd.none, [] )
 
                 else
-                    send (Postmortems.requestReview l key model.id (MultiSelect.values model.reviewers))
+                    onRow (\row -> send (Postmortems.requestReview l row (MultiSelect.values model.reviewers)))
 
             Approve ->
-                send (Postmortems.review l key model.id "approve" "")
+                onRow (\row -> send (Postmortems.review l row "approve" ""))
 
             SendBack ->
                 if String.isEmpty (String.trim model.reason) then
                     ( { model | fieldError = Just (Copy.reasonNeeded l) }, Cmd.none, [] )
 
                 else
-                    send (Postmortems.review l key model.id "reject" model.reason)
+                    onRow (\row -> send (Postmortems.review l row "reject" model.reason))
 
             Publish ->
-                send (Postmortems.publish l key model.id)
+                send (Postmortems.publish l model.id)
 
             Post submission ->
-                send (Postmortems.comment l key model.id (Thread.submissionParent submission) (Thread.submissionBody submission))
+                send (Postmortems.comment l model.id (Thread.submissionParent submission) (Thread.submissionBody submission))
 
             Settle ->
                 ( model, Cmd.none, [] )

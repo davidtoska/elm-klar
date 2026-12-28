@@ -12,7 +12,7 @@ module Page.Account exposing
 Notifications (a switch for each kind, saved at once) and Shortcuts (the one list of keys with `Kbd`).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Live as Wire exposing (Profile)
 import Context exposing (Context, Out(..))
 import Copy
@@ -25,6 +25,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -50,25 +51,25 @@ type alias Model =
     , busy : Bool
     , errors : Dict String String
     , conflict : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , draft : Maybe E.Value
     , restored : Bool
     , kinds : Remote (Dict String Bool)
     , switching : List String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = ProfileGot (Result Failure Profile)
-    | KindsGot (Result Failure (Dict String Bool))
+    = ProfileGot (Result Remote.Problem Profile)
+    | KindsGot (Result Remote.Problem (Dict String Bool))
     | Name String
     | Title String
     | Color String
     | Save
-    | Saved (Result Failure Profile)
+    | Saved (KlarApi.Reply Profile)
     | Switched String Bool
-    | SwitchAnswered String (Result Failure (Dict String Bool))
+    | SwitchAnswered String (KlarApi.Reply (Dict String Bool))
     | Reload
     | Focused
 
@@ -87,7 +88,7 @@ init prefix draft =
       , restored = False
       , kinds = Remote.Loading
       , switching = []
-      , keys = Api.newKeyBook prefix
+      , keys = KlarApi.keys prefix
       }
     , load
     )
@@ -113,11 +114,11 @@ isDirty model =
             False
 
 
-expired : Result Failure a -> List Out
+expired : Result Remote.Problem a -> List Out
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 [ SessionEnded ]
 
             else
@@ -162,16 +163,16 @@ arrived p model =
 
 {-| A save that did not go through: a lost session ends the page, anything else says why under the form.
 -}
-failed : Failure -> Model -> ( Model, List Out )
-failed failure model =
-    if failure.status == 401 then
+failed : Remote.Problem -> Model -> ( Model, List Out )
+failed problem model =
+    if KlarApi.sessionEnded problem then
         ( { model | busy = False }, [ SessionEnded ] )
 
-    else if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        ( { model | busy = False, errors = failure.fields }, [] )
+    else if not (Dict.isEmpty (KlarApi.fields problem)) then
+        ( { model | busy = False, errors = KlarApi.fields problem }, [] )
 
     else
-        ( { model | busy = False, problem = Just failure }, [] )
+        ( { model | busy = False, problem = Just problem }, [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -184,11 +185,11 @@ update ctx msg model =
         ProfileGot (Ok p) ->
             ( arrived p model, Cmd.none, [] )
 
-        ProfileGot (Err failure) ->
-            ( { model | profile = Remote.settle model.profile (Err (Api.failureProblem failure)) }, Cmd.none, expired (Err failure) )
+        ProfileGot (Err problem) ->
+            ( { model | profile = Remote.settle model.profile (Err problem) }, Cmd.none, expired (Err problem) )
 
         KindsGot result ->
-            ( { model | kinds = Remote.settle model.kinds (Result.mapError Api.failureProblem result) }, Cmd.none, expired result )
+            ( { model | kinds = Remote.settle model.kinds result }, Cmd.none, expired result )
 
         Name text ->
             ( { model | name = text, errors = Dict.remove "name" model.errors }, Cmd.none, [] )
@@ -206,60 +207,68 @@ update ctx msg model =
                         body =
                             Wire.profileEncoder { name = model.name, title = model.title, color = model.color, version = p.version }
 
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                        ( saving, cmd ) =
+                            { model | busy = True, errors = Dict.empty, conflict = False, problem = Nothing, restored = False }
+                                |> Api.write { method = "PUT", path = "profile", body = Just body } Wire.profileDecoder Saved
                     in
-                    ( { model | busy = True, errors = Dict.empty, conflict = False, problem = Nothing, restored = False, keys = keys }
-                    , Api.send { method = "PUT", path = "profile", body = Just body, key = Just key } Wire.profileDecoder Saved
-                    , []
-                    )
+                    ( saving, cmd, [] )
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Saved (Ok p) ->
-            ( withProfile p { model | busy = False, keys = Api.keyDone model.keys }, Cmd.none, [ Notify (Text.profileSaved l) ] )
+        Saved reply ->
+            case Api.settle reply model of
+                ( settled, Ok p ) ->
+                    ( withProfile p { settled | busy = False }, Cmd.none, [ Notify (Text.profileSaved l) ] )
 
-        Saved (Err failure) ->
-            if failure.status == 409 then
-                -- The server's copy is read again; what was typed stays in the boxes beside it.
-                ( { model | busy = False, conflict = True }, Api.get "profile" Wire.profileDecoder ProfileGot, [] )
+                ( settled, Err problem ) ->
+                    if Remote.kind problem == Remote.conflict then
+                        -- The server's copy is read again; what was typed stays in the boxes beside it.
+                        ( { settled | busy = False, conflict = True }, Api.get "profile" Wire.profileDecoder ProfileGot, [] )
 
-            else
-                let
-                    ( next, outs ) =
-                        failed failure model
+                    else
+                        let
+                            ( next, outs ) =
+                                failed problem settled
 
-                    -- The first field with a fault takes the focus.
-                    first =
-                        List.filter (\field -> Dict.member field next.errors) [ "name", "title", "color" ] |> List.head
-                in
-                ( next, first |> Maybe.map (\field -> Klar.focus ("profile-" ++ field) Focused) |> Maybe.withDefault Cmd.none, outs )
+                            -- The first field with a fault takes the focus.
+                            first =
+                                List.filter (\field -> Dict.member field next.errors) [ "name", "title", "color" ] |> List.head
+                        in
+                        ( next, first |> Maybe.map (\field -> Klar.focus ("profile-" ++ field) Focused) |> Maybe.withDefault Cmd.none, outs )
 
         Focused ->
             ( model, Cmd.none, [] )
 
         Switched kind on ->
             let
-                body =
-                    E.object [ ( kind, E.bool on ) ]
-
-                ( key, keys ) =
-                    Api.keyFor body model.keys
+                ( next, cmd ) =
+                    { model | switching = kind :: model.switching }
+                        |> Api.writeAnew { method = "PUT", path = "notification-settings", body = Just (E.object [ ( kind, E.bool on ) ]) } Wire.settingsDecoder (SwitchAnswered kind)
             in
-            ( { model | switching = kind :: model.switching, keys = keys }
-            , Api.send { method = "PUT", path = "notification-settings", body = Just body, key = Just key } Wire.settingsDecoder (SwitchAnswered kind)
-            , []
-            )
+            ( next, cmd, [] )
 
-        SwitchAnswered kind result ->
-            ( { model
+        SwitchAnswered kind reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply model
+            in
+            ( { settled
                 | switching = List.filter ((/=) kind) model.switching
                 , kinds = Result.map Remote.Loaded result |> Result.withDefault model.kinds
-                , keys = Api.keyDone model.keys
               }
             , Cmd.none
-            , expired result
+            , case result of
+                Ok _ ->
+                    []
+
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
+                        [ SessionEnded ]
+
+                    else
+                        -- The switch goes back, and says why.
+                        [ Refused (Text.kindNotSaved l (Text.kindLabel l kind) (Copy.Failure.message l problem)) ]
             )
 
         Reload ->
@@ -314,8 +323,8 @@ profileView ctx model =
                       else
                         Html.text ""
                     , case model.problem of
-                        Just failure ->
-                            Alert.view [ Alert.tone Theme.Danger, Alert.id "profile-problem", Alert.settings settings ] (Copy.Failure.inForm l failure)
+                        Just problem ->
+                            Alert.view [ Alert.tone Theme.Danger, Alert.id "profile-problem", Alert.settings settings ] (Copy.Failure.inForm l problem)
 
                         Nothing ->
                             Html.text ""

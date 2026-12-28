@@ -3,10 +3,9 @@ module Api.Booking exposing (Booking, Change, Detail, Page, Values, bookings, ch
 {-| Booking pages as their owner keeps them (E1): `api/booking-pages` and the bookings made on one.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.People exposing (Hour)
 import Api.RoomRecords as RoomRecords exposing (Room)
-import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Remote exposing (Problem)
@@ -121,14 +120,16 @@ chosen names fields rule =
 
 fetch : List (Rule.Field Page) -> ServerList.Request -> (Result Problem (ServerList.Answer Page) -> msg) -> Cmd msg
 fetch fields request toMsg =
-    Api.call { method = "GET", path = Api.listUrl "booking-pages" (chosen [ "owner", "active" ] fields request.rule) request, key = Nothing, body = Nothing }
+    Api.get
+        (Api.listUrl "booking-pages" (chosen [ "owner", "active" ] fields) request)
         (answer pageDecoder)
-        (Result.mapError Api.toProblem >> toMsg)
+        toMsg
 
 
 bookings : String -> List (Rule.Field Booking) -> ServerList.Request -> (Result Problem (ServerList.Answer Booking) -> msg) -> Cmd msg
 bookings id fields request toMsg =
-    Api.call { method = "GET", path = Api.listUrl ("booking-pages/" ++ id ++ "/bookings") (chosen [ "status" ] fields request.rule) request, key = Nothing, body = Nothing }
+    Api.get
+        (Api.listUrl ("booking-pages/" ++ id ++ "/bookings") (chosen [ "status" ] fields) request)
         (answer
             (Decode.succeed Booking
                 |> and "id" Decode.string
@@ -143,12 +144,13 @@ bookings id fields request toMsg =
                 |> and "status" Decode.string
             )
         )
-        (Result.mapError Api.toProblem >> toMsg)
+        toMsg
 
 
-detail : String -> (Result Failure Detail -> msg) -> Cmd msg
+detail : String -> (Result Problem Detail -> msg) -> Cmd msg
 detail id =
-    Api.call { method = "GET", path = pathOf id, key = Nothing, body = Nothing }
+    Api.get
+        (pathOf id)
         (Decode.map6 Detail
             (Decode.field "item" pageDecoder)
             (Decode.at [ "numbers", "upcoming" ] Decode.int)
@@ -194,31 +196,31 @@ encode values =
     ]
 
 
-create : Values -> Request Page
+create : Values -> Api.Write Page
 create values =
     { method = "POST", path = "api/booking-pages", body = Encode.object (encode values), decoder = record }
 
 
 {-| Changes a page at the version it was read at.
 -}
-change : { a | id : String, version : Int } -> Values -> Request Page
+change : { a | id : String, version : Int } -> Values -> Api.Write Page
 change page values =
     patch page (encode values)
 
 
 {-| Opens a page for visitors, or closes it.
 -}
-setActive : Bool -> Page -> Request Page
+setActive : Bool -> Page -> Api.Write Page
 setActive active page =
     patch page [ ( "active", Encode.bool active ) ]
 
 
-patch : { a | id : String, version : Int } -> List ( String, Encode.Value ) -> Request Page
+patch : { a | id : String, version : Int } -> List ( String, Encode.Value ) -> Api.Write Page
 patch page fields =
     { method = "PATCH", path = pathOf page.id, body = Encode.object (( "version", Encode.int page.version ) :: fields), decoder = record }
 
 
-remove : String -> Request ()
+remove : String -> Api.Write ()
 remove id =
     { method = "DELETE", path = pathOf id, body = Encode.object [], decoder = Decode.succeed () }
 
@@ -230,7 +232,8 @@ record =
 
 {-| The rooms in use that anybody may book without asking: a page can hold one of them.
 -}
-rooms : (Result Failure (List Room) -> msg) -> Cmd msg
+rooms : (Result Problem (List Room) -> msg) -> Cmd msg
 rooms =
-    Api.call { method = "GET", path = "api/rooms?page=1&pageSize=200&sort=name&dir=asc&active=yes&policy=open", key = Nothing, body = Nothing }
+    Api.get
+        "api/rooms?page=1&pageSize=200&sort=name&dir=asc&active=yes&policy=open"
         (Decode.field "items" (Decode.list RoomRecords.recordDecoder))

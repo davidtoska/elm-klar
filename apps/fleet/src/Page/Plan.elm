@@ -8,7 +8,7 @@ one call per order) and "Move stops" on a card (the dialog of F12). The date is 
 remembered in the person's interface settings. A depot that is not the person's own is read-only.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.Plan as Words
@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Locale as Locale
@@ -59,9 +60,8 @@ init env date depot =
         ( controls, controlsCmd ) =
             DayControls.init env date wanted
     in
-    ( { seed = seed
-      , counter = 0
-      , attempt = Nothing
+    ( { openings = KlarApi.keys (seed ++ "-plan")
+      , keys = KlarApi.keys (seed ++ "-plan")
       , date = date
       , wanted = wanted
       , depotIds = env.depotIds
@@ -110,9 +110,27 @@ reload =
     Reload
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
+        GotBuild reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        GotPublish reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        GotInsert _ _ reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        SavedUi reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        GotMoveDetail _ (Err f) ->
+            Just f
+
+        NewRouteMsg inner ->
+            NewRoute.failure inner
+
         GotDay _ (Err f) ->
             Just f
 
@@ -131,16 +149,22 @@ refreshDay model =
     ( { model | day = Remote.refresh model.day }, loadDay model.date (currentDepot model) )
 
 
-writeKey : Model -> String -> E.Value -> ( String, Model )
-writeKey model name body =
-    let
-        fresh =
-            model.seed ++ "-plan-" ++ name ++ "-" ++ String.fromInt model.counter
+write : Context -> { method : String, url : String, body : E.Value } -> D.Decoder a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg )
+write ctx what decoder toMsg model =
+    Api.write ctx.locale { method = what.method, url = what.url, body = Just what.body } decoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
-        ( key, attempt ) =
-            Ui.attemptKey fresh model.attempt (E.encode 0 body)
+
+{-| The day may have changed since the question was asked last, and the body names the depot only: a retry in
+the dialog is the same write, a dialog that is opened again is a new one.
+-}
+withNewKeys : Model -> Model
+withNewKeys model =
+    let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
-    ( key, { model | counter = model.counter + 1, attempt = attempt } )
+    { model | openings = openings, keys = keys }
 
 
 depotBody : Model -> E.Value
@@ -177,7 +201,7 @@ update ctx msg model =
         NewRouteMsg inner ->
             let
                 ( newRoute, cmd, created ) =
-                    NewRoute.update { depot = currentDepot model |> Maybe.withDefault 0, date = model.date } inner model.newRoute
+                    NewRoute.update ctx { depot = currentDepot model |> Maybe.withDefault 0, date = model.date } inner model.newRoute
 
                 next =
                     { model | newRoute = newRoute }
@@ -192,11 +216,12 @@ update ctx msg model =
             else
                 ( next, Cmd.map NewRouteMsg cmd, Nothing )
 
-        SavedUi (Ok text) ->
-            ( { model | ui = text }, Cmd.none, Nothing )
-
-        SavedUi (Err _) ->
-            ( model, Cmd.none, Nothing )
+        SavedUi reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            ( { model | keys = keys, ui = Result.withDefault model.ui result }, Cmd.none, Nothing )
 
         DepotMsg _ ->
             let
@@ -207,7 +232,7 @@ update ctx msg model =
                 ( Just depot, True ) ->
                     let
                         ( saved, saveCmd ) =
-                            saveDepot depot next
+                            saveDepot ctx depot next
                     in
                     ( saved, Cmd.batch [ cmd, saveCmd ], Just (planPath model.date (Just depot)) )
 
@@ -243,8 +268,8 @@ rememberedDepot ui =
             )
 
 
-saveDepot : Int -> Model -> ( Model, Cmd Msg )
-saveDepot depot model =
+saveDepot : Context -> Int -> Model -> ( Model, Cmd Msg )
+saveDepot ctx depot model =
     let
         others =
             D.decodeString (D.keyValuePairs D.value) model.ui
@@ -253,28 +278,21 @@ saveDepot depot model =
 
         text =
             E.encode 0 (E.object (( "depot", E.int depot ) :: others))
-
-        body =
-            E.object [ ( "ui", E.string text ) ]
-
-        ( key, next ) =
-            writeKey model "ui" body
     in
-    ( { next | ui = text }
-    , Api.send "PUT" "/api/preferences/ui" (Just key) (Just body) (D.field "ui" D.string) SavedUi
-    )
+    Api.writeAnew ctx.locale { method = "PUT", url = "/api/preferences/ui", body = Just (E.object [ ( "ui", E.string text ) ]) } (D.field "ui" D.string) SavedUi model.keys
+        |> Tuple.mapFirst (\keys -> { model | ui = text, keys = keys })
 
 
 step : Context -> Msg -> Model -> ( Model, Cmd Msg )
 step ctx msg model =
     case msg of
         GotDepots result ->
-            ( { model | depots = Remote.settle model.depots (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | depots = Remote.settle model.depots result }, Cmd.none )
 
         GotDay _ result ->
             let
                 day =
-                    Remote.settle model.day (Result.mapError Api.failureProblem result)
+                    Remote.settle model.day result
 
                 depot =
                     case ( Select.value model.depot, result ) of
@@ -322,7 +340,7 @@ step ctx msg model =
                 ( dialog, cmd ) =
                     ConfirmDialog.open "plan-build" model.build
             in
-            ( { model | build = dialog }, Cmd.map BuildMsg cmd )
+            ( withNewKeys { model | build = dialog }, Cmd.map BuildMsg cmd )
 
         BuildMsg inner ->
             let
@@ -332,21 +350,19 @@ step ctx msg model =
             ( { model | build = dialog }, Cmd.map BuildMsg cmd )
 
         RunBuild ->
-            let
-                body =
-                    depotBody model
+            write ctx
+                { method = "POST", url = "/api/plan/" ++ model.date ++ "/suggest", body = depotBody model }
+                Cards.outcomeBuilt
+                GotBuild
+                { model | build = ConfirmDialog.setBusy model.build }
 
-                ( key, next ) =
-                    writeKey model "build" body
-            in
-            ( { next | build = ConfirmDialog.setBusy model.build }
-            , Api.send "POST" ("/api/plan/" ++ model.date ++ "/suggest") (Just key) (Just body) Cards.outcomeBuilt GotBuild
-            )
-
-        GotBuild result ->
+        GotBuild reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | keys = keys }
             in
             case result of
                 Ok outcome ->
@@ -360,14 +376,14 @@ step ctx msg model =
                     ( reloaded, Cmd.batch [ Cmd.map BuildMsg cmd, load ] )
 
                 Err problem ->
-                    ( { answered | build = ConfirmDialog.setFailed (Api.failureProblem problem) answered.build }, Cmd.none )
+                    ( { answered | build = ConfirmDialog.setFailed problem answered.build }, Cmd.none )
 
         AskPublish ->
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open "plan-publish" model.publish
             in
-            ( { model | publish = dialog }, Cmd.map PublishMsg cmd )
+            ( withNewKeys { model | publish = dialog }, Cmd.map PublishMsg cmd )
 
         PublishMsg inner ->
             let
@@ -377,21 +393,19 @@ step ctx msg model =
             ( { model | publish = dialog }, Cmd.map PublishMsg cmd )
 
         RunPublish ->
-            let
-                body =
-                    depotBody model
+            write ctx
+                { method = "POST", url = "/api/plan/" ++ model.date ++ "/publish", body = depotBody model }
+                Cards.outcomePublished
+                GotPublish
+                { model | publish = ConfirmDialog.setBusy model.publish }
 
-                ( key, next ) =
-                    writeKey model "publish" body
-            in
-            ( { next | publish = ConfirmDialog.setBusy model.publish }
-            , Api.send "POST" ("/api/plan/" ++ model.date ++ "/publish") (Just key) (Just body) Cards.outcomePublished GotPublish
-            )
-
-        GotPublish result ->
+        GotPublish reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | keys = keys }
             in
             case result of
                 Ok outcome ->
@@ -405,7 +419,7 @@ step ctx msg model =
                     ( reloaded, Cmd.batch [ Cmd.map PublishMsg cmd, load ] )
 
                 Err problem ->
-                    ( { answered | publish = ConfirmDialog.setFailed (Api.failureProblem problem) answered.publish }, Cmd.none )
+                    ( { answered | publish = ConfirmDialog.setFailed problem answered.publish }, Cmd.none )
 
         CancelDialogs ->
             let
@@ -446,9 +460,9 @@ step ctx msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        GotInsert routeId number result ->
-            case result of
-                Ok ( version, position ) ->
+        GotInsert routeId number reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok ( version, position ) ) ->
                     let
                         code =
                             Remote.toMaybe model.day
@@ -465,7 +479,7 @@ step ctx msg model =
                                 model.toasts
 
                         answered =
-                            { model | toasts = toasts, attempt = Nothing, version = version }
+                            { model | toasts = toasts, keys = keys, version = version }
                     in
                     case answered.queue of
                         next :: rest ->
@@ -482,12 +496,8 @@ step ctx msg model =
                             in
                             ( done, Cmd.batch [ Cmd.map ToastMsg toastCmd, load ] )
 
-                Err f ->
-                    let
-                        ( done, load ) =
-                            refreshDay { model | busy = False, queue = [], failed = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }
-                    in
-                    ( done, load )
+                ( keys, Err f ) ->
+                    refreshDay { model | busy = False, queue = [], failed = Just f, keys = keys }
 
         MoveClick id ->
             ( model, Api.get ("/api/routes/" ++ String.fromInt id) Routes.decoder (GotMoveDetail id) )
@@ -514,18 +524,17 @@ step ctx msg model =
         MoveMsg inner ->
             let
                 ( move, cmd ) =
-                    MoveStops.update inner model.move
+                    MoveStops.update ctx inner model.move
             in
-            case inner of
-                MoveStops.Done (Ok _) ->
-                    let
-                        ( next, load ) =
-                            refreshDay { model | move = move }
-                    in
-                    ( next, Cmd.batch [ Cmd.map MoveMsg cmd, load ] )
+            if MoveStops.succeeded inner then
+                let
+                    ( next, load ) =
+                        refreshDay { model | move = move }
+                in
+                ( next, Cmd.batch [ Cmd.map MoveMsg cmd, load ] )
 
-                _ ->
-                    ( { model | move = move }, Cmd.map MoveMsg cmd )
+            else
+                ( { model | move = move }, Cmd.map MoveMsg cmd )
 
         ToastMsg inner ->
             let
@@ -539,7 +548,7 @@ step ctx msg model =
 
 
 insertNext : Context -> Model -> Int -> Int -> ( Model, Cmd Msg )
-insertNext _ model routeId orderId =
+insertNext ctx model routeId orderId =
     let
         number =
             Remote.toMaybe model.day
@@ -550,25 +559,10 @@ insertNext _ model routeId orderId =
         body =
             E.object [ ( "version", E.int model.version ), ( "orderId", E.int orderId ) ]
 
-        ( key, next ) =
-            writeKey model "insert" body
-
         decoder =
             D.map2 Tuple.pair (D.at [ "route", "version" ] D.int) (D.field "position" D.int)
     in
-    ( next
-    , Api.send "POST" ("/api/routes/" ++ String.fromInt routeId ++ "/stops/insert") (Just key) (Just body) decoder (GotInsert routeId number)
-    )
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
+    write ctx { method = "POST", url = "/api/routes/" ++ String.fromInt routeId ++ "/stops/insert", body = body } decoder (GotInsert routeId number) model
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)

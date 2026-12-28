@@ -6,7 +6,9 @@ module Api.Errors exposing (Deploy, Detail, Frame, Hour, Incident, Row, Share, b
 import Api
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 
 
@@ -114,20 +116,20 @@ detailDecoder =
             )
 
 
-get : Locale -> Int -> (Result Api.Failure Detail -> msg) -> Cmd msg
+get : Locale -> Int -> (Result Remote.Problem Detail -> msg) -> Cmd msg
 get l id toMsg =
     Api.get l ("/errors/" ++ String.fromInt id) detailDecoder toMsg
 
 
 {-| One decision about a group, over the version it was read at.
 -}
-patch : Locale -> String -> Row -> List ( String, E.Value ) -> (Result Api.Failure Detail -> msg) -> Cmd msg
-patch l key row change toMsg =
-    Api.send l "PATCH" ("/errors/" ++ String.fromInt row.id) key (Just (E.object (( "version", E.int row.version ) :: change))) detailDecoder toMsg
+patch : Locale -> Row -> List ( String, E.Value ) -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+patch l row change toMsg =
+    Api.send l "PATCH" ("/errors/" ++ String.fromInt row.id) (Just (E.object (( "version", E.int row.version ) :: change))) detailDecoder toMsg
 
 
 {-| The target is `ids`, or `matching` with the query. The answer is the ids that changed and the status they all had ("" when they differed).
 -}
-bulk : Locale -> String -> String -> List ( String, E.Value ) -> (Result Api.Failure ( List Int, String ) -> msg) -> Cmd msg
-bulk l key status target toMsg =
-    Api.send l "POST" "/errors/bulk" key (Just (E.object (( "status", E.string status ) :: target))) (D.map2 Tuple.pair (D.field "done" (D.list D.int)) (D.field "before" D.string)) toMsg
+bulk : Locale -> String -> List ( String, E.Value ) -> (KlarApi.Reply ( List Int, String ) -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+bulk l status target toMsg =
+    Api.send l "POST" "/errors/bulk" (Just (E.object (( "status", E.string status ) :: target))) (D.map2 Tuple.pair (D.field "done" (D.list D.int)) (D.field "before" D.string)) toMsg

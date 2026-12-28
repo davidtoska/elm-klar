@@ -3,10 +3,10 @@ module Api.Door exposing (Booking, Door, bookNow, checkIn, fetch)
 {-| The display at the door of a room (E3): `GET api/rooms/<id>/display`, and its two buttons.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -23,9 +23,10 @@ type alias Door =
     { id : String, name : String, site : String, floor : Int, capacity : Int, nowMs : Int, bookings : List Booking }
 
 
-fetch : String -> (Result Failure Door -> msg) -> Cmd msg
+fetch : String -> (Result Problem Door -> msg) -> Cmd msg
 fetch id =
-    Api.call { method = "GET", path = path id "display", key = Nothing, body = Nothing }
+    Api.get
+        (path id "display")
         (Decode.map7 Door
             (Decode.at [ "room", "id" ] Decode.string)
             (Decode.at [ "room", "name" ] Decode.string)
@@ -50,14 +51,14 @@ booking =
 
 {-| The people of the booking that starts then are here.
 -}
-checkIn : String -> Int -> Request ()
+checkIn : String -> Int -> Api.Write ()
 checkIn id startMs =
     { method = "POST", path = path id "checkin", body = Encode.object [ ( "startMs", Encode.int startMs ) ], decoder = Decode.succeed () }
 
 
 {-| The room for half an hour from now.
 -}
-bookNow : String -> Request ()
+bookNow : String -> Api.Write ()
 bookNow id =
     { method = "POST", path = path id "book-now", body = Encode.object [], decoder = Decode.succeed () }
 

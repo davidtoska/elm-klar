@@ -6,12 +6,13 @@ shortcut is in the one list of `shortcuts`, so the help always says what the key
 cannot also be the `r` of the exception queue.
 -}
 
-import Api exposing (Failure, User)
+import Api exposing (User)
 import Api.Search as Search exposing (Hit)
 import Context exposing (Context)
 import Copy.Palette as Words
 import Html.Attributes
 import Klar
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.CommandPalette as CommandPalette
 import Klar.Date as Date
@@ -45,7 +46,7 @@ type Action
 type Out
     = Stay
     | Run Action
-    | Expired Failure
+    | Expired Remote.Problem
 
 
 type alias Env =
@@ -65,7 +66,7 @@ type Msg
     = PaletteMsg CommandPalette.Msg
     | HelpMsg ShortcutHelp.Msg
     | KeyMsg Shortcut.Msg
-    | Got String (Result Failure (List Hit))
+    | Got String (Result Remote.Problem (List Hit))
     | Retry
     | Pick (Maybe Hit) Action
     | OpenPalette
@@ -139,11 +140,11 @@ update env msg model =
                 ( model, Cmd.none, Stay )
 
             else
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.failureProblem result) }
+                ( { model | hits = Remote.settle model.hits result }
                 , Cmd.none
                 , case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             Expired failure
 
                         else

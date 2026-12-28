@@ -15,6 +15,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DateRangePicker as DateRangePicker
@@ -56,30 +57,33 @@ type alias Model =
     , previewed : String
     , dialog : ConfirmDialog.State
     , deleting : Maybe Notice
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+
+    -- new at every opening of the drawer: the same notice twice is two notices, not a retry
+    , formKeys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Notice)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Notice))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Notice))
     | OpenNew
     | OpenEdit Notice
     | CloseDrawer
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Notices.Saved)
+    | Saved Submission.Ticket (KlarApi.Reply Notices.Saved)
     | LoadAgain
     | Focused
-    | GotFound String (Result Api.Failure (List (Select.Option Int)))
+    | GotFound String (Result Remote.Problem (List (Select.Option Int)))
     | RetryStudents
-    | GotPreview String (Result Api.Failure Int)
+    | GotPreview String (Result Remote.Problem Int)
     | Ask Notice
     | DialogMsg ConfirmDialog.Msg
     | ConfirmDelete
     | CancelDelete
-    | Deleted (Result Api.Failure Notices.Saved)
+    | Deleted (KlarApi.Reply Notices.Saved)
 
 
 {-| The page of the route; `opened` is the `/new` route, which starts with the drawer open.
@@ -102,7 +106,8 @@ init context nonce query opened =
             , previewed = ""
             , dialog = ConfirmDialog.init "notice-delete-dialog"
             , deleting = Nothing
-            , keys = Api.initKeys nonce
+            , keys = KlarApi.keys nonce
+            , formKeys = KlarApi.keys (nonce ++ "-form")
             }
     in
     if opened && Context.can context "attendance.amend" then
@@ -142,9 +147,14 @@ openNew context model =
     let
         ( drawer, cmd ) =
             Drawer.open "notice-new" (Drawer.setInitialFocus [ Form.domId Spec.fields.student ] model.drawer)
+
+        ( keys, formKeys ) =
+            KlarApi.newKeys model.keys
     in
     ( { model
         | drawer = drawer
+        , keys = keys
+        , formKeys = formKeys
         , form = Form.init Spec.form |> Form.markClean
         , editing = Nothing
         , theirs = Nothing
@@ -275,9 +285,6 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
                 ( method, path, version ) =
                     case model.editing of
                         Just n ->
@@ -286,33 +293,38 @@ update context msg model =
                         Nothing ->
                             ( "POST", "/api/absence-notices", 0 )
 
-                write r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = method
-                        , path = path
-                        , key = key
-                        , body = Just (Spec.encode version r.values)
-                        , decoder = Notices.savedDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( formKeys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = method
+                            , path = path
+                            , body = Just (Spec.encode version r.values)
+                            , decoder = Notices.savedDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.formKeys
             in
             if saving model then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map write attempt.request |> Maybe.withDefault Cmd.none ]
+                ( { model | form = attempt.state, formKeys = formKeys }
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, formKeys = formKeys }
             in
             case result of
                 Ok saved ->
@@ -335,11 +347,7 @@ update context msg model =
                     in
                     ( { settled | theirs = Api.current Notices.noticeDecoder failure, list = list }
                     , Cmd.batch [ Cmd.map FormMsg cmd, listCmd ]
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
         Ask notice ->
@@ -371,29 +379,29 @@ update context msg model =
             case model.deleting of
                 Just n ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "DELETE"
+                                , path = "/api/absence-notices/" ++ String.fromInt n.id
+                                , body = Just (Encode.object [])
+                                , decoder = Notices.savedDecoder
+                                , toMsg = Deleted
+                                }
+                                model.keys
                     in
-                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "DELETE"
-                        , path = "/api/absence-notices/" ++ String.fromInt n.id
-                        , key = key
-                        , body = Just (Encode.object [])
-                        , decoder = Notices.savedDecoder
-                        , toMsg = Deleted
-                        }
-                    , NoEffect
-                    )
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }, sending, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Deleted result ->
+        Deleted reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok saved ->
@@ -414,21 +422,17 @@ update context msg model =
                         ( list, listCmd ) =
                             readAgain context failure model.list
                     in
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, list = list }
+                    ( { settled | dialog = ConfirmDialog.setFailed failure model.dialog, list = list }
                     , listCmd
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
 
 {-| The list again when somebody else changed or deleted the notice first: it shows the old one too.
 -}
-readAgain : Context -> Api.Failure -> ServerList.State Int Notice -> ( ServerList.State Int Notice, Cmd Msg )
+readAgain : Context -> Remote.Problem -> ServerList.State Int Notice -> ( ServerList.State Int Notice, Cmd Msg )
 readAgain context failure list =
-    if failure.status == 409 || failure.status == 404 then
+    if Remote.kind failure == Remote.conflict || Remote.kind failure == Remote.notFound then
         send context (ServerList.refresh list) |> (\( next, cmd, _ ) -> ( next, cmd ))
 
     else
@@ -473,12 +477,10 @@ previewIfChanged context model =
 
             else
                 ( { model | previewed = key, preview = Remote.refresh Remote.Loading }
-                , Api.request
+                , Api.query
                     { language = Context.language context.settings
-                    , method = "POST"
                     , path = "/api/absence-notices/preview"
-                    , key = "preview"
-                    , body = Just (previewBody model values)
+                    , body = previewBody model values
                     , decoder = Notices.previewDecoder
                     , toMsg = GotPreview key
                     }

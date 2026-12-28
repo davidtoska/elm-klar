@@ -32,9 +32,9 @@ type AuditRow struct {
 var auditSorts = map[string]string{"at": "a.at", "action": "a.action", "entity": "a.entity", "user": "u.name COLLATE NOCASE"}
 
 // auditMethod and auditPath read the request from the row's detail (see request); the rows klar
-// writes for sign-in and sign-out have none and are known by their action.
-const auditMethod = `COALESCE(json_extract(a.detail,'$.method'),CASE a.action WHEN 'auth.logout' THEN 'DELETE' WHEN 'auth.switch' THEN 'POST' WHEN 'auth.login' THEN 'POST' WHEN 'auth.failed' THEN 'POST' ELSE '' END)`
-const auditPath = `COALESCE(json_extract(a.detail,'$.path'),CASE a.action WHEN 'auth.switch' THEN '/api/demo-session' WHEN 'auth.login' THEN '/api/session' WHEN 'auth.failed' THEN '/api/session' WHEN 'auth.logout' THEN '/api/session' ELSE '' END)`
+// writes for sign-in, sign-out and the preferences have none and are known by their action.
+const auditMethod = `COALESCE(json_extract(a.detail,'$.method'),CASE a.action WHEN 'auth.logout' THEN 'DELETE' WHEN 'auth.switch' THEN 'POST' WHEN 'auth.login' THEN 'POST' WHEN 'auth.failed' THEN 'POST' WHEN 'preferences.update' THEN 'PUT' ELSE '' END)`
+const auditPath = `COALESCE(json_extract(a.detail,'$.path'),CASE a.action WHEN 'auth.switch' THEN '/api/demo-session' WHEN 'auth.login' THEN '/api/session' WHEN 'auth.failed' THEN '/api/session' WHEN 'auth.logout' THEN '/api/session' WHEN 'preferences.update' THEN '/api/preferences' ELSE '' END)`
 
 // auditList is the filtered list both the table and the CSV read.
 func auditList(c *Ctx) *klar.List {

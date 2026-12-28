@@ -12,13 +12,12 @@ page's model only for the fields named in `Shown`, and the page's messages throu
 `Tags`, so this module does not import the page.
 -}
 
-import Api
 import Api.Occurrences as Served
 import Dict exposing (Dict)
 import Gcal exposing (CalendarEntry)
 import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.TimeGrid as TimeGrid
 import Page.Calendar.Narrow as Narrow
 import Page.Calendar.Range as Range
@@ -42,9 +41,9 @@ type alias Shown a =
 {-| The messages the answers are sent as.
 -}
 type alias Tags msg =
-    { items : Int -> Result Api.Failure Served.Answer -> msg
-    , more : Int -> Result Api.Failure Served.Answer -> msg
-    , days : ( Date, Date ) -> Result Api.Failure (Dict String Int) -> msg
+    { items : Int -> Result Problem Served.Answer -> msg
+    , more : Int -> Result Problem Served.Answer -> msg
+    , days : ( Date, Date ) -> Result Problem (Dict String Int) -> msg
     }
 
 

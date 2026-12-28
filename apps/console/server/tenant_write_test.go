@@ -206,29 +206,30 @@ func TestCsvExportGuardAndCount(t *testing.T) {
 	}
 }
 
-func TestSavedViewsSharedAndOwn(t *testing.T) {
+func TestSavedViewsAreEachPersonsOwn(t *testing.T) {
 	ts := newTestServer(t)
-	astrid := ts.as("astrid@fjordbase.example")
-	got := astrid.get("/api/saved-views/tenants").obj(t)
-	if len(got["own"].([]any)) != 0 || len(got["shared"].([]any)) != 3 {
+	astrid := ts.as(astrid)
+	if got := astrid.get("/api/saved-views/tenants").obj(t); got["views"] != nil || got["default"] != nil {
 		t.Fatalf("first answer: %v", got)
 	}
-	own := []any{map[string]any{"name": "Mine", "rule": map[string]any{}}}
-	if r := astrid.send("PUT", "/api/saved-views/tenants", map[string]any{"own": own}); r.code != 200 {
+	views := []any{map[string]any{"name": "Mine", "rule": map[string]any{}}}
+	if r := astrid.send("PUT", "/api/saved-views/tenants", map[string]any{"views": views, "default": nil}); r.code != 200 {
 		t.Fatalf("put: %d %s", r.code, r.body)
 	}
-	again := ts.as("astrid@fjordbase.example").get("/api/saved-views/tenants").obj(t)
-	if len(again["own"].([]any)) != 1 || len(again["shared"].([]any)) != 3 {
+	if again, _ := ts.as("astrid@fjordbase.example").get("/api/saved-views/tenants").obj(t)["views"].([]any); len(again) != 1 {
 		t.Errorf("after a new sign-in: %v", again)
 	}
-	if other := ts.as("ingrid@fjordbase.example").get("/api/saved-views/tenants").obj(t); len(other["own"].([]any)) != 0 {
+	if other := ts.as("ingrid@fjordbase.example").get("/api/saved-views/tenants").obj(t); other["views"] != nil {
 		t.Error("another person sees Astrid's views")
+	}
+	if other := astrid.get("/api/saved-views/deliveries").obj(t); other["views"] != nil {
+		t.Error("the views of one list are those of another")
 	}
 	if r := astrid.get("/api/saved-views/nope"); r.code != 404 {
 		t.Errorf("unknown list: %d", r.code)
 	}
-	big := []any{strings.Repeat("x", 70<<10)}
-	if r := astrid.send("PUT", "/api/saved-views/tenants", map[string]any{"own": big}); r.code != 422 {
+	big := []any{map[string]any{"name": strings.Repeat("x", 70<<10)}}
+	if r := astrid.send("PUT", "/api/saved-views/tenants", map[string]any{"views": big}); r.code != 422 {
 		t.Errorf("too big: %d", r.code)
 	}
 }
@@ -252,8 +253,8 @@ func TestServerMessagesNorwegian(t *testing.T) {
 		{"export", "GET", "/api/tenants/export.csv?sort=nope", nil, "Ukjent sorteringsnøkkel"},
 		{"invitations", "POST", fmt.Sprintf("/api/tenants/%d/invitations", id), map[string]any{"invitations": []any{}}, "Inviter 1 til 50"},
 		{"impersonation", "POST", "/api/impersonations", map[string]any{"reason": "x"}, "Oppgi en grunn på minst 10 tegn"},
-		{"saved views", "PUT", "/api/saved-views/tenants", map[string]any{"own": []any{strings.Repeat("x", 70<<10)}}, "Høyst 64 KiB"},
-		{"notifications", "POST", "/api/notifications/read", map[string]any{}, "Oppgi ids eller all"},
+		{"saved views", "PUT", "/api/saved-views/tenants", map[string]any{"views": []any{map[string]any{"name": strings.Repeat("x", 70<<10)}}}, "Visningene tar for mye plass."},
+		{"notifications", "POST", "/api/notifications/read", map[string]any{"ids": make([]int64, 501)}, "Høyst 500 om gangen."},
 		// S23: one failing request per remaining area file.
 		{"members", "PUT", fmt.Sprintf("/api/tenants/%d/members/%d", id, ola), map[string]any{"version": 1, "name": ""}, "Skriv inn et navn på 1 til 120 tegn"},
 		{"roles matrix", "PUT", fmt.Sprintf("/api/tenants/%d/roles/matrix", id), map[string]any{"changes": []any{}}, "Velg minst én endring"},
@@ -274,7 +275,7 @@ func TestServerMessagesNorwegian(t *testing.T) {
 		{"domains", "POST", fmt.Sprintf("/api/tenants/%d/domains", id), map[string]any{"name": "nope"}, "Skriv inn et domene som example.com"},
 		{"single sign-on", "PUT", fmt.Sprintf("/api/tenants/%d/sso", id), map[string]any{"version": 1}, "Lim inn ett sertifikat"},
 		{"platform settings", "PUT", "/api/platform-settings", map[string]any{"sellerName": ""}, "Skriv inn et navn på 2 til 120 tegn"},
-		{"preferences", "PUT", "/api/preferences", map[string]any{"bogus": 1}, "Ukjent innstilling"},
+		{"preferences", "PUT", "/api/preferences", map[string]any{"zone": "mars"}, "Velg en av: browser, utc."},
 		{"profile", "PUT", "/api/profile", map[string]any{"name": ""}, "Skriv inn et navn på 1 til 120 tegn"},
 		{"notes", "POST", fmt.Sprintf("/api/tenants/%d/notes", id), map[string]any{"body": ""}, "Skriv et notat på 1 til 4000 tegn"},
 		{"staff", "POST", "/api/staff", map[string]any{"name": ""}, "Skriv inn et navn på 1 til 120 tegn"},

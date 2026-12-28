@@ -224,6 +224,10 @@ func putPreferences(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	before, err := json.Marshal(prefs)
+	if err != nil {
+		return nil, err
+	}
 	bad := map[string]string{}
 	set := func(field string, value *string, allowed []string) {
 		if value == nil {
@@ -244,6 +248,10 @@ func putPreferences(c *Ctx) (any, error) {
 	raw, err := json.Marshal(prefs)
 	if err != nil {
 		return nil, err
+	}
+	if string(raw) == string(before) {
+		c.unchanged()
+		return prefs, nil
 	}
 	if _, err = c.tx.Exec(`INSERT INTO user_settings(email,json,preferences,version) VALUES(?,'{}',?,1)
 ON CONFLICT(email) DO UPDATE SET preferences=excluded.preferences`, c.user.Email, string(raw)); err != nil {
@@ -414,6 +422,14 @@ func putSavedViews(c *Ctx) (any, error) {
 	var views []json.RawMessage
 	if json.Unmarshal([]byte(text), &views) != nil || text == "null" {
 		return nil, invalid(c, map[string]string{"views": c.say("fieldInvalid")})
+	}
+	before := "[]"
+	if err = c.tx.QueryRow("SELECT json FROM saved_views WHERE owner_email=? AND list=?", c.user.Email, list).Scan(&before); err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+	if text == before {
+		c.unchanged()
+		return object{"list": list, "views": json.RawMessage(text)}, nil
 	}
 	if _, err = c.tx.Exec(`INSERT INTO saved_views(owner_email,list,json) VALUES(?,?,?)
 ON CONFLICT(owner_email,list) DO UPDATE SET json=excluded.json`, c.user.Email, list, text); err != nil {

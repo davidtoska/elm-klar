@@ -237,7 +237,8 @@ func TestSameKeyTwiceAtOnce(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if codes[0] != 201 || codes[1] != 201 {
+	// the answer holds the owner's link, which is never stored: the second is told that it is done (NoReplay)
+	if min(codes[0], codes[1]) != 201 || max(codes[0], codes[1]) != 409 {
 		t.Fatalf("codes %v", codes)
 	}
 	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='tenant.create' AND summary LIKE '%fjellvik-twice%'`); n != 1 {

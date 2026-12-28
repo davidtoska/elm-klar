@@ -5,13 +5,13 @@ or ignored at once, with an Undo that brings back exactly those that changed.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Errors as Errors exposing (Row)
 import Context exposing (Context, Out(..))
 import Copy as Shared
 import Copy.Errors as Copy
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Chart as Chart
@@ -22,6 +22,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -34,14 +35,14 @@ import Ui
 
 
 type alias Model =
-    { list : ServerList.State Int Row, counter : Int }
+    { list : ServerList.State Int Row, keys : KlarApi.Keys }
 
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Got ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | Got ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | Many String
-    | ManyDone String (Result Api.Failure ( List Int, String ))
+    | ManyDone String (KlarApi.Reply ( List Int, String ))
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -64,7 +65,7 @@ init ctx query =
             else
                 asked
     in
-    follow ctx { list = start, counter = 0 } first
+    follow ctx { list = start, keys = KlarApi.keys ctx.keySeed } first
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -86,7 +87,7 @@ follow ctx model step =
 
 fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
-    Api.get (Settings.locale ctx.settings) (Api.listUrl "/errors" request) (Catalogue.answerDecoder Errors.rowDecoder) (Got request)
+    Api.get (Settings.locale ctx.settings) (Api.listUrl "/errors" request) (KlarApi.pageDecoder Errors.rowDecoder) (Got request)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -100,16 +101,20 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         Got request result ->
-            follow ctx model (ServerList.update (ServerList.got request (Result.mapError Api.toProblem result)) model.list)
+            follow ctx model (ServerList.update (ServerList.got request result) model.list)
                 |> (\( m, c, outs ) -> ( m, c, endedBy result ++ outs ))
 
         Many status ->
             let
+                seen =
+                    Api.seenRows (ServerList.total model.list) (Remote.withDefault [] (ServerList.rows model.list) |> List.map (\row -> ( row.id, row.version )))
+
                 send target =
-                    ( { model | counter = model.counter + 1 }
-                    , Errors.bulk l (ctx.keySeed ++ "-errors-" ++ String.fromInt model.counter) status target (ManyDone status)
-                    , []
-                    )
+                    let
+                        ( keys, cmd ) =
+                            Errors.bulk l status (seen :: target) (ManyDone status) model.keys
+                    in
+                    ( { model | keys = keys }, cmd, [] )
             in
             case ServerList.target Ids.int model.list of
                 Nothing ->
@@ -126,8 +131,15 @@ update ctx msg model =
                         , ( "except", E.list E.int m.except )
                         ]
 
-        ManyDone status (Ok ( ids, before )) ->
-            follow ctx { model | counter = model.counter + 1 } (ServerList.refresh (ServerList.mapTable Table.clearSelection model.list).state)
+        ManyDone status reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> manyDone ctx l status result { model | keys = keys })
+
+
+manyDone : Context -> Locale -> String -> Result Remote.Problem ( List Int, String ) -> Model -> ( Model, Cmd Msg, List Out )
+manyDone ctx l status result model =
+    case result of
+        Ok ( ids, before ) ->
+            follow ctx model (ServerList.refresh (ServerList.mapTable Table.clearSelection model.list).state)
                 |> (\( m, c, outs ) ->
                         ( m
                           -- the bulk bar went away with the selection
@@ -136,19 +148,19 @@ update ctx msg model =
                             Notify Theme.Success (Copy.done l status (List.length ids))
 
                            else
-                            Undoable (Copy.done l status (List.length ids)) (undo (ctx.keySeed ++ "-errors-undo-" ++ String.fromInt model.counter) before ids)
+                            Undoable (Copy.done l status (List.length ids)) (undo before ids)
                           )
                             :: outs
                         )
                    )
 
-        ManyDone _ (Err failure) ->
-            ( model, Cmd.none, Teams.ended failure ++ [ Notify Theme.Danger failure.message ] )
+        Err failure ->
+            ( model, Cmd.none, Teams.ended failure ++ [ Notify Theme.Danger (Api.explain l failure) ] )
 
 
-undo : String -> String -> List Int -> Context.Undo
-undo key before ids =
-    { key = key, path = "/errors/bulk", body = E.object [ ( "status", E.string before ), ( "ids", E.list E.int ids ) ] }
+undo : String -> List Int -> Context.Undo
+undo before ids =
+    { path = "/errors/bulk", body = E.object [ ( "status", E.string before ), ( "ids", E.list E.int ids ) ] }
 
 
 reload : Context -> Model -> ( Model, Cmd Msg, List Out )
@@ -156,7 +168,7 @@ reload ctx model =
     follow ctx model (ServerList.refresh model.list)
 
 
-endedBy : Result Api.Failure a -> List Out
+endedBy : Result Remote.Problem a -> List Out
 endedBy result =
     case result of
         Err failure ->

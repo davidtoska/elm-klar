@@ -5,7 +5,6 @@ composer, a sent one as a read-only page) and the guardian's inbox. One page for
 says which of them is open.
 -}
 
-import Api
 import Api.Messages as Messages exposing (Message)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -32,7 +31,7 @@ type Model
 
 type Msg
     = ListMsg Page.MessageList.Msg
-    | GotMessage (Result Api.Failure Message)
+    | GotMessage (Result Remote.Problem Message)
     | Reopen
     | ComposeMsg Page.MessageCompose.Msg
     | DetailMsg Page.MessageDetail.Msg

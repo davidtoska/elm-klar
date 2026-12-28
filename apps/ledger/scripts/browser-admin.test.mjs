@@ -320,9 +320,14 @@ test('ledger-f3-4: a change of the settings is said in words in the log', { time
   const vera = await sessionCookie(app.url, VERA);
   assert.equal((await api(app.url, vera, 'PUT', '/api/preferences', { locale: 'nb', mode: 'dark', density: 'normal' })).status, 200);
   await signInAs(VERA, 'Dashbord');
-  await open('/audit?search=user.preferences', 'Revisjonslogg');
+  await open('/audit?search=preferences.update', 'Revisjonslogg');
   await see(page, 'Språk: Norsk, Utseende: Mørk, Tetthet: Normal');
   assert.equal(await page.evaluate(`document.body.innerText.includes('{"')`), false, 'no JSON');
   await shoot(page, 'audit-preferences');
+  await press(`[...document.querySelectorAll('main table tbody td')].find(c => c.textContent.trim() === 'preferences.update')`);
+  const drawer = `[...document.querySelectorAll('[role=dialog]')].find(d => d.innerText.includes('preferences.update'))`;
+  await page.wait(`!!${drawer} && ${drawer}.innerText.includes('Utseende')`, 'the fields in the drawer');
+  const fields = await page.evaluate(`${drawer}.innerText`);
+  assert.ok(fields.includes('Tetthet') && !/\b(locale|mode|density|nb|dark)\b/.test(fields), fields);
   assert.equal((await api(app.url, vera, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' })).status, 200);
 });

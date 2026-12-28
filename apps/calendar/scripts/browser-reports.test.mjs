@@ -47,9 +47,12 @@ const choose = async (field, text) => {
 test('J20 the meeting report: the footer, the chart and the API agree, also for one department', { timeout: 150000 }, async () => {
   await open('bob@example.com', 'dashboard');
   await page.click('a[href="#/reports/meetings"]');
-  await page.wait(`${heading} === 'Meeting load' && location.hash.includes('from=2026-09-28') || location.hash.includes('from=2026-10-05')`, 'the last twelve weeks');
+  await page.wait(`${heading} === 'Meeting load' && location.hash.includes('from=')`, 'the period in the address');
   const query = await page.evaluate('location.hash.split("?")[1]');
+  const from = new URLSearchParams(query).get('from');
+  assert.equal(new Date(`${from}T00:00:00Z`).getUTCDay(), 1, `the period starts on a Monday: ${from}`);
   const report = (await get(`api/reports/meetings?${query}`)).body;
+  assert.equal(report.weeks.length, 12, 'the last twelve weeks');
   await rows(report.items.length);
   const total = report.items.reduce((sum, item) => sum + item.minutes, 0);
   assert.equal(total, report.total.minutes, 'the rows of the API make its total');

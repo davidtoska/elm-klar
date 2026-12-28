@@ -1,4 +1,4 @@
-module StatusDraft exposing (Draft, Part, add, encode, fromPage, groups, idsAfterSave, idsOf, moveGroup, nameTaken, preview, remove, reorderGroup, setPart)
+module StatusDraft exposing (Draft, Part, add, encode, fromPage, groups, idsAfterSave, idsOf, moveGroup, nameTaken, preview, remove, reorderGroup, setPart, titleFits)
 
 {-| The status page as the editor holds it (screen 25): pure functions over the title, the intro and the
 components in their order. A component has a key of the editor's own; the server's id lives in a table beside the
@@ -210,3 +210,14 @@ preview ids page draft =
                     Status.Component 0 p.group p.name p.description "operational" 100 blankDays p.services
     in
     { page | title = draft.title, intro = draft.intro, components = List.map component draft.parts }
+
+
+{-| The server takes a title of 3 to 80 characters.
+-}
+titleFits : Draft -> Bool
+titleFits draft =
+    let
+        size =
+            String.length (String.trim draft.title)
+    in
+    size >= 3 && size <= 80

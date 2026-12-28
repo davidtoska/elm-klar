@@ -254,16 +254,22 @@ func (s *Server) reorderViews(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	seen := map[int64]bool{}
-	for _, id := range in.IDs {
+	seen, same := map[int64]bool{}, true
+	for i, id := range in.IDs {
 		var owner int64
-		if err := c.DB.QueryRow(`SELECT user FROM saved_views WHERE id=?`, id).Scan(&owner); err != nil || owner != c.User.ID {
+		var position int
+		if err := c.DB.QueryRow(`SELECT user,position FROM saved_views WHERE id=?`, id).Scan(&owner, &position); err != nil || owner != c.User.ID {
 			return nil, c.Invalid("ids", "Only your own views can be ordered.", "Bare dine egne visninger kan sorteres.")
 		}
 		if seen[id] {
 			return nil, c.Invalid("ids", "A view is listed twice.", "En visning er oppgitt to ganger.")
 		}
 		seen[id] = true
+		same = same && position == i
+	}
+	if same {
+		list, err := s.listViews(c)
+		return asItIs(c, list, err)
 	}
 	for i, id := range in.IDs {
 		if _, err := c.DB.Exec(`UPDATE saved_views SET position=? WHERE id=?`, i, id); err != nil {

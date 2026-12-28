@@ -138,6 +138,20 @@ export async function signOut(page) {
   await page.evaluate('fetch("/api/session", { method: "DELETE", body: "{}", headers: { "Content-Type": "application/json", "Idempotency-Key": "out-" + Date.now() } }).then(r => r.status)');
 }
 
+// The server hears the first request to this and does it, and the page hears that the line was cut.
+export const loseAnswer = (page, verb, path) => page.evaluate(`(() => {
+  const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener;
+  let first = null;
+  window.__lost = 0;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.asked = method + ' ' + url; return open.call(this, method, url, ...rest); };
+  XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+    return listen.call(this, type, type !== 'load' ? heard : event => {
+      if (this.asked === '${verb} ${path}' && (first ??= this) === this) { window.__lost = this.status; this.dispatchEvent(new Event('error')); }
+      else heard.call(this, event);
+    }, ...rest);
+  };
+})()`);
+
 // The checks of COMMON 2.8 that can be made from the page itself; a list of problems, empty when clean.
 export async function checkPage(page) {
   return page.evaluate(`(() => {

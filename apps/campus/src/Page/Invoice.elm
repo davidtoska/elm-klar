@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -59,7 +60,7 @@ type alias Model =
     , payments : Table.State Int
     , problem : Maybe String
     , issuing : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -73,10 +74,10 @@ type Ask
 
 
 type Msg
-    = Got (Result Api.Failure Detail)
+    = Got (Result Remote.Problem Detail)
     | Reload
     | Issue
-    | Issued (Result Api.Failure Detail)
+    | Issued (KlarApi.Reply Detail)
     | Open String Ask
     | Close
     | ModalMsg Modal.Msg
@@ -84,11 +85,11 @@ type Msg
     | ReasonMsg Form.Msg
     | CreditMsg Form.Msg
     | Remind
-    | Reminded (Result Api.Failure ())
-    | Credited Submission.Ticket (Result Api.Failure Detail)
+    | Reminded (KlarApi.Reply ())
+    | Credited Submission.Ticket (KlarApi.Reply Detail)
     | Send
-    | Paid Submission.Ticket (Result Api.Failure Detail)
-    | Explained Submission.Ticket (Result Api.Failure Detail)
+    | Paid Submission.Ticket (KlarApi.Reply Detail)
+    | Explained Submission.Ticket (KlarApi.Reply Detail)
     | LinesMsg Table.Msg
     | PaymentsMsg Table.Msg
 
@@ -106,7 +107,7 @@ init context nonce id =
       , payments = Table.init "invoice-payments"
       , problem = Nothing
       , issuing = False
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , load context id
     )
@@ -138,33 +139,31 @@ update context msg model =
         tx =
             text locale
 
-        post path key fields toMsg =
-            Api.request
-                { language = Context.language context.settings
-                , method = "POST"
-                , path = path
-                , key = key
-                , body = Just (Encode.object fields)
-                , decoder = Data.detailDecoder
-                , toMsg = toMsg
-                }
+        post path fields toMsg =
+            { language = Context.language context.settings
+            , method = "POST"
+            , path = path
+            , body = Just (Encode.object fields)
+            , decoder = Data.detailDecoder
+            , toMsg = toMsg
+            }
 
         version =
             ( "version", Encode.int (Remote.toMaybe model.data |> Maybe.map (.invoice >> .version) |> Maybe.withDefault 0) )
 
-        ( key1, keys ) =
-            Api.takeKey model.keys
-
         at =
             "/api/invoices/" ++ String.fromInt model.id
 
-        -- somebody else was first: the invoice as it is now, or the next try would be refused too
-        again failure =
-            if failure.status == 409 then
+        failed failure settled =
+            ( { settled | problem = Just (Api.reason locale failure) }
+            , if Remote.kind failure == Remote.conflict then
+                -- somebody else was first: the invoice as it is now, or the next try would be refused too
                 load context model.id
 
-            else
+              else
                 Cmd.none
+            , Ui.ended (Err failure)
+            )
     in
     case msg of
         Got result ->
@@ -178,49 +177,61 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | issuing = True, keys = keys, problem = Nothing }, post (at ++ "/issue") key1 [ version ] Issued, NoEffect )
+                let
+                    ( keys, sending ) =
+                        Api.write (post (at ++ "/issue") [ version ] Issued) model.keys
+                in
+                ( { model | issuing = True, keys = keys, problem = Nothing }, sending, NoEffect )
 
-        Issued result ->
+        Issued reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | issuing = False, keys = Api.settleKey result model.keys }
+                    { model | issuing = False, keys = keys }
             in
             case result of
                 Ok detail ->
                     ( { settled | data = Remote.Loaded detail }, Cmd.none, Notice (tx "Fakturaen er utstedt" "Invoice issued") detail.invoice.number )
 
                 Err failure ->
-                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, again failure, unauthorized failure )
+                    failed failure settled
 
         Remind ->
             if model.issuing then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | issuing = True, keys = keys, problem = Nothing }
-                , Api.request
-                    { language = Context.language context.settings
-                    , method = "POST"
-                    , path = "/api/invoices/remind"
-                    , key = key1
-                    , body = Just (Encode.object [ ( "ids", Encode.list Encode.int [ model.id ] ) ])
-                    , decoder = Decode.succeed ()
-                    , toMsg = Reminded
-                    }
-                , NoEffect
-                )
+                let
+                    -- the server reminds a payer once in 14 days, so two presses are one reminder
+                    ( keys, sending ) =
+                        Api.writeAnew
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/invoices/remind"
+                            , body = Just (Encode.object [ ( "ids", Encode.list Encode.int [ model.id ] ) ])
+                            , decoder = Decode.succeed ()
+                            , toMsg = Reminded
+                            }
+                            model.keys
+                in
+                ( { model | issuing = True, keys = keys, problem = Nothing }, sending, NoEffect )
 
-        Reminded result ->
+        Reminded reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | issuing = False, keys = Api.settleKey result model.keys }
+                    { model | issuing = False, keys = keys }
             in
             case result of
                 Ok () ->
                     ( { settled | data = Remote.refresh model.data }, load context model.id, Notice (tx "Purringen er sendt" "Reminder sent") (tx "Betaleren har fått en melding." "The payer got a message.") )
 
                 Err failure ->
-                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, again failure, unauthorized failure )
+                    failed failure settled
 
         Open opener ask ->
             let
@@ -275,14 +286,12 @@ update context msg model =
                 let
                     attempt =
                         Form.submit locale (Spec.pay (open model)) model.pay
+
+                    ( keys, sending ) =
+                        Api.whenValid attempt.request (\r -> post (at ++ "/payments") (version :: Spec.encodePay r.values) (Paid r.ticket)) model.keys
                 in
                 ( { model | pay = attempt.state, keys = keys }
-                , Cmd.batch
-                    [ Cmd.map PayMsg attempt.cmd
-                    , attempt.request
-                        |> Maybe.map (\r -> post (at ++ "/payments") key1 (version :: Spec.encodePay r.values) (Paid r.ticket))
-                        |> Maybe.withDefault Cmd.none
-                    ]
+                , Cmd.batch [ Cmd.map PayMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
@@ -290,14 +299,12 @@ update context msg model =
                 let
                     attempt =
                         Form.submit locale (Spec.credit (open model)) model.credit
+
+                    ( keys, sending ) =
+                        Api.whenValid attempt.request (\r -> post (at ++ "/credit") (version :: Spec.encodeCredit r.values) (Credited r.ticket)) model.keys
                 in
                 ( { model | credit = attempt.state, keys = keys }
-                , Cmd.batch
-                    [ Cmd.map CreditMsg attempt.cmd
-                    , attempt.request
-                        |> Maybe.map (\r -> post (at ++ "/credit") key1 (version :: Spec.encodeCredit r.values) (Credited r.ticket))
-                        |> Maybe.withDefault Cmd.none
-                    ]
+                , Cmd.batch [ Cmd.map CreditMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
@@ -313,35 +320,42 @@ update context msg model =
 
                             _ ->
                                 ( at ++ "/void", [ version ] )
+
+                    ( keys, sending ) =
+                        Api.whenValid attempt.request (\r -> post path (( "reason", Encode.string r.values.reason ) :: extra) (Explained r.ticket)) model.keys
                 in
                 ( { model | reason = attempt.state, keys = keys }
-                , Cmd.batch
-                    [ Cmd.map ReasonMsg attempt.cmd
-                    , attempt.request
-                        |> Maybe.map (\r -> post path key1 (( "reason", Encode.string r.values.reason ) :: extra) (Explained r.ticket))
-                        |> Maybe.withDefault Cmd.none
-                    ]
+                , Cmd.batch [ Cmd.map ReasonMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Paid ticket result ->
+        Paid ticket reply ->
             let
-                ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (Spec.pay (open model)) model.pay
-            in
-            done context (tx "Betalingen er ført" "Payment recorded") result { model | pay = form } (Cmd.map PayMsg cmd)
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        Credited ticket result ->
-            let
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (Spec.credit (open model)) model.credit
+                    Form.finish ticket (submitted result) (Spec.pay (open model)) model.pay
             in
-            done context (tx "Kreditnotaen er laget" "Credit note written") result { model | credit = form } (Cmd.map CreditMsg cmd)
+            done context (tx "Betalingen er ført" "Payment recorded") result { model | pay = form, keys = keys } (Cmd.map PayMsg cmd)
 
-        Explained ticket result ->
+        Credited ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.reason model.reason
+                    Form.finish ticket (submitted result) (Spec.credit (open model)) model.credit
+            in
+            done context (tx "Kreditnotaen er laget" "Credit note written") result { model | credit = form, keys = keys } (Cmd.map CreditMsg cmd)
+
+        Explained ticket reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                ( form, cmd ) =
+                    Form.finish ticket (submitted result) Spec.reason model.reason
             in
             done context
                 (if model.ask == Void then
@@ -351,7 +365,7 @@ update context msg model =
                     tx "Betalingen er tilbakeført" "Payment reversed"
                 )
                 result
-                { model | reason = form }
+                { model | reason = form, keys = keys }
                 (Cmd.map ReasonMsg cmd)
 
         LinesMsg inner ->
@@ -363,38 +377,32 @@ update context msg model =
 
 {-| The dialog closes on an answer; a conflict reads the invoice again under the open dialog.
 -}
-done : Context -> String -> Result Api.Failure Detail -> Model -> Cmd Msg -> ( Model, Cmd Msg, Effect )
+done : Context -> String -> Result Remote.Problem Detail -> Model -> Cmd Msg -> ( Model, Cmd Msg, Effect )
 done context title result model cmd =
-    let
-        settled =
-            { model | keys = Api.settleKey result model.keys }
-    in
     case result of
         Ok detail ->
             let
                 ( modal, closing ) =
                     Modal.close model.modal
             in
-            ( { settled | modal = modal, data = Remote.Loaded detail, problem = Nothing }, Cmd.batch [ cmd, Cmd.map ModalMsg closing ], Notice title detail.invoice.number )
+            ( { model | modal = modal, data = Remote.Loaded detail, problem = Nothing }, Cmd.batch [ cmd, Cmd.map ModalMsg closing ], Notice title detail.invoice.number )
 
         Err failure ->
-            ( settled
-            , if failure.status == 409 then
+            ( model
+            , if Remote.kind failure == Remote.conflict then
                 Cmd.batch [ cmd, load context model.id ]
 
               else
                 cmd
-            , unauthorized failure
+            , Ui.ended result
             )
 
 
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
+{-| The answer as a form takes it in; what it says is the notice of `done`.
+-}
+submitted : Result Remote.Problem a -> Result Submission.Error String
+submitted result =
+    result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError
 
 
 

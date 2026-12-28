@@ -248,6 +248,7 @@ func (s *Server) patchActionItem(c *Ctx) (any, error) {
 }
 
 type itemBulkBody struct {
+	seen
 	Action  string  `json:"action"` // done, open or assign
 	IDs     []int64 `json:"ids"`
 	Matches bool    `json:"matching"`

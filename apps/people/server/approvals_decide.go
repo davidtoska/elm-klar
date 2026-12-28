@@ -13,6 +13,7 @@ import (
 type decisionInput struct {
 	Approve bool   `json:"approve"`
 	Comment string `json:"comment"`
+	Event   int64  `json:"event"` // newestEvent as the client saw it
 }
 
 func isApprover(db DB, request, employee int64) bool {
@@ -166,6 +167,7 @@ type bulkInput struct {
 	Matching *bulkMatching `json:"matching"`
 	Approve  bool          `json:"approve"`
 	Comment  string        `json:"comment"`
+	Event    int64         `json:"event"` // the list's, as the client saw it
 }
 
 type bulkMatching struct {
@@ -292,6 +294,7 @@ func canRevoke(steps []approvalStep, employee int64, l *leaveRequest, today stri
 	return true
 }
 
+// revokeDecision reads no body; the client sends the event it saw in it (events.go).
 func (s *Server) revokeDecision(q *req, db DB) (any, error) {
 	id, err := q.pathID("id")
 	if err != nil {

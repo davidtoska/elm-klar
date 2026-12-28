@@ -27,18 +27,19 @@ module Api.Home exposing
 the search (`GET /api/search`), which the palette and the Search page share.
 -}
 
-import Api exposing (Failure, andMap)
+import Api exposing (andMap)
 import Api.Document exposing (Document)
 import Api.Employee exposing (Employee)
 import Json.Decode as D exposing (Decoder)
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 import Url.Builder
 
 
 {-| One block, from its own endpoint.
 -}
-fetch : Locale -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+fetch : Locale -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 fetch locale part decoder toMsg =
     Api.get locale ("/api/me/home/" ++ part) decoder toMsg
 
@@ -239,6 +240,6 @@ searchDecoder =
 
 {-| Ask the search; the text comes back with the answer so that an old answer can be told.
 -}
-search : Locale -> String -> (String -> Result Failure SearchResult -> msg) -> Cmd msg
+search : Locale -> String -> (String -> Result Remote.Problem SearchResult -> msg) -> Cmd msg
 search locale text toMsg =
     Api.get locale (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" text ]) searchDecoder (toMsg text)

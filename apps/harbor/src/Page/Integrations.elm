@@ -5,7 +5,7 @@ invoice matching. Both belong to the administrator. The list's own page in the a
 `#/{org}/outbox`; the message's record page has the decision "Deliver simulated message".
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Policies as Policies exposing (Limits, Message)
 import Context exposing (Context)
 import Copy.Policies as T
@@ -15,6 +15,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -40,7 +41,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Narrowed
 import Route
-import Url.Builder
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -52,7 +53,7 @@ type alias Model =
     , limits : Remote Limits
     , form : Form
     , busy : Bool
-    , sequence : Int
+    , wish : Wish
     , toast : Toast.State Msg
     }
 
@@ -63,28 +64,28 @@ type alias Form =
 
 type Msg
     = ListMsg (ServerList.Msg Message)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Message))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Message))
     | SetState String
     | ClearFilters
     | OpenMessage Message
-    | ContentCame String (Result Failure (List { label : String, value : String }))
+    | ContentCame String (Result Remote.Problem (List { label : String, value : String }))
     | RetryContent
     | DrawerMsg Drawer.Msg
-    | LimitsCame (Result Failure Limits)
+    | LimitsCame (Result Remote.Problem Limits)
     | RetryLimits
     | PercentMsg NumberInput.Msg
     | AmountMsg MoneyInput.Msg
     | FreightMsg MoneyInput.Msg
     | SaveLimits
     | NoOp
-    | LimitsSaved (Result Failure Limits)
+    | LimitsSaved (Result Remote.Problem Limits)
     | ToastMsg Toast.Msg
 
 
 type Out
     = Stay
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -101,7 +102,7 @@ init =
     , limits = Remote.NotAsked
     , form = emptyForm
     , busy = False
-    , sequence = 0
+    , wish = Wish.first
     , toast = Toast.init "integrations-toast"
     }
 
@@ -178,7 +179,7 @@ follow scope model step =
     ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) Policies.messagesDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (Api.listUrl "outbox" request)) Policies.messagesDecoder (Answered request)) step.requests
         )
     , if List.isEmpty step.requests then
         Stay
@@ -188,19 +189,9 @@ follow scope model step =
     )
 
 
-requestPath : ServerList.Request -> String
-requestPath request =
-    case Narrowed.parameters request.params of
-        [] ->
-            Api.listUrl "outbox" request.query
-
-        own ->
-            Api.listUrl "outbox" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
-
-
-leave : Failure -> Out
+leave : Remote.Problem -> Out
 leave failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         SignedOut failure
 
     else
@@ -216,11 +207,11 @@ update ctx scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, SignedOut failure )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -247,7 +238,7 @@ update ctx scope msg model =
                         ( { model | content = Remote.Loaded content }, Cmd.none, Stay )
 
                     Err failure ->
-                        ( { model | content = Remote.Failed (Api.failureProblem failure) }, Cmd.none, leave failure )
+                        ( { model | content = Remote.Failed failure }, Cmd.none, leave failure )
 
             else
                 ( model, Cmd.none, Stay )
@@ -275,7 +266,7 @@ update ctx scope msg model =
                     )
 
                 Err failure ->
-                    ( { model | limits = Remote.settle model.limits (Err (Api.failureProblem failure)) }, Cmd.none, leave failure )
+                    ( { model | limits = Remote.settle model.limits (Err failure) }, Cmd.none, leave failure )
 
         RetryLimits ->
             ( { model | limits = Remote.Loading }, getLimits scope, Stay )
@@ -302,26 +293,26 @@ update ctx scope msg model =
                         ( toast, cmd ) =
                             Toast.push [ Toast.message (T.limitsSaved ctx.locale), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
                     in
-                    ( { model | busy = False, limits = Remote.Loaded limits, form = fill limits, toast = toast }, Cmd.map ToastMsg cmd, Stay )
+                    ( { model | busy = False, wish = Wish.next model.wish, limits = Remote.Loaded limits, form = fill limits, toast = toast }, Cmd.map ToastMsg cmd, Stay )
 
                 Err failure ->
                     ( { model
                         | busy = False
                         , form =
-                            if failure.status == 409 then
+                            if Remote.kind failure == Remote.conflict then
                                 setErrors (Dict.singleton "" (T.limitsChanged ctx.locale)) model.form
 
-                            else if Dict.isEmpty failure.fields then
+                            else if Dict.isEmpty (KlarApi.fields failure) then
                                 setErrors (Dict.singleton "" (Api.message ctx.locale failure)) model.form
 
                             else
-                                setErrors failure.fields model.form
+                                setErrors (KlarApi.fields failure) model.form
                       }
-                    , if failure.status == 409 then
+                    , if Remote.kind failure == Remote.conflict then
                         getLimits scope
 
                       else
-                        focusWrong (Dict.keys failure.fields)
+                        focusWrong (Dict.keys (KlarApi.fields failure))
                     , leave failure
                     )
 
@@ -366,8 +357,8 @@ save ctx scope model =
     in
     case ( model.busy, errors, typed model ) of
         ( False, [], Just limits ) ->
-            ( { model | busy = True, sequence = model.sequence + 1, form = setErrors Dict.empty form }
-            , Policies.putLimits scope (ctx.keySeed ++ "-limits-" ++ String.fromInt model.sequence) limits LimitsSaved
+            ( { model | busy = True, form = setErrors Dict.empty form }
+            , Policies.putLimits scope (ctx.keySeed ++ "-limits-" ++ Wish.number model.wish) limits LimitsSaved
             , Stay
             )
 

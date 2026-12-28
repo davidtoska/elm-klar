@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Pulse: the shell. The server's clock plus an offset, never the browser's (plan 5.1); preferences on the server and in localStorage.
 -}
 
-import Api exposing (Failure, Session)
+import Api exposing (Session)
 import Browser
 import Browser.Navigation as Nav
 import Clock
@@ -14,8 +14,10 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
@@ -33,6 +35,7 @@ import Route exposing (Route)
 import Shell
 import Task
 import Time
+import Transport
 import Url exposing (Url)
 
 
@@ -53,6 +56,11 @@ type Auth
     | Public PublicStatus.Model
 
 
+{-| Every page that is opened gets the seed and the counter as the seed of its own keys; `keys` are those of Main (the
+preferences and the sign-out, and one for each Undo of a toast). `resume` is the person whose session ended with a page open, and
+`mark` is put on every command (see `update`). `leaving` says that a sign-out is on its way.
+`browser` is the settings of somebody who has chosen none.
+-}
 type alias Model =
     { key : Nav.Key
     , url : Url
@@ -60,6 +68,7 @@ type alias Model =
     , seed : String
     , counter : Int
     , settings : Settings
+    , browser : Settings
     , offset : Int
     , shell : AppShell.State String
     , auth : Auth
@@ -71,20 +80,33 @@ type alias Model =
     , shortcuts : Shortcut.State
     , live : Live.Model
     , paging : Paging.Model
+    , keys : KlarApi.Keys
+    , resume : Maybe Int
+    , mark : Mark
+    , leaving : Bool
     }
 
 
+{-| `person` counts the people who have used this window, `signIns` every sign-in, also the same person's.
+-}
+type alias Mark =
+    { person : Int, signIns : Int }
+
+
 type Msg
-    = ShellMsg AppShell.Msg
-    | GotSession (Result Failure Session)
+    = From Mark Route Msg
+    | ShellMsg AppShell.Msg
+    | GotSession (Result Remote.Problem Session)
     | SignInMsg SignIn.Msg
     | PageMsg Pages.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | SettingsMsg SettingsPage.Msg
-    | SavedPreferences (Result Failure ())
+    | SavedPreferences (KlarApi.Reply ())
     | RequestSignOut
-    | LeftSession (Result Failure ())
+    | LeftSession (KlarApi.Reply ())
+    | Undo String Context.Undo
+    | Undone (Result Remote.Problem ())
     | Tick Time.Posix
     | Synced Time.Posix Time.Posix
     | OpenPalette
@@ -98,8 +120,8 @@ type Msg
     | LiveToggle
     | PagingMsg Paging.Msg
     | PublicMsg PublicStatus.Msg
-    | GotAccount (Result Api.Failure Session)
-    | GotNames (Result Api.Failure Session)
+    | GotAccount (Result Remote.Problem Session)
+    | GotNames (Result Remote.Problem Session)
 
 
 main : Program D.Value Model Msg
@@ -119,13 +141,17 @@ init flags url key =
     let
         settings =
             Clock.initialSettings flags
+
+        seed =
+            D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "pulse"
     in
     ( { key = key
       , url = url
       , route = Route.parse url
-      , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "pulse"
+      , seed = seed
       , counter = 0
       , settings = settings
+      , browser = Clock.browserSettings flags
       , offset = 0
       , shell = AppShell.init { id = "pulse-shell", key = key, url = url }
       , auth = Checking
@@ -136,7 +162,11 @@ init flags url key =
       , toasts = Toast.init "toasts"
       , shortcuts = Shortcut.init
       , live = Live.init
-      , paging = Paging.init
+      , paging = Paging.init (KlarApi.keys (seed ++ "-paging"))
+      , keys = KlarApi.keys seed
+      , resume = Nothing
+      , mark = { person = 0, signIns = 0 }
+      , leaving = False
       }
     , Api.get (Settings.locale settings) "/session" Api.sessionDecoder GotSession
     )
@@ -161,7 +191,7 @@ subscriptions model =
         , case model.auth of
             SignedIn _ ->
                 Sub.batch
-                    [ Shortcut.subscription ShortcutMsg (keys model) model.shortcuts
+                    [ Shortcut.subscription ShortcutMsg (keyList model) model.shortcuts
                     , Sub.map PageMsg (PagesView.subscriptions model.page)
                     , Sub.map LiveMsg (Live.subscriptions model.live)
                     , Sub.map PagingMsg Paging.subscriptions
@@ -176,9 +206,68 @@ subscriptions model =
 -- UPDATE
 
 
+{-| Every command is marked with the person and the sign-in it was sent in. What comes back after somebody else has signed in
+is dropped: the saved views, the inbox and the toasts of the one before must be neither shown nor saved. The same person
+still gets the answers to what they asked for before a new sign-in, but the end of that session does not end this one. The route is there for an answer about one record that comes when the
+page of another one is open: each route has a page of its own, so it is dropped as well.
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            step msg model
+    in
+    ( next, Cmd.map (From next.mark next.route) cmd )
+
+
+{-| Whether a message is about what the person who is signed in sees.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
     case msg of
+        PageMsg _ ->
+            True
+
+        PagingMsg _ ->
+            True
+
+        LiveMsg _ ->
+            True
+
+        PaletteMsg _ ->
+            True
+
+        ToastMsg _ ->
+            True
+
+        Undone _ ->
+            True
+
+        GotAccount _ ->
+            True
+
+        GotNames _ ->
+            True
+
+        _ ->
+            False
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
+    case msg of
+        From mark route inner ->
+            case ( route == model.route, inner ) of
+                ( False, PageMsg _ ) ->
+                    ( model, Cmd.none )
+
+                _ ->
+                    if mark == model.mark then
+                        step inner model
+
+                    else
+                        late mark inner model
+
         ShellMsg inner ->
             let
                 ( shell, cmd, address ) =
@@ -215,7 +304,7 @@ update msg model =
             ( { model | guard = guard }, Cmd.batch [ Cmd.map GuardMsg cmd, Maybe.map (\d -> LeaveGuard.follow Route.href d guard) decision |> Maybe.withDefault Cmd.none ] )
 
         GotSession (Ok session) ->
-            enter session model
+            signedIn session model
 
         GotSession (Err _) ->
             signedOut model
@@ -251,17 +340,17 @@ update msg model =
                 SignedOut state ->
                     let
                         ( next, cmd, entered ) =
-                            SignIn.update (Settings.locale model.settings) (nextKey model) inner state
+                            SignIn.update (Settings.locale model.settings) inner state
 
-                        counted =
-                            { model | auth = SignedOut next, counter = model.counter + 1 }
+                        typed =
+                            { model | auth = SignedOut next }
                     in
                     case entered of
                         Just session ->
-                            enter session counted |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map SignInMsg cmd, more ])
+                            signedIn session typed |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map SignInMsg cmd, more ])
 
                         Nothing ->
-                            ( counted, Cmd.map SignInMsg cmd )
+                            ( typed, Cmd.map SignInMsg cmd )
 
                 _ ->
                     ( model, Cmd.none )
@@ -285,20 +374,50 @@ update msg model =
         SettingsMsg inner ->
             remember { model | settings = SettingsPage.update inner model.settings }
 
-        SavedPreferences _ ->
-            ( model, Cmd.none )
+        SavedPreferences reply ->
+            -- they are applied and kept in the browser already: a failed save is told by nothing, and the next change sends all
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+        Undo key undoing ->
+            ( model, Transport.send (Settings.locale model.settings) (Api.withKey key undoing.path undoing.body) Undone )
+
+        Undone result ->
+            case ( model.auth, result ) of
+                ( SignedIn session, Ok () ) ->
+                    Pages.undone (context session model) model.page |> pageStep model
+
+                ( SignedIn _, Err failure ) ->
+                    if KlarApi.sessionEnded failure then
+                        endSession model
+
+                    else
+                        carryOut (Notify Theme.Danger (Api.explain (Settings.locale model.settings) failure)) ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
 
         RequestSignOut ->
-            ( { model | counter = model.counter + 1 }
-            , Api.send (Settings.locale model.settings) "DELETE" "/session" (nextKey model) Nothing (D.succeed ()) LeftSession
-            )
+            write (Api.send (Settings.locale model.settings) "DELETE" "/session" Nothing (D.succeed ()) LeftSession) { model | leaving = True }
 
-        LeftSession _ ->
+        LeftSession reply ->
             let
-                ( next, cmd ) =
-                    signedOut { model | page = Pages.none, palette = Palette.init }
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys, leaving = False }
             in
-            ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href Route.SignIn) ] )
+            case ( result, model.auth ) of
+                ( Err failure, SignedIn _ ) ->
+                    if KlarApi.sessionEnded failure then
+                        left settled
+
+                    else
+                        -- the cookie still opens the session: the sign-in page would say something else
+                        carryOut (Notify Theme.Danger (Copy.signOutFailed (Settings.locale model.settings) (Api.explain (Settings.locale model.settings) failure))) ( settled, Cmd.none )
+
+                _ ->
+                    left settled
 
         Tick posix ->
             ( { model | settings = Settings.withNow (Clock.shifted model.offset posix) model.settings }, Cmd.none )
@@ -322,11 +441,11 @@ update msg model =
         ShortcutMsg inner ->
             let
                 ( state, fired ) =
-                    Shortcut.update (keys model) inner model.shortcuts
+                    Shortcut.update (keyList model) inner model.shortcuts
             in
             case fired of
                 Just next ->
-                    update next { model | shortcuts = state }
+                    step next { model | shortcuts = state }
 
                 Nothing ->
                     ( { model | shortcuts = state }, Cmd.none )
@@ -341,8 +460,8 @@ update msg model =
             ( { model | live = Live.toggle model.live }, Cmd.none )
 
         PagingMsg inner ->
-            Paging.update (Settings.locale model.settings) (nextKey model) inner model.paging
-                |> (\( paging, cmd, outs ) -> List.foldl carryOut ( { model | paging = paging, counter = model.counter + 1 }, Cmd.map PagingMsg cmd ) outs)
+            Paging.update (Settings.locale model.settings) inner model.paging
+                |> (\( paging, cmd, outs ) -> List.foldl carryOut ( { model | paging = paging }, Cmd.map PagingMsg cmd ) outs)
 
         LiveMsg inner ->
             let
@@ -360,84 +479,169 @@ update msg model =
                     ( { model | live = live }, Cmd.map LiveMsg cmd )
 
 
-nextKey : Model -> String
-nextKey model =
-    model.seed ++ "-" ++ String.fromInt model.counter
+{-| An answer to what was sent before the last sign-in.
+-}
+late : Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
+    case ( msg, model.auth ) of
+        ( LeftSession reply, _ ) ->
+            -- that session was over before this answer came, and somebody may have signed in since
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+        ( _, SignedIn _ ) ->
+            if mark.person /= model.mark.person && isOfSession msg then
+                ( model, Cmd.none )
+
+            else
+                let
+                    ( next, cmd ) =
+                        step msg { model | leaving = False }
+                in
+                case next.auth of
+                    SignedOut _ ->
+                        -- the 401 of the session before this one; the page was opened anew at the sign-in
+                        ( { next | auth = model.auth, resume = model.resume, leaving = model.leaving }, Cmd.none )
+
+                    _ ->
+                        ( { next | leaving = model.leaving }, cmd )
+
+        _ ->
+            if mark.person /= model.mark.person && isOfSession msg then
+                ( model, Cmd.none )
+
+            else
+                step msg model
 
 
-{-| What a page gets. A page counts its own requests from 0, so its keys start with a number that is new for every page
-that is opened: the server refuses a key it has seen with another request.
+{-| Sends one of Main's own changes.
+-}
+write : (KlarApi.Keys -> ( KlarApi.Keys, Cmd Msg )) -> Model -> ( Model, Cmd Msg )
+write change model =
+    change model.keys |> Tuple.mapFirst (\keys -> { model | keys = keys })
+
+
+{-| What a page gets. A page makes its own keys, so their seed has a number that is new for every page that is opened, and for
+every step of it (`pageStep`): a dialog that is opened again starts with keys of its own, as it is another wish. The server
+refuses a key it has seen with another request.
 -}
 context : Session -> Model -> Context
 context session model =
-    Frame.context session model.settings (nextKey model)
+    Frame.context session model.settings (model.seed ++ "-" ++ String.fromInt model.counter)
 
 
 remember : Model -> ( Model, Cmd Msg )
 remember model =
     let
-        value =
-            Settings.encodePreferences model.settings
+        ( next, cmd ) =
+            case model.auth of
+                SignedIn _ ->
+                    write (KlarApi.savePreferences model.settings >> Tuple.mapSecond (\request -> Transport.send (Settings.locale model.settings) request SavedPreferences)) model
+
+                _ ->
+                    ( model, Cmd.none )
     in
-    ( { model | counter = model.counter + 1 }
-    , Cmd.batch
-        [ savePreferences (E.encode 0 value)
-        , case model.auth of
-            SignedIn _ ->
-                Api.send (Settings.locale model.settings) "PUT" "/preferences" (nextKey model) (Just value) (D.succeed ()) SavedPreferences
-
-            _ ->
-                Cmd.none
-        ]
-    )
+    ( next, Cmd.batch [ keep model.settings, cmd ] )
 
 
+{-| In the browser too, so the sign-in page is already in the person's language.
+-}
+keep : Settings -> Cmd msg
+keep settings =
+    savePreferences (E.encode 0 (Settings.encodePreferences settings))
+
+
+{-| The sign-in page, with nothing kept of the person who used the window.
+-}
 signedOut : Model -> ( Model, Cmd Msg )
 signedOut model =
     let
         ( state, cmd ) =
             SignIn.init (Settings.locale model.settings)
     in
-    ( { model | auth = SignedOut state, page = Pages.none, paging = Paging.init }, Cmd.map SignInMsg cmd )
-
-
-endSession : Model -> ( Model, Cmd Msg )
-endSession model =
-    let
-        ( next, cmd ) =
-            signedOut model
-    in
-    ( case next.auth of
-        SignedOut state ->
-            { next | auth = SignedOut (SignIn.sessionEnded state), page = model.page }
-
-        _ ->
-            next
-    , cmd
+    ( { model
+        | auth = SignedOut state
+        , page = Pages.none
+        , palette = Palette.init
+        , toasts = Toast.init "toasts"
+        , live = Live.init
+        , paging = Paging.init model.paging.keys
+        , guard = LeaveGuard.setDirty () False model.guard
+        , resume = Nothing
+        , mark = { person = model.mark.person + 1, signIns = model.mark.signIns }
+        , leaving = False
+      }
+    , Cmd.map SignInMsg cmd
     )
 
 
+{-| The person has signed out. That is so too when another question hears first that the session is over: the answer to the
+sign-out itself may be lost.
+-}
+left : Model -> ( Model, Cmd Msg )
+left model =
+    signedOut model |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href Route.SignIn) ])
+
+
+{-| The server ended the session while the person worked: the sign-in page says so, and what the page held is kept for the
+same person. A page that asks for several things hears it several times, and the later ones change nothing.
+-}
+endSession : Model -> ( Model, Cmd Msg )
+endSession model =
+    case model.auth of
+        SignedIn session ->
+            if model.leaving then
+                left model
+
+            else
+                SignIn.init (Settings.locale model.settings)
+                    |> Tuple.mapBoth (\state -> { model | auth = SignedOut (SignIn.sessionEnded state), resume = Just session.user.id }) (Cmd.map SignInMsg)
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| A session has started: the page was loaded with a cookie, or somebody signed in. After a session that ended, somebody
+else gets nothing of the one before.
+-}
+signedIn : Session -> Model -> ( Model, Cmd Msg )
+signedIn session model =
+    if model.resume == Nothing || model.resume == Just session.user.id then
+        enter session model
+
+    else
+        enter session (Tuple.first (signedOut model))
+
+
 enter : Session -> Model -> ( Model, Cmd Msg )
-enter session model =
+enter session before =
     let
+        mark =
+            before.mark
+
+        model =
+            { before | mark = { mark | signIns = mark.signIns + 1 } }
+
+        unchosen =
+            Clock.unchosen model.browser model.settings
+
         settings =
-            D.decodeValue (Settings.preferencesDecoder model.settings) session.preferences
-                |> Result.withDefault model.settings
+            D.decodeValue (Settings.preferencesDecoder unchosen) session.preferences
+                |> Result.withDefault unchosen
                 |> Settings.withZone (Clock.zone session.zoneSteps)
                 |> Settings.withNow session.now
 
-        next =
-            { model | auth = SignedIn session, settings = settings }
+        ( paging, pagingCmd ) =
+            Paging.start (Settings.locale settings) model.paging
 
         ( opened, cmd ) =
-            openRoute next
+            openRoute { model | auth = SignedIn session, settings = settings, paging = paging, resume = Nothing }
     in
     ( opened
     , Cmd.batch
         [ cmd
-        , savePreferences (E.encode 0 (Settings.encodePreferences settings))
+        , keep settings
         , Task.perform (Synced session.now) Time.now
-        , Cmd.map PagingMsg (Paging.load (Settings.locale settings))
+        , Cmd.map PagingMsg pagingCmd
         ]
     )
 
@@ -510,7 +714,7 @@ openRoute before =
 -}
 pageStep : Model -> ( Pages.Page, Cmd Pages.Msg, List Out ) -> ( Model, Cmd Msg )
 pageStep model ( page, cmd, outs ) =
-    List.foldl carryOut ( { model | page = page, guard = LeaveGuard.setDirty () (Pages.isDirty page) model.guard }, Cmd.map PageMsg cmd ) outs
+    List.foldl carryOut ( { model | page = page, counter = model.counter + 1, guard = LeaveGuard.setDirty () (Pages.isDirty page) model.guard }, Cmd.map PageMsg cmd ) outs
 
 
 follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
@@ -542,10 +746,14 @@ carryOut out ( model, cmd ) =
 
         Undoable text undo ->
             let
+                -- each toast has a key of its own: taking back the same rows once more, later, is another change
+                ( keys, key ) =
+                    KlarApi.newKey model.keys
+
                 ( toasts, toastCmd ) =
-                    Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action (Copy.undo (Settings.locale model.settings)) (PageMsg (Pages.undo undo)), Toast.settings model.settings ] model.toasts
+                    Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action (Copy.undo (Settings.locale model.settings)) (Undo key undo), Toast.settings model.settings ] model.toasts
             in
-            ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
+            ( { model | toasts = toasts, keys = keys }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
 
         Replace path ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.key path ] )
@@ -614,8 +822,8 @@ view model =
 
 {-| The shell's keys and those of the page that is shown.
 -}
-keys : Model -> List (Shortcut.Shortcut Msg)
-keys model =
+keyList : Model -> List (Shortcut.Shortcut Msg)
+keyList model =
     Shell.shortcuts model.settings messages (pageKeys model)
 
 

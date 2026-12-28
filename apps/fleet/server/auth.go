@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -25,9 +24,8 @@ func credentials(db DB, email string) (int64, string, error) {
 func loadUser(db DB, id int64) (*user, error) {
 	var u user
 	var driver sql.NullInt64
-	if err := db.QueryRow(`SELECT u.id,u.email,u.name,u.role,u.driver_id,COALESCE(CASE WHEN json_valid(p.json) THEN json_extract(p.json,'$.locale') END,'')
-		FROM users u LEFT JOIN preferences p ON p.user_id=u.id WHERE u.id=? AND u.active=1`, id).
-		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &driver, &u.Language); err != nil {
+	if err := db.QueryRow(`SELECT id,email,name,role,driver_id FROM users WHERE id=? AND active=1`, id).
+		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &driver); err != nil {
 		return nil, err
 	}
 	if driver.Valid {
@@ -63,16 +61,13 @@ func (u *user) permissionList() []string {
 // and the demo switch.
 func (s *Server) sessionBody(c *Ctx) (any, error) {
 	u := c.User
-	var prefs, ui string
-	err := c.DB.QueryRow("SELECT json,ui FROM preferences WHERE user_id=?", u.ID).Scan(&prefs, &ui)
-	if err == sql.ErrNoRows {
-		prefs, ui, err = "{}", "", nil
-	}
-	if err != nil {
+	var ui string
+	if err := c.DB.QueryRow("SELECT ui FROM user_ui WHERE user_id=?", u.ID).Scan(&ui); err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
-	if !json.Valid([]byte(prefs)) {
-		prefs = "{}"
+	preferences, err := c.Preferences()
+	if err != nil {
+		return nil, err
 	}
 	depots := u.Depots
 	if depots == nil {
@@ -81,7 +76,7 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	now := c.Now()
 	return map[string]any{
 		"id": u.ID, "email": u.Email, "name": u.Name, "role": u.Role, "driverId": u.DriverID,
-		"depotIds": depots, "permissions": u.permissionList(), "preferences": json.RawMessage(prefs), "ui": ui,
+		"depotIds": depots, "permissions": u.permissionList(), "preferences": preferences, "ui": ui,
 		"zone": zoneFor(now), "now": now.UnixMilli(), "demo": s.demo,
 	}, nil
 }
@@ -132,43 +127,6 @@ func (s *Server) demoSession(c *Ctx) (any, error) {
 	return s.sessionBody(c)
 }
 
-var (
-	localeTokens  = []string{"en", "nb"}
-	modeTokens    = []string{"light", "dark", "system"}
-	densityTokens = []string{"compact", "normal", "comfortable"}
-)
-
-// savePreferences is PUT /api/preferences: the one object of COMMON 1.14 and nothing else.
-func (s *Server) savePreferences(c *Ctx) (any, error) {
-	var in struct {
-		Locale  string `json:"locale"`
-		Mode    string `json:"mode"`
-		Density string `json:"density"`
-	}
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
-	var problems []fieldError
-	check := func(field, value string, allowed []string) {
-		if !contains(allowed, value) {
-			problems = append(problems, fieldError{field, "Use one of: " + strings.Join(allowed, ", ") + ".", "Bruk én av: " + strings.Join(allowed, ", ") + "."})
-		}
-	}
-	check("locale", in.Locale, localeTokens)
-	check("mode", in.Mode, modeTokens)
-	check("density", in.Density, densityTokens)
-	if problems != nil {
-		return nil, validation(problems...)
-	}
-	text, _ := json.Marshal(map[string]string{"locale": in.Locale, "mode": in.Mode, "density": in.Density})
-	if _, err := c.db.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?)
-		ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.u.ID, string(text)); err != nil {
-		return nil, err
-	}
-	c.audit("preferences.update", "user", c.u.ID, "Changed preferences", nil)
-	return json.RawMessage(text), nil
-}
-
 const maxUIBytes = 2048
 
 // saveUI is PUT /api/preferences/ui: Fleet's own text (last depot, sidebar state), at most 2 KiB.
@@ -182,7 +140,14 @@ func (s *Server) saveUI(c *Ctx) (any, error) {
 	if len(in.UI) > maxUIBytes {
 		return nil, fieldProblem("ui", "Use at most 2 KiB.", "Bruk høyst 2 KiB.")
 	}
-	if _, err := c.db.Exec(`INSERT INTO preferences(user_id,ui) VALUES(?,?)
+	var same int
+	if err := c.db.QueryRow("SELECT COUNT(*) FROM user_ui WHERE user_id=? AND ui=?", c.u.ID, in.UI).Scan(&same); err != nil {
+		return nil, err
+	}
+	if same > 0 {
+		return c.asItIs(map[string]any{"ui": in.UI}, nil)
+	}
+	if _, err := c.db.Exec(`INSERT INTO user_ui(user_id,ui) VALUES(?,?)
 		ON CONFLICT(user_id) DO UPDATE SET ui=excluded.ui`, c.u.ID, in.UI); err != nil {
 		return nil, err
 	}

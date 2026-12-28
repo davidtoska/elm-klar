@@ -11,7 +11,7 @@ module Page.Backlog exposing
 client table with groups, footers, search, export and rows that scroll.
 -}
 
-import Api exposing (Failure, Issue)
+import Api exposing (Issue)
 import Api.Backlog as Backlog
 import Array
 import Context exposing (Context)
@@ -20,6 +20,7 @@ import Copy.Backlog as T
 import Html exposing (Html)
 import Html.Attributes
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -53,8 +54,8 @@ type alias Model =
 
 
 type Msg
-    = ProjectsReply (Result Failure (List Api.Project))
-    | BacklogReply Int (Result Failure Backlog.Answer)
+    = ProjectsReply (Result Remote.Problem (List Api.Project))
+    | BacklogReply Int (Result Remote.Problem Backlog.Answer)
     | ProjectMsg (Select.Msg String)
     | TableMsg Table.Msg
     | GroupBy String
@@ -134,11 +135,11 @@ statusOrder issue =
             1
 
 
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -154,7 +155,7 @@ update ctx msg model =
         ProjectsReply result ->
             let
                 known =
-                    { model | projects = Remote.settle model.projects (Result.mapError Api.failureProblem result) }
+                    { model | projects = Remote.settle model.projects result }
             in
             case result of
                 Ok projects ->
@@ -164,8 +165,8 @@ update ctx msg model =
                     in
                     ( loaded, cmd, Nothing )
 
-                Err failure ->
-                    ( { known | rows = Remote.settle model.rows (Err (Api.failureProblem failure)) }, Cmd.none, expiredOf result )
+                Err problem ->
+                    ( { known | rows = Remote.settle model.rows (Err problem) }, Cmd.none, expiredOf result )
 
         ProjectMsg inner ->
             let
@@ -205,8 +206,8 @@ update ctx msg model =
                         , Nothing
                         )
 
-                    Err failure ->
-                        ( { model | rows = Remote.settle model.rows (Err (Api.failureProblem failure)) }, Cmd.none, expiredOf result )
+                    Err problem ->
+                        ( { model | rows = Remote.settle model.rows (Err problem) }, Cmd.none, expiredOf result )
 
         TableMsg inner ->
             let

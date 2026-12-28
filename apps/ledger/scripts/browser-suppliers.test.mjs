@@ -92,9 +92,9 @@ test('the filter bar narrows the list by country, a saved view survives, and the
   assert.ok(csv.includes('country=DE'), 'the CSV link carries the filter: ' + csv);
 
   // Saved views are kept per person, on the server.
-  const put = await api(app.url, cookie, 'PUT', '/api/views/suppliers', { views: [] });
+  const put = await api(app.url, cookie, 'PUT', '/api/saved-views/suppliers', { views: [] });
   assert.equal(put.status, 200);
-  assert.equal((await api(app.url, cookie, 'GET', '/api/views/suppliers')).status, 200);
+  assert.equal((await api(app.url, cookie, 'GET', '/api/saved-views/suppliers')).status, 200);
 
   // The default account is a choice on the form and a fact on the page.
   const row = (await api(app.url, cookie, 'GET', '/api/suppliers?q=Marinegrossisten')).body.items[0];

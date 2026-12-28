@@ -4,11 +4,11 @@ module Api.Calendars exposing (Item, entry, fetch, subscribe)
 `GET api/calendars`, and `POST` and `DELETE api/calendars/<id>/subscribe`.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Gcal exposing (AccessRole, CalendarEntry)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url
 
 
@@ -40,14 +40,16 @@ and =
     Decode.map2 (|>)
 
 
-fetch : (Result Failure (List Item) -> msg) -> Cmd msg
+fetch : (Result Problem (List Item) -> msg) -> Cmd msg
 fetch =
-    Api.call { method = "GET", path = "api/calendars", key = Nothing, body = Nothing } (Decode.field "items" (Decode.list decoder))
+    Api.get
+        "api/calendars"
+        (Decode.field "items" (Decode.list decoder))
 
 
 {-| Put it on the person's list (`True`) or take it off.
 -}
-subscribe : String -> Bool -> Request Item
+subscribe : String -> Bool -> Api.Write Item
 subscribe id listed =
     { method =
         if listed then

@@ -321,14 +321,15 @@ func (s *Server) acknowledgeResult(q *req, db DB) (any, error) {
 	if shared == "" {
 		return nil, httpErr(409, "notShared", q.say("The result is not shared yet.", "Resultatet er ikke delt ennå."))
 	}
-	if acked == "" {
-		acked = s.stamp()
-		if _, err := db.Exec(`UPDATE review_results SET acknowledged_at=?,version=version+1 WHERE cycle_id=? AND employee_id=?`, acked, cycleID, employeeID); err != nil {
-			return nil, err
-		}
-		if err := q.audit(db, "acknowledge", "review", cycleID, "Acknowledged the review result"); err != nil {
-			return nil, err
-		}
+	if acked != "" {
+		return q.asItIs(map[string]any{"acknowledgedAt": Moment(acked)}, nil)
+	}
+	acked = s.stamp()
+	if _, err := db.Exec(`UPDATE review_results SET acknowledged_at=?,version=version+1 WHERE cycle_id=? AND employee_id=?`, acked, cycleID, employeeID); err != nil {
+		return nil, err
+	}
+	if err := q.audit(db, "acknowledge", "review", cycleID, "Acknowledged the review result"); err != nil {
+		return nil, err
 	}
 	return map[string]any{"acknowledgedAt": Moment(acked)}, nil
 }

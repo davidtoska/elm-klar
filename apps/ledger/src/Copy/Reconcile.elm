@@ -28,6 +28,8 @@ module Copy.Reconcile exposing
     , noSelection
     , noSuggestion
     , noSuggestionText
+    , noneAccepted
+    , noneAcceptedText
     , nothingToUndo
     , open
     , overpayment
@@ -241,6 +243,16 @@ accepted locale count sum =
 acceptedBatch : Locale -> String
 acceptedBatch locale =
     Locale.pick locale { nb = "Eksakte treff godtatt", en = "Exact matches accepted" }
+
+
+noneAccepted : Locale -> String
+noneAccepted locale =
+    Locale.pick locale { nb = "Ingen eksakte treff igjen", en = "No exact match is left" }
+
+
+noneAcceptedText : Locale -> String
+noneAcceptedText locale =
+    Locale.pick locale { nb = "De kan være godtatt allerede. Linjene er hentet på nytt.", en = "They may have been accepted already. The lines have been read again." }
 
 
 undo : Locale -> String

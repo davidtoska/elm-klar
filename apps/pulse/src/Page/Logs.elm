@@ -15,10 +15,10 @@ import Copy.LogDetail as DetailCopy
 import Copy.Logs as Copy
 import Copy.Tail as TailCopy
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
@@ -27,14 +27,12 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -43,10 +41,12 @@ import Klar.Splitter as Splitter
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.ListViews as ListViews
 import Page.Logs.Detail as Detail
 import Page.Logs.Filter exposing (addCondition, fields, levelTone)
 import Page.Logs.Patterns as Patterns
 import Route
+import SharedViews
 import Task
 import Time
 import TimeRange exposing (Range)
@@ -70,7 +70,7 @@ type alias Model =
     , problem : Maybe String
     , detail : Detail.Model
     , patterns : Patterns.Model
-    , counter : Int
+    , views : ListViews.Model
     , split : Splitter.State
     , help : Popover.State
     , width : Int
@@ -79,8 +79,8 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Line)
-    | GotLines ServerList.Request (Result Api.Failure Logs.Lines)
-    | GotHistogram Int (Result Api.Failure Histogram)
+    | GotLines ServerList.Request (Result Remote.Problem Logs.Lines)
+    | GotHistogram Int (Result Remote.Problem Histogram)
     | RangeChanged Range
     | BarMsg RangeBar.Msg
     | PickPoint Int
@@ -93,8 +93,7 @@ type Msg
     | DetailMsg Detail.Msg
     | PatternsMsg Patterns.Msg
     | ShowPatterns Bool
-    | GotViews (Result Api.Failure (List SavedViews.SavedView))
-    | ViewsSaved (Result Api.Failure ())
+    | ViewsMsg ListViews.Msg
     | SplitMsg Splitter.Msg
     | HelpMsg Popover.Msg
     | Resized Int
@@ -156,7 +155,7 @@ init ctx query =
             , problem = Nothing
             , detail = Detail.init
             , patterns = Patterns.init
-            , counter = 0
+            , views = ListViews.init
             , split = Splitter.init "log-split" [ Splitter.percent 62, Splitter.percent 38 ]
             , help = Popover.init "query-help"
             , width = 0
@@ -164,33 +163,13 @@ init ctx query =
 
         ( next, cmd, outs ) =
             follow ctx model step
+
+        ( views, viewsCmd ) =
+            ListViews.open SharedViews.logs ctx.settings ctx.keySeed next.views
     in
-    ( next
-    , Cmd.batch [ cmd, loadViews ctx, Task.perform (\v -> GotViewport (round v.viewport.width)) Browser.Dom.getViewport ]
+    ( { next | views = views }
+    , Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd, Task.perform (\v -> GotViewport (round v.viewport.width)) Browser.Dom.getViewport ]
     , outs
-    )
-
-
-loadViews : Context -> Cmd Msg
-loadViews ctx =
-    Api.get (Settings.locale ctx.settings)
-        "/saved-views/logs"
-        (D.list (D.maybe SavedViews.decoder) |> D.map (List.filterMap identity))
-        GotViews
-
-
-{-| The person's own views, whole. The shared, locked ones are the server's and are not in the step's `save`.
--}
-saveViews : Context -> List SavedViews.SavedView -> Model -> ( Model, Cmd Msg )
-saveViews ctx views model =
-    ( { model | counter = model.counter + 1 }
-    , Api.send (Settings.locale ctx.settings)
-        "PUT"
-        "/saved-views/logs"
-        (ctx.keySeed ++ "-log-views-" ++ String.fromInt model.counter)
-        (Just (E.list SavedViews.encode views))
-        (D.succeed ())
-        ViewsSaved
     )
 
 
@@ -270,19 +249,14 @@ follow ctx model step =
                 (Logs.patternsPath counted.window (ServerList.query counted.list).search (ServerList.rule counted.list))
                 counted.patterns
 
-        panes =
-            { counted | detail = detail, patterns = patterns }
+        ( views, saveCmd ) =
+            ListViews.keep SharedViews.logs step.save model.views
 
-        ( shown, saveCmd ) =
-            case step.save of
-                Just views ->
-                    saveViews ctx views panes
-
-                Nothing ->
-                    ( panes, Cmd.none )
+        shown =
+            { counted | detail = detail, patterns = patterns, views = views }
     in
     ( shown
-    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: Cmd.map DetailMsg detailCmd :: Cmd.map PatternsMsg patternsCmd :: saveCmd :: List.map (fetchLines ctx moved.window) step.requests)
+    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: Cmd.map DetailMsg detailCmd :: Cmd.map PatternsMsg patternsCmd :: Cmd.map ViewsMsg saveCmd :: List.map (fetchLines ctx moved.window) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -348,7 +322,7 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotLines request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
@@ -356,11 +330,11 @@ update ctx msg model =
                     -- a search that was not understood finds nothing, and asking again does not help: the notice
                     -- above the list says why
                     ( problem, answer ) =
-                        if failure.status == 422 then
-                            ( Just (Api.sentence failure), Ok { rows = [], total = Nothing } )
+                        if Remote.kind failure == Remote.validation then
+                            ( Just (Api.explain (Settings.locale ctx.settings) failure), Ok { rows = [], total = Nothing } )
 
                         else
-                            ( Nothing, Err (Api.toProblem failure) )
+                            ( Nothing, Err failure )
                 in
                 follow ctx { model | problem = problem } (ServerList.update (ServerList.got request answer) model.list)
 
@@ -384,15 +358,15 @@ update ctx msg model =
             else
                 case result of
                     Err failure ->
-                        if Api.endsSession failure then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
-                        else if failure.status == 422 then
+                        else if Remote.kind failure == Remote.validation then
                             -- the list says why; no chart of an earlier search stands beside it
                             ( { model | hist = Remote.NotAsked }, Cmd.none, [] )
 
                         else
-                            ( { model | hist = Remote.settle model.hist (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | hist = Remote.settle model.hist (Err failure) }, Cmd.none, [] )
 
                     Ok histogram ->
                         ( { model | hist = Remote.settle model.hist (Ok histogram) }, Cmd.none, [] )
@@ -506,18 +480,22 @@ update ctx msg model =
                     Nothing ->
                         ( shown, Cmd.map PatternsMsg cmd, [] )
 
-        GotViews (Ok views) ->
-            follow ctx model (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update SharedViews.logs inner model.list model.views
 
-        GotViews (Err failure) ->
-            -- the lines are what the page is for: without the views it still works
-            ( model, Cmd.none, sessionOr [] failure )
+                ( next, cmd, outs ) =
+                    follow ctx { model | views = answer.views } answer.step
+            in
+            ( next
+            , Cmd.batch [ Cmd.map ViewsMsg answer.cmd, cmd ]
+            , if answer.ended then
+                SessionEnded :: outs
 
-        ViewsSaved (Ok ()) ->
-            ( model, Cmd.none, [] )
-
-        ViewsSaved (Err failure) ->
-            ( model, Cmd.none, sessionOr [ Notify Theme.Danger failure.message ] failure )
+              else
+                outs
+            )
 
         FilterService line ->
             follow ctx model (ServerList.setRule (Rule.setConditionOn "service" (Just (Rule.is "service" line.serviceKey)) (ServerList.rule model.list)) model.list)
@@ -546,15 +524,6 @@ filterOf list =
         |> String.split "&"
         |> List.filter (\pair -> String.startsWith "search=" pair || String.startsWith "rule=" pair)
         |> String.join "&"
-
-
-sessionOr : List Out -> Api.Failure -> List Out
-sessionOr outs failure =
-    if Api.endsSession failure then
-        [ SessionEnded ]
-
-    else
-        outs
 
 
 
@@ -727,7 +696,7 @@ view ctx model =
                     , SegmentedControl.onChange ShowPatterns
                     , SegmentedControl.settings ctx.settings
                     ]
-                , ServerList.viewSavedViews ListMsg [ SavedViews.label (DetailCopy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                , ListViews.view { label = DetailCopy.viewsLabel, list = ListMsg, views = ViewsMsg } ctx.settings model.views model.list
                 , ServerList.viewFilterBar ListMsg
                     [ FilterBar.fields (fields l ctx.services (Patterns.names model.patterns)), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
                     model.list

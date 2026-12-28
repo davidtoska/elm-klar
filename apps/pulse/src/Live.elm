@@ -9,9 +9,11 @@ import Api
 import Copy.Observe as Copy
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Time
 
@@ -22,7 +24,7 @@ type alias Model =
 
 type Msg
     = Poll Time.Posix
-    | Got (Result Api.Failure ( Int, Time.Posix ))
+    | Got (Result Remote.Problem ( Int, Time.Posix ))
 
 
 type Outcome
@@ -68,7 +70,7 @@ update locale msg model =
         Got (Err failure) ->
             ( model
             , Cmd.none
-            , if Api.endsSession failure then
+            , if KlarApi.sessionEnded failure then
                 Ended
 
               else

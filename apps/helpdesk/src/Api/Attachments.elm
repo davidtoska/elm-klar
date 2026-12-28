@@ -8,8 +8,10 @@ import Api
 import File exposing (File)
 import Http
 import Json.Decode as D exposing (Decoder)
-import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
+import Transport
 
 
 type alias Attachment =
@@ -29,8 +31,8 @@ path id =
 {-| Send one file, for a ticket's reply box or (without a ticket) for the new-ticket form.
 A repeat with the same key and the same file answers the stored file.
 -}
-upload : Locale -> { key : String, tracker : String, ticket : Maybe Int, file : File } -> (Result Api.Failure Attachment -> msg) -> Cmd msg
-upload l options receive =
+upload : Locale -> { key : String, tracker : String, ticket : Maybe Int, file : File } -> (Result Remote.Problem Attachment -> msg) -> Cmd msg
+upload l options toMsg =
     let
         ticket =
             case options.ticket of
@@ -40,9 +42,12 @@ upload l options receive =
                 Nothing ->
                     []
     in
-    Api.upload l options.key options.tracker "/api/attachments" (ticket ++ [ Http.filePart "file" options.file ]) decoder receive
+    Transport.upload l
+        { url = "/api/attachments", key = options.key, tracker = options.tracker, parts = ticket ++ [ Http.filePart "file" options.file ] }
+        decoder
+        toMsg
 
 
-remove : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
-remove l key id receive =
-    Api.write l "DELETE" key (path id) (E.object []) (D.succeed ()) receive
+remove : Locale -> Int -> (KlarApi.Reply () -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+remove l id =
+    Api.write l { method = "DELETE", url = path id, body = Nothing } Api.empty

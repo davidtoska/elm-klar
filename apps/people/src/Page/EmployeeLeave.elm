@@ -5,7 +5,7 @@ module Page.EmployeeLeave exposing (Model, Msg, init, load, update, view)
 the leave of, and the tab then fails alone). One's own record gets a link to My time off.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (Card, LeaveType)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -26,8 +26,8 @@ type alias Model =
 
 
 type Msg
-    = GotTypes (Result Failure (List LeaveType))
-    | GotBalances (Result Failure ( List Card, Leave.TabFacts ))
+    = GotTypes (Result Remote.Problem (List LeaveType))
+    | GotBalances (Result Remote.Problem ( List Card, Leave.TabFacts ))
     | Retry
 
 
@@ -54,10 +54,10 @@ update : Msg -> Model -> ( Model, Bool )
 update msg model =
     case msg of
         GotTypes result ->
-            ( { model | types = Ui.settle model.types result }, Ui.expired result )
+            ( { model | types = Remote.settle model.types result }, Ui.expired result )
 
         GotBalances result ->
-            ( { model | balances = Ui.settle model.balances result }, Ui.expired result )
+            ( { model | balances = Remote.settle model.balances result }, Ui.expired result )
 
         Retry ->
             ( init, False )

@@ -6,7 +6,6 @@ trail, and (for a user who may) the form that reverses it. The server refuses a 
 entry's own author unless the user is an administrator, and the reason is shown on the form.
 -}
 
-import Api
 import Api.Journal
 import Copy
 import Copy.Journal as Words
@@ -16,6 +15,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -74,12 +74,12 @@ type alias Model =
     , table : Table.State Int
     , form : Form.State ()
     , confirm : ConfirmDialog.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotEntry (Result Api.Failure Api.Journal.Entry)
+    = GotEntry (Result Remote.Problem Api.Journal.Entry)
     | Reload
     | TableMsg Table.Msg
     | FormMsg Form.Msg
@@ -87,7 +87,7 @@ type Msg
     | Cancel
     | DialogMsg ConfirmDialog.Msg
     | Reverse
-    | Reversed Submission.Ticket (Result Api.Failure Api.Journal.Entry)
+    | Reversed Submission.Ticket (KlarApi.Reply Api.Journal.Entry)
     | NoOp
 
 
@@ -107,7 +107,7 @@ init seed settings id =
                    )
                 |> Form.markClean
       , confirm = ConfirmDialog.init "entry-reverse-dialog"
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
       }
     , load id
     )
@@ -199,14 +199,10 @@ update settings msg model =
                     attempt =
                         Form.submit (Settings.locale settings) form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     send r =
-                        Api.requestIn (Settings.locale settings)
+                        Ui.write (Settings.locale settings)
                             { method = "POST"
-                            , path = "/api/journal/" ++ String.fromInt model.id ++ "/reverse"
-                            , key = key
+                            , url = "/api/journal/" ++ String.fromInt model.id ++ "/reverse"
                             , body =
                                 Just
                                     (Encode.object
@@ -214,14 +210,15 @@ update settings msg model =
                                         , ( "reason", Encode.string r.values.reason )
                                         ]
                                     )
-                            , decoder = Api.Journal.entryDecoder
-                            , toMsg = Reversed r.ticket
                             }
+                            Api.Journal.entryDecoder
+                            (Reversed r.ticket)
+                            model.keys
                 in
-                case attempt.request of
-                    Just _ ->
+                case Maybe.map send attempt.request of
+                    Just ( keys, sent ) ->
                         ( { model | form = attempt.state, keys = keys, confirm = ConfirmDialog.setBusy model.confirm }
-                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                         , NoEffect
                         )
 
@@ -236,16 +233,16 @@ update settings msg model =
                         , NoEffect
                         )
 
-        Reversed ticket result ->
+        Reversed ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
-
-                keys =
-                    Api.settleKey result model.keys
 
                 ( dialog, dialogCmd ) =
                     ConfirmDialog.close model.confirm

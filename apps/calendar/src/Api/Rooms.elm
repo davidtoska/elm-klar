@@ -5,8 +5,10 @@ Site > Floor > Room with the time the room is busy until, for the time the form 
 409 `roomBusy` carries the clashing dates and the rooms that are free on all of them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Api as KlarApi
+import Klar.Remote as Remote exposing (Problem)
 import Url
 
 
@@ -52,14 +54,10 @@ type alias Clash =
 
 {-| The rooms for a wall-clock window in a zone (`2027-03-10T10:00`).
 -}
-tree : { start : String, end : String, zone : String } -> (Result Failure (List Site) -> msg) -> Cmd msg
+tree : { start : String, end : String, zone : String } -> (Result Problem (List Site) -> msg) -> Cmd msg
 tree window =
-    Api.call
-        { method = "GET"
-        , path = "api/rooms/tree?from=" ++ Url.percentEncode window.start ++ "&to=" ++ Url.percentEncode window.end ++ "&zone=" ++ Url.percentEncode window.zone
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        ("api/rooms/tree?from=" ++ Url.percentEncode window.start ++ "&to=" ++ Url.percentEncode window.end ++ "&zone=" ++ Url.percentEncode window.zone)
         (Decode.field "sites" (Decode.list siteDecoder))
 
 
@@ -92,10 +90,10 @@ roomDecoder =
 
 {-| The clash of a 409 `roomBusy`, `Nothing` for any other failure.
 -}
-clashOf : Failure -> Maybe Clash
+clashOf : Problem -> Maybe Clash
 clashOf failure =
-    if failure.code == "roomBusy" then
-        Decode.decodeString clashDecoder failure.current |> Result.toMaybe
+    if KlarApi.code failure == "roomBusy" then
+        Remote.extension "current" clashDecoder failure
 
     else
         Nothing

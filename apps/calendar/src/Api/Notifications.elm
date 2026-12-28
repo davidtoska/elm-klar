@@ -4,10 +4,10 @@ module Api.Notifications exposing (Answer, Notification, latest, markRead, remin
 notification is a code with its data; `Copy.Notice` writes the sentence.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -36,21 +36,22 @@ type alias Answer =
 
 {-| The newest `count` of them.
 -}
-latest : Int -> (Result Failure Answer -> msg) -> Cmd msg
+latest : Int -> (Result Problem Answer -> msg) -> Cmd msg
 latest count =
     read [ Builder.int "pageSize" count ]
 
 
 {-| The reminders nobody has opened, of meetings that are not over yet on the server's clock.
 -}
-reminders : (Result Failure Answer -> msg) -> Cmd msg
+reminders : (Result Problem Answer -> msg) -> Cmd msg
 reminders =
     read [ Builder.string "code" "event.reminder", Builder.string "seen" "0" ]
 
 
-read : List Builder.QueryParameter -> (Result Failure Answer -> msg) -> Cmd msg
+read : List Builder.QueryParameter -> (Result Problem Answer -> msg) -> Cmd msg
 read query =
-    Api.call { method = "GET", path = Builder.relative [ "api", "notifications" ] query, key = Nothing, body = Nothing }
+    Api.get
+        (Builder.relative [ "api", "notifications" ] query)
         (Decode.map3 Answer
             (Decode.field "items" (Decode.list decoder))
             (Decode.field "unread" Decode.int)
@@ -60,7 +61,7 @@ read query =
 
 {-| Marks notifications read, as a request; the answer is the number still unread.
 -}
-markRead : List String -> Request Int
+markRead : List String -> Api.Write Int
 markRead ids =
     { method = "POST"
     , path = "api/notifications/read"

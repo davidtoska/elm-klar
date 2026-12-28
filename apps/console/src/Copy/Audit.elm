@@ -4,6 +4,7 @@ module Copy.Audit exposing
     , allFromIp
     , allFromUser
     , behalfName
+    , change
     , changesTitle
     , close
     , colAction
@@ -37,7 +38,9 @@ module Copy.Audit exposing
 -}
 
 import Copy.AuditSentence as AuditSentence
+import Copy.Settings as Settings
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Theme as Theme
 
 
 listIntro : Locale -> String
@@ -137,6 +140,45 @@ detailTitle locale =
 changesTitle : Locale -> String
 changesTitle locale =
     Locale.pick locale { nb = "Endringer", en = "Changes" }
+
+
+{-| One changed field of a row about this entity. The preferences are told in the words of the Appearance
+page; the fields of everything else keep their names and values.
+-}
+change : Locale -> String -> { field : String, before : Maybe String, after : Maybe String } -> { field : String, before : Maybe String, after : Maybe String }
+change locale entity { field, before, after } =
+    let
+        worded label word =
+            { field = label locale, before = Maybe.andThen (chosen word) before, after = Maybe.andThen (chosen word) after }
+
+        chosen word code =
+            if String.isEmpty code then
+                Nothing
+
+            else
+                Just (word locale code)
+
+        themeName _ code =
+            Theme.fromKey code |> Maybe.map (Theme.name locale) |> Maybe.withDefault code
+    in
+    case ( entity, field ) of
+        ( "preferences", "locale" ) ->
+            worded Settings.language Settings.languageName
+
+        ( "preferences", "mode" ) ->
+            worded Settings.mode Settings.modeName
+
+        ( "preferences", "density" ) ->
+            worded Settings.density Settings.densityName
+
+        ( "preferences", "theme" ) ->
+            worded Settings.theme themeName
+
+        ( "preferences", "zone" ) ->
+            worded Settings.zone Settings.zoneName
+
+        _ ->
+            { field = field, before = before, after = after }
 
 
 noChanges : Locale -> String
@@ -273,6 +315,9 @@ entityName locale entity =
 
         "savedViews" ->
             Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
+
+        "preferences" ->
+            Locale.pick locale { nb = "Egne innstillinger", en = "Own settings" }
 
         _ ->
             entity

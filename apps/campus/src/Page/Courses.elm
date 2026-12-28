@@ -4,7 +4,6 @@ module Page.Courses exposing (Model, Msg, enter, init, update, view)
 year or department. The list's query is kept in the address (`/courses?sort=code&page=2`).
 -}
 
-import Api
 import Api.Catalogue exposing (CourseRow)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -14,6 +13,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -29,7 +29,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg CourseRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer CourseRow))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer CourseRow))
 
 
 init : Model

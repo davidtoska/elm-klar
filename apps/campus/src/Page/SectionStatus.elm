@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Layout as Layout
@@ -30,7 +31,7 @@ type alias Model =
     { dialog : ConfirmDialog.State
     , asking : String
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -39,7 +40,7 @@ type Msg
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | Keep
-    | Saved String (Result Api.Failure Section)
+    | Saved String (KlarApi.Reply Section)
     | Focused
 
 
@@ -54,7 +55,7 @@ init nonce =
     { dialog = ConfirmDialog.init "section-status-dialog"
     , asking = ""
     , failure = Nothing
-    , keys = Api.initKeys (nonce ++ "s")
+    , keys = KlarApi.keys (nonce ++ "-status")
     }
 
 
@@ -74,17 +75,15 @@ takesStudents s =
 
 {-| Save the capacity and the status of a section, which are one write.
 -}
-put : Context -> String -> Section -> Int -> String -> (Result Api.Failure Section -> msg) -> Cmd msg
-put context key s capacity status toMsg =
-    Api.request
-        { language = Context.language context.settings
-        , method = "PUT"
-        , path = "/api/sections/" ++ String.fromInt s.id
-        , key = key
-        , body = Just (Encode.object [ ( "version", Encode.int s.version ), ( "capacity", Encode.int capacity ), ( "status", Encode.string status ) ])
-        , decoder = Api.Sections.sectionDecoder
-        , toMsg = toMsg
-        }
+put : Context -> Section -> Int -> String -> (KlarApi.Reply Section -> msg) -> Api.Write Section msg
+put context s capacity status toMsg =
+    { language = Context.language context.settings
+    , method = "PUT"
+    , path = "/api/sections/" ++ String.fromInt s.id
+    , body = Just (Encode.object [ ( "version", Encode.int s.version ), ( "capacity", Encode.int capacity ), ( "status", Encode.string status ) ])
+    , decoder = Api.Sections.sectionDecoder
+    , toMsg = toMsg
+    }
 
 
 update : Context -> Msg -> Maybe Section -> Model -> Outcome
@@ -98,10 +97,10 @@ update context msg section model =
 
         send status s =
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, sending ) =
+                    Api.write (put context s s.capacity status (Saved status)) model.keys
             in
-            ( { model | keys = keys, failure = Nothing }, put context key s s.capacity status (Saved status) )
+            ( { model | keys = keys, failure = Nothing }, sending )
     in
     case msg of
         Step status ->
@@ -150,10 +149,13 @@ update context msg section model =
                 _ ->
                     quiet ( model, Cmd.none )
 
-        Saved status result ->
+        Saved status reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok s ->
@@ -173,17 +175,12 @@ update context msg section model =
                 Err failure ->
                     { model =
                         if ConfirmDialog.isOpen model.dialog then
-                            { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
+                            { settled | dialog = ConfirmDialog.setFailed failure model.dialog }
 
                         else
                             { settled | failure = Just (Api.reason (Settings.locale context.settings) failure) }
                     , cmd = Cmd.none
-                    , effect =
-                        if failure.status == 401 then
-                            Unauthorized
-
-                        else
-                            NoEffect
+                    , effect = Ui.ended result
                     , section = Nothing
                     , reload = True
                     }

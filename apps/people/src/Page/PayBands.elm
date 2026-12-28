@@ -8,7 +8,7 @@ else changed in the meantime comes back marked with the other values. People wit
 `compensation.viewAll` see the grid read only.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Pay as Pay exposing (Band, Bands)
 import Context exposing (Context, Out(..))
 import Copy.Labels as Labels
@@ -16,6 +16,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Form.Layout as FormLayout
@@ -45,17 +46,17 @@ type alias Model =
     , dirty : Bool
     , saving : Bool
     , notice : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure Bands)
+    = Got (Result Remote.Problem Bands)
     | Retry
     | GridMsg Grid.Msg
     | CurrencyMsg (Select.Msg String)
     | Save
-    | Saved (List Band) (Result Failure (List Band))
+    | Saved (List Band) (KlarApi.Reply (List Band))
     | Discard
     | KeepMine
     | TakeTheirs
@@ -84,7 +85,7 @@ init ctx query =
       , dirty = False
       , saving = False
       , notice = Nothing
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "bands"
       }
     , load ctx currency
     )
@@ -195,7 +196,7 @@ update ctx msg model =
             case result of
                 Ok data ->
                     ( { model
-                        | data = Ui.settle model.data result
+                        | data = Remote.settle model.data result
                         , currency = data.currency
                         , select = Select.setValue (Just data.currency) model.select
                         , grid = Grid.revertAll model.grid
@@ -208,7 +209,7 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    ( { model | data = Ui.settle model.data result }, Cmd.none, ended failure )
+                    ( { model | data = Remote.settle model.data result }, Cmd.none, ended failure )
 
         Retry ->
             ( { model | data = Remote.refresh model.data }, load ctx model.currency, [] )
@@ -281,11 +282,12 @@ update ctx msg model =
                 versionOf id =
                     List.filter (\r -> r.id == id) (rows model) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
 
-                payload =
-                    Pay.bandsBody model.currency versionOf sent
-
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed "bands" payload model.writes
+                ( keys, send ) =
+                    Api.write (Ui.lang ctx)
+                        { method = "PUT", url = "/api/pay/bands", body = Just (Pay.bandsBody model.currency versionOf sent) }
+                        (Pay.bandsSavedDecoder model.currency)
+                        (Saved sent)
+                        model.keys
 
                 wrong =
                     Order.problems (Ui.lang ctx) changes
@@ -303,18 +305,15 @@ update ctx msg model =
                     |> (\( next, cmd ) -> ( next, cmd, [] ))
 
             else
-                ( { model | saving = True, writes = writes, misordered = [], notice = Nothing }
-                , Api.send (Ui.lang ctx) "PUT" "/api/pay/bands" key payload (Pay.bandsSavedDecoder model.currency) (Saved sent)
-                , []
-                )
+                ( { model | saving = True, keys = keys, misordered = [], notice = Nothing }, send, [] )
 
-        Saved sent result ->
+        Saved sent reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 base =
-                    { model | saving = False, writes = writes }
+                    { model | saving = False, keys = keys }
             in
             case result of
                 Ok saved ->
@@ -338,7 +337,7 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( next, cmd ) =
-                            case Api.current (Pay.bandsSavedDecoder model.currency) failure of
+                            case Remote.extension "current" (Pay.bandsSavedDecoder model.currency) failure of
                                 Just current ->
                                     conflicted ctx current base
 
@@ -482,7 +481,7 @@ answers ctx model =
         [ SheetConflict.actions ctx { keep = KeepMine, take = TakeTheirs } ]
 
 
-rejectedBy : Context -> List Band -> Failure -> Model -> ( Model, Cmd Msg )
+rejectedBy : Context -> List Band -> Remote.Problem -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
@@ -497,7 +496,7 @@ rejectedBy ctx sent failure model =
     in
     { model
         | grid = Grid.rejected (gridAttributes ctx model) cells model.grid
-        , notice = Just ( Theme.Danger, failure.message )
+        , notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure )
     }
         |> refused ctx cells
 
@@ -518,9 +517,9 @@ columnOf field =
             Nothing
 
 
-ended : Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

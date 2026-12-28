@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"math/rand/v2"
 	"strings"
 	"time"
@@ -131,53 +130,9 @@ func seedFoundation(tx *sql.Tx, rng *rand.Rand, now time.Time, size seedSize) er
 			}
 		}
 		if u.password != "" {
-			if _, err := tx.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?)`, id, `{"locale":"en","mode":"light","density":"compact"}`); err != nil {
+			if _, err := tx.Exec(`INSERT INTO klar_preferences(user_id,json) VALUES(?,?)`, id, `{"locale":"en","mode":"light","density":"compact"}`); err != nil {
 				return err
 			}
-		}
-	}
-	return seedSharedViews(tx, now)
-}
-
-func cond(field, operator string, values ...string) map[string]any {
-	return map[string]any{"type": "condition", "field": field, "operator": operator, "values": values}
-}
-
-func allOf(conds ...map[string]any) map[string]any {
-	children := make([]any, len(conds))
-	for i, c := range conds {
-		children[i] = c
-	}
-	return map[string]any{"type": "group", "combinator": "all", "not": false, "children": children}
-}
-
-func sharedView(key, name, note string, rule map[string]any) map[string]any {
-	return map[string]any{"v": 1, "key": key, "name": name, "note": note, "rule": rule, "isShared": true, "locked": true, "isDefault": false}
-}
-
-// seedSharedViews writes the two locked views of each list; every person sees them first.
-func seedSharedViews(tx *sql.Tx, now time.Time) error {
-	lists := map[string][]map[string]any{
-		"incidents": {
-			sharedView("shared-open", "Open incidents", "Not resolved yet.", allOf(cond("status", "anyOf", "triggered", "acknowledged", "mitigated"))),
-			sharedView("shared-severe", "Severe (SEV1-2)", "The incidents that wake people.", allOf(cond("severity", "anyOf", "sev1", "sev2"))),
-		},
-		"logs": {
-			sharedView("shared-errors", "Errors and fatal", "Levels error and fatal.", allOf(cond("level", "anyOf", "error", "fatal"))),
-			sharedView("shared-payments", "Payments warnings", "Warnings and worse from payments.", allOf(cond("service", "is", "payments"), cond("level", "anyOf", "warn", "error", "fatal"))),
-		},
-		"deploys": {
-			sharedView("shared-rolled-back", "Rolled back", "Deploys that were reverted.", allOf(cond("status", "is", "rolled_back"))),
-			sharedView("shared-payments", "Payments deploys", "Everything shipped to payments.", allOf(cond("service", "is", "payments"))),
-		},
-	}
-	for list, views := range lists {
-		raw, err := json.Marshal(views)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`INSERT INTO saved_views(user_id,list,json,updated_at) VALUES(NULL,?,?,?)`, list, string(raw), stamp(now)); err != nil {
-			return err
 		}
 	}
 	return nil

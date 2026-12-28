@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -38,6 +39,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
+import Url.Builder as Builder
 
 
 type alias Fields =
@@ -72,30 +74,30 @@ type alias State =
     , lastUrl : String
     , modal : Modal.State
     , form : Form.State ()
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Admin.Person)
-    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Admin.Person))
+    | GotList ServerList.Request (Result Remote.Problem (ServerList.Answer Admin.Person))
     | OpenNew
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Admin.Saved)
+    | Saved Submission.Ticket (KlarApi.Reply Admin.Saved)
     | Cancel
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { list = (ServerList.init "users" []).state
     , lastUrl = ""
     , modal = Modal.init "new-user-dialog"
     , form = Form.init (form l)
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -132,7 +134,7 @@ fields l =
 
 url : Locale -> ServerList.Request -> String
 url l request =
-    Api.listUrl "users" (fields l) [ "role", "active" ] [] request
+    Builder.absolute [ "api", "users" ] (KlarApi.listParams (Api.filterParams (fields l) [ "role", "active" ]) request)
 
 
 fetch : Locale -> ServerList.Request -> Cmd Msg
@@ -145,8 +147,8 @@ fetch l request =
 
 {-| The third part is `True` when the session ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     case msg of
         ListMsg inner ->
             follow l (ServerList.update inner state.list) state
@@ -155,18 +157,18 @@ update l seed msg state =
             follow l (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, True )
 
             else
-                follow l (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l (ServerList.update (ServerList.got request (Err error)) state.list) state
 
         OpenNew ->
             let
                 ( modal, cmd ) =
                     Modal.open "user-new" state.modal
             in
-            ( { state | modal = modal, form = Form.init (form l), key = Nothing }, Cmd.map ModalMsg cmd, False )
+            ( Api.newKeys { state | modal = modal, form = Form.init (form l) }, Cmd.map ModalMsg cmd, False )
 
         ModalMsg inner ->
             let
@@ -180,7 +182,7 @@ update l seed msg state =
                 ( next, cmd ) =
                     Form.update (form l) inner state.form
             in
-            ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd, False )
+            ( { state | form = next }, Cmd.map FormMsg cmd, False )
 
         Save ->
             let
@@ -193,49 +195,42 @@ update l seed msg state =
 
                 Just request ->
                     let
-                        ( key, writes ) =
-                            case state.key of
-                                Just existing ->
-                                    ( existing, state.writes )
-
-                                Nothing ->
-                                    ( seed ++ "-user-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
                         v =
                             request.values
-                    in
-                    ( { state | form = attempt.state, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l
-                            "POST"
-                            key
-                            "/api/users"
-                            (E.object [ ( "name", E.string v.name ), ( "email", E.string v.email ), ( "role", E.string v.role ), ( "password", E.string v.password ) ])
-                            Admin.saved
-                            (Saved request.ticket)
-                        ]
-                    , False
-                    )
 
-        Saved ticket result ->
+                        ( next, cmd ) =
+                            Api.write l
+                                { method = "POST"
+                                , url = "/api/users"
+                                , body = Just (E.object [ ( "name", E.string v.name ), ( "email", E.string v.email ), ( "role", E.string v.role ), ( "password", E.string v.password ) ])
+                                }
+                                Admin.saved
+                                (Saved request.ticket)
+                                state
+                    in
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
+
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\saved -> Copy.p l (saved.person.name ++ " er opprettet.") (saved.person.name ++ " was created.")) |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\saved -> Copy.p l (saved.person.name ++ " er opprettet.") (saved.person.name ++ " was created.")) |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok _ ->
                     let
                         ( closed, closeCmd ) =
-                            Modal.close state.modal
+                            Modal.close settled.modal
 
                         ( refreshed, listCmd, _ ) =
-                            follow l (ServerList.refresh state.list) { state | form = Form.markClean next, key = Nothing, modal = closed }
+                            follow l (ServerList.refresh settled.list) { settled | form = Form.markClean next, modal = closed }
                     in
                     ( refreshed, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closeCmd, listCmd ], False )
 
                 Err error ->
-                    ( { state | form = next }, Cmd.map FormMsg cmd, Api.expired error )
+                    ( { settled | form = next }, Cmd.map FormMsg cmd, KlarApi.sessionEnded error )
 
         Cancel ->
             let

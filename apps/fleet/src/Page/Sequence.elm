@@ -12,12 +12,13 @@ change counts a generation up, and an answer is drawn only if it answers the new
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Routes as Routes exposing (Day, Detail, Plan)
 import Context exposing (Context)
 import Copy.Sequence as Words
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.History as History exposing (History)
 import Klar.Ids as Ids
 import Klar.Overlay as Overlay
@@ -37,9 +38,9 @@ type Status
     = Idle
     | Saving
     | Conflict
-    | Failed Failure
+    | Failed Remote.Problem
     | Publishing
-    | PublishFailed Failure
+    | PublishFailed Remote.Problem
 
 
 type alias Model =
@@ -57,17 +58,15 @@ type alias Model =
     , status : Status
     , overwrite : Bool
     , toasts : Toast.State Msg
-    , seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    , keys : KlarApi.Keys
     , proposal : Proposal.Model
     }
 
 
 type Msg
-    = GotRoute (Result Failure Detail)
-    | GotDay (Result Failure Day)
-    | GotPlan Int (Result Failure Plan)
+    = GotRoute (Result Remote.Problem Detail)
+    | GotDay (Result Remote.Problem Day)
+    | GotPlan Int (Result Remote.Problem Plan)
     | Reload
     | SortableMsg Sortable.Msg
     | SplitMsg Splitter.Msg
@@ -79,12 +78,12 @@ type Msg
     | Undo
     | Redo
     | Save
-    | SavedCrew (Result Failure Detail)
-    | Saved (Result Failure Detail)
+    | SavedCrew (KlarApi.Reply Detail)
+    | Saved (KlarApi.Reply Detail)
     | LoadTheirs
     | SaveOver
     | Publish
-    | Published (Result Failure Detail)
+    | Published (KlarApi.Reply Detail)
     | ToastMsg Toast.Msg
     | Propose
     | ProposalMsg Proposal.Msg
@@ -109,9 +108,7 @@ init seed id =
       , status = Idle
       , overwrite = False
       , toasts = Toast.init "sequence-toasts"
-      , seed = seed
-      , counter = 0
-      , attempt = Nothing
+      , keys = KlarApi.keys (seed ++ "-sequence")
       , proposal = Proposal.init "sequence-proposal"
       }
     , loadRoute id
@@ -152,7 +149,7 @@ dirty model =
 
 {-| A reply's failure, so that Main ends the session on a 401.
 -}
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotRoute (Err f) ->
@@ -161,11 +158,14 @@ failure msg =
         GotDay (Err f) ->
             Just f
 
-        Saved (Err f) ->
-            Just f
+        Saved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        SavedCrew (Err f) ->
-            Just f
+        SavedCrew reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        Published reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         ProposalMsg inner ->
             Proposal.failure inner
@@ -210,20 +210,20 @@ update ctx msg model =
                 Ok detail ->
                     if model.overwrite then
                         -- "Save mine over theirs": the draft stays, the version is theirs
-                        save { model | route = Remote.Loaded detail, overwrite = False }
+                        save ctx { model | route = Remote.Loaded detail, overwrite = False }
 
                     else
                         ( loaded detail model, loadDay detail )
 
                 Err f ->
-                    ( { model | route = Remote.settle model.route (Err (Api.failureProblem f)), overwrite = False, status = Idle }, Cmd.none )
+                    ( { model | route = Remote.settle model.route (Err f), overwrite = False, status = Idle }, Cmd.none )
 
         GotDay result ->
-            ( { model | day = Remote.settle model.day (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | day = Remote.settle model.day result }, Cmd.none )
 
         GotPlan generation result ->
             if Sequence.accept { answer = generation, newest = model.generation } then
-                ( { model | plan = Remote.settle model.plan (Result.mapError Api.failureProblem result) }, Cmd.none )
+                ( { model | plan = Remote.settle model.plan result }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -337,19 +337,19 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else
-                save model
+                save ctx model
 
-        SavedCrew result ->
-            case result of
-                Ok detail ->
-                    sendStops { model | route = Remote.Loaded detail, attempt = Nothing } detail.route.version
+        SavedCrew reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    sendStops ctx { model | route = Remote.Loaded detail, keys = keys } detail.route.version
 
-                Err f ->
-                    answered f model
+                ( keys, Err f ) ->
+                    answered f { model | keys = keys }
 
-        Saved result ->
-            case result of
-                Ok detail ->
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
                     let
                         ( toasts, toastCmd ) =
                             push ctx Theme.Success (Words.saved ctx.locale detail.route.code) model.toasts
@@ -363,14 +363,14 @@ update ctx msg model =
                         , plan = Remote.Loaded detail.plan
                         , generation = model.generation + 1
                         , status = Idle
-                        , attempt = Nothing
+                        , keys = keys
                         , toasts = toasts
                       }
                     , Cmd.batch [ Cmd.map ToastMsg toastCmd, loadDay detail ]
                     )
 
-                Err f ->
-                    answered f model
+                ( keys, Err f ) ->
+                    answered f { model | keys = keys }
 
         LoadTheirs ->
             ( { model | status = Idle, overwrite = False }, loadRoute model.id ) |> focusing Nothing
@@ -388,31 +388,22 @@ update ctx msg model =
                         ( model, Cmd.none )
 
                     else
-                        let
-                            body =
-                                Routes.statusBody "published" detail.route.version
-
-                            ( key, attempt ) =
-                                Ui.attemptKey (freshKey model) model.attempt (E.encode 0 body)
-                        in
-                        ( { model | status = Publishing, attempt = attempt, counter = model.counter + 1 }
-                        , Api.send "POST" ("/api/routes/" ++ String.fromInt model.id ++ "/status") (Just key) (Just body) Routes.decoder Published
-                        )
+                        write ctx "POST" "/status" (Routes.statusBody "published" detail.route.version) Published { model | status = Publishing }
 
                 Nothing ->
                     ( model, Cmd.none )
 
-        Published result ->
-            case result of
-                Ok detail ->
+        Published reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
                     let
                         ( toasts, toastCmd ) =
                             push ctx Theme.Success (Words.word ctx.locale "published") model.toasts
                     in
-                    ( { model | route = Remote.Loaded detail, status = Idle, attempt = Nothing, toasts = toasts }, Cmd.map ToastMsg toastCmd )
+                    ( { model | route = Remote.Loaded detail, status = Idle, keys = keys, toasts = toasts }, Cmd.map ToastMsg toastCmd )
 
-                Err f ->
-                    ( { model | status = PublishFailed f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+                ( keys, Err f ) ->
+                    ( { model | status = PublishFailed f, keys = keys }, Cmd.none )
 
         ToastMsg inner ->
             let
@@ -535,16 +526,19 @@ preview model =
     )
 
 
-freshKey : Model -> String
-freshKey model =
-    model.seed ++ "-sequence-" ++ String.fromInt model.counter
+{-| One write on this route; `path` is what stands after its number in the address.
+-}
+write : Context -> String -> String -> E.Value -> (KlarApi.Reply Detail -> Msg) -> Model -> ( Model, Cmd Msg )
+write ctx method path body toMsg model =
+    Api.write ctx.locale { method = method, url = "/api/routes/" ++ String.fromInt model.id ++ path, body = Just body } Routes.decoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
 
 {-| Save: the crew first when it changed (`PUT /api/routes/{id}`), then the sequence
 (`PUT /api/routes/{id}/stops`), each with the version the page holds.
 -}
-save : Model -> ( Model, Cmd Msg )
-save model =
+save : Context -> Model -> ( Model, Cmd Msg )
+save ctx model =
     case Remote.toMaybe model.route of
         Just detail ->
             let
@@ -562,49 +556,40 @@ save model =
                             , ( "driverId", crew present.driver )
                             , ( "vehicleId", crew present.vehicle )
                             ]
-
-                    ( key, attempt ) =
-                        Ui.attemptKey (freshKey model) model.attempt (E.encode 0 body)
                 in
-                ( { model | status = Saving, attempt = attempt, counter = model.counter + 1 }
-                , Api.send "PUT" ("/api/routes/" ++ String.fromInt model.id) (Just key) (Just body) Routes.decoder SavedCrew
-                )
+                write ctx "PUT" "" body SavedCrew { model | status = Saving }
 
             else
-                sendStops model detail.route.version
+                sendStops ctx model detail.route.version
 
         Nothing ->
             ( model, Cmd.none )
 
 
-sendStops : Model -> Int -> ( Model, Cmd Msg )
-sendStops model version =
+sendStops : Context -> Model -> Int -> ( Model, Cmd Msg )
+sendStops ctx model version =
     let
         body =
             E.object
                 [ ( "version", E.int version )
                 , ( "orderIds", E.list E.int (Sequence.orderIds (draft model)) )
                 ]
-
-        ( key, attempt ) =
-            Ui.attemptKey (freshKey model) model.attempt (E.encode 0 body)
     in
-    ( { model | status = Saving, attempt = attempt, counter = model.counter + 1 }
-    , Api.send "PUT" ("/api/routes/" ++ String.fromInt model.id ++ "/stops") (Just key) (Just body) Routes.decoder Saved
-    )
+    write ctx "PUT" "/stops" body Saved { model | status = Saving }
 
 
-answered : Failure -> Model -> ( Model, Cmd Msg )
+answered : Remote.Problem -> Model -> ( Model, Cmd Msg )
 answered f model =
-    let
-        status =
-            if f.status == 409 && f.code == "conflict" then
+    ( { model
+        | status =
+            if KlarApi.code f == "conflict" then
                 Conflict
 
             else
                 Failed f
-    in
-    ( { model | status = status, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+      }
+    , Cmd.none
+    )
 
 
 push : Context -> Theme.Tone -> String -> Toast.State Msg -> ( Toast.State Msg, Cmd Toast.Msg )

@@ -4,12 +4,13 @@ module Page.Documents exposing (Model, Msg, init, overlays, refresh, subscriptio
 address, with a category and an expiry filter, upload to a chosen person and delete.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Document as Document exposing (Document)
 import Context exposing (Context, Out(..))
 import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -22,6 +23,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -39,7 +41,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Document)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Document))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Document))
     | Upload
     | Download Int
     | AskDelete Document
@@ -50,7 +52,7 @@ init : Context -> String -> ( Model, Cmd Msg, List Out )
 init ctx query =
     let
         start =
-            { list = (ServerList.init "documents" []).state, dialogs = Dialogs.init }
+            { list = (ServerList.init "documents" []).state, dialogs = Dialogs.init ctx }
     in
     follow ctx start (ServerList.fromQueryString query start.list)
 
@@ -76,11 +78,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         Answered request (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         Answered request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)

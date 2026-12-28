@@ -142,7 +142,7 @@ test('J18 live: a resolved error comes back in the simulator, names the deploy a
     await page.click(`tbody a[href="/errors/${found[0].id}"]`);
     await l.see('Came back in v');
     const notices = (await l.call('GET', '/notifications')).body.items;
-    assert.ok(notices.some((n) => n.kind === 'error.regressed' && n.entityId === String(found[0].id)), 'a notification');
+    assert.ok(notices.some((n) => n.kind === 'error.regressed' && n.entityId === found[0].id), 'a notification');
   } finally {
     await live.close();
   }

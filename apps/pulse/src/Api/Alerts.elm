@@ -20,6 +20,7 @@ module Api.Alerts exposing
     , saveSilence
     , setEnabled
     , silenceDecoder
+    , silenceFor
     , updateSilence
     )
 
@@ -30,9 +31,12 @@ import Api
 import Api.Catalogue exposing (TeamRef)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Rule)
 import Time
+import Transport
 
 
 type alias RuleRow =
@@ -235,30 +239,50 @@ silenceDecoder =
 -- WRITES
 
 
-setEnabled : Locale -> String -> RuleRow -> Bool -> (Result Api.Failure RuleRow -> msg) -> Cmd msg
-setEnabled locale key row on toMsg =
+setEnabled : Locale -> RuleRow -> Bool -> (KlarApi.Reply RuleRow -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+setEnabled locale row on toMsg =
     Api.send locale
         "PATCH"
         ("/alert-rules/" ++ String.fromInt row.id ++ "/enabled")
-        key
         (Just (E.object [ ( "enabled", E.bool on ), ( "version", E.int row.version ) ]))
         ruleRowDecoder
         toMsg
 
 
-saveSilence : Locale -> String -> SilenceDraft -> (Result Api.Failure Silence -> msg) -> Cmd msg
-saveSilence locale key draft toMsg =
-    Api.send locale "POST" "/silences" key (Just (silenceBody draft [])) silenceDecoder toMsg
+saveSilence : Locale -> SilenceDraft -> (KlarApi.Reply Silence -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+saveSilence locale draft toMsg =
+    Api.send locale "POST" "/silences" (Just (silenceBody draft [])) silenceDecoder toMsg
+
+
+{-| A silence from now on. The server's clock says when that is: a start taken here would make a second press, after a lost
+answer, another silence. `event` is the alert that is silenced; the next time it fires it is another.
+-}
+silenceFor : Locale -> { name : String, scope : Rule, ruleId : Maybe Int, minutes : Int, event : Int } -> (KlarApi.Reply Silence -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+silenceFor locale wanted toMsg =
+    Api.send locale
+        "POST"
+        "/silences"
+        (Just
+            (E.object
+                [ ( "name", E.string wanted.name )
+                , ( "scope", Rule.encode wanted.scope )
+                , ( "ruleId", Maybe.withDefault E.null (Maybe.map E.int wanted.ruleId) )
+                , ( "minutes", E.int wanted.minutes )
+                , Api.seen (String.fromInt wanted.event)
+                ]
+            )
+        )
+        silenceDecoder
+        toMsg
 
 
 {-| PUT /silences/:id with the version the form was opened on; a stale version is a 409 conflict.
 -}
-updateSilence : Locale -> String -> Silence -> SilenceDraft -> (Result Api.Failure Silence -> msg) -> Cmd msg
-updateSilence locale key old draft toMsg =
+updateSilence : Locale -> Silence -> SilenceDraft -> (KlarApi.Reply Silence -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+updateSilence locale old draft toMsg =
     Api.send locale
         "PUT"
         ("/silences/" ++ String.fromInt old.id)
-        key
         (Just (silenceBody draft [ ( "version", E.int old.version ) ]))
         silenceDecoder
         toMsg
@@ -304,13 +328,13 @@ type alias RuleBody =
 
 {-| 409 `inUse` while a silence that has not ended names the rule.
 -}
-deleteRule : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
-deleteRule locale key id toMsg =
-    Api.send locale "DELETE" ("/alert-rules/" ++ String.fromInt id) key Nothing (D.succeed ()) toMsg
+deleteRule : Locale -> Int -> (KlarApi.Reply () -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+deleteRule locale id toMsg =
+    Api.send locale "DELETE" ("/alert-rules/" ++ String.fromInt id) Nothing (D.succeed ()) toMsg
 
 
-saveRule : Locale -> String -> Maybe ( Int, Int ) -> RuleBody -> (Result Api.Failure RuleDetail -> msg) -> Cmd msg
-saveRule locale key editing b toMsg =
+saveRule : Locale -> Maybe ( Int, Int ) -> RuleBody -> (KlarApi.Reply RuleDetail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+saveRule locale editing b toMsg =
     let
         ( method, path, extra ) =
             case editing of
@@ -339,7 +363,7 @@ saveRule locale key editing b toMsg =
                     ++ extra
                 )
     in
-    Api.send locale method path key (Just body) ruleDetailDecoder toMsg
+    Api.send locale method path (Just body) ruleDetailDecoder toMsg
 
 
 {-| The part of a rule the preview reads (plan 5.3). Two equal queries give the same answer, so the
@@ -399,13 +423,13 @@ previewDecoder =
         (D.field "since" Api.moment)
 
 
-{-| `POST /alert-rules/preview`: a read (the server registers it as a query), so a key of its own each time.
+{-| `POST /alert-rules/preview`: a question with a body (the server registers it as a query), so it takes no key.
 -}
-preview : Locale -> String -> PreviewQuery -> (Result Api.Failure Preview -> msg) -> Cmd msg
-preview locale key q toMsg =
-    Api.send locale "POST" "/alert-rules/preview" key (Just (previewBody q)) previewDecoder toMsg
+preview : Locale -> PreviewQuery -> (Result Remote.Problem Preview -> msg) -> Cmd msg
+preview locale q toMsg =
+    Transport.send locale (KlarApi.query "/api/alert-rules/preview" (previewBody q) previewDecoder) toMsg
 
 
-endSilence : Locale -> String -> Int -> (Result Api.Failure Silence -> msg) -> Cmd msg
-endSilence locale key id toMsg =
-    Api.send locale "POST" ("/silences/" ++ String.fromInt id ++ "/end") key Nothing silenceDecoder toMsg
+endSilence : Locale -> Int -> (KlarApi.Reply Silence -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+endSilence locale id toMsg =
+    Api.send locale "POST" ("/silences/" ++ String.fromInt id ++ "/end") Nothing silenceDecoder toMsg

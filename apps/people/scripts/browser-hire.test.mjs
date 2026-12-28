@@ -101,7 +101,7 @@ test('J10 New hire: a duplicate email returns to step 1, then the wizard creates
 test('C15 Print: the confirmation has no navigation and is light in dark mode', { timeout: 90000 }, async () => {
   const cookie = await sessionCookie(server.url, hr.email, hr.password);
   const target = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1')).body.items[0];
-  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en', mode: 'dark' }))`);
+  assert.equal((await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'dark', density: 'normal' })).status, 200);
   await page.navigate(server.url + `/print/confirmation/${target.id}`);
   await page.wait('document.querySelector("#print-page")', 'the print page');
   await see(page, 'Employment confirmation');
@@ -112,7 +112,7 @@ test('C15 Print: the confirmation has no navigation and is light in dark mode', 
   const background = await page.evaluate('getComputedStyle(document.body).backgroundColor');
   const [r, g, b] = background.match(/\d+/g).map(Number);
   assert.ok(r + g + b > 600, `a light background in dark mode: ${background}`);
-  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
+  assert.equal((await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' })).status, 200);
 });
 
 test('A hire that is ahead is Starting on the record, cannot be cancelled there and has no confirmation yet', { timeout: 120000 }, async () => {

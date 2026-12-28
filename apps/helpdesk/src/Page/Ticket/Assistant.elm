@@ -21,9 +21,9 @@ import Copy exposing (priorityName, statusName)
 import Copy.Assist as Assist
 import Dict
 import Html exposing (Html)
-import Json.Encode as E
 import Klar.AiReview as Review
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -52,19 +52,19 @@ type alias State =
     , saving : Bool
     , error : Maybe String
     , saved : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
     , chat : Chat.State
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Api.Answer)
+    = Got Int (Result Remote.Problem Api.Answer)
     | Generate
-    | Generated Int (Result Api.Failure Api.Answer)
+    | Generated Int (KlarApi.Reply Api.Answer)
     | ReviewMsg Review.Msg
     | Save (List (Review.Decision Int))
     | ApproveAll
-    | Saved Int (Result Api.Failure Api.Answer)
+    | Saved Int (KlarApi.Reply Api.Answer)
     | TabsMsg (Tabs.Msg Side)
     | Open
     | ChatMsg Chat.Msg
@@ -79,8 +79,12 @@ type Out
     | Reply String
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init before =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { id = 0
     , tabs = Tabs.init "ticket-side-tabs" DetailsTab
     , answer = Remote.NotAsked
@@ -88,8 +92,8 @@ init =
     , saving = False
     , error = Nothing
     , saved = False
-    , writes = 0
-    , chat = Chat.init
+    , keys = keys
+    , chat = Chat.init (part "chat")
     }
 
 
@@ -101,12 +105,15 @@ open context id state =
         same =
             id == state.id
 
+        fresh =
+            init state.keys
+
         base =
             if same then
                 { state | answer = Remote.refresh state.answer }
 
             else
-                { init | id = id, answer = Remote.Loading, writes = state.writes }
+                { fresh | id = id, answer = Remote.Loading }
 
         ( chat, chatCmd ) =
             Chat.open context id state.chat
@@ -152,27 +159,24 @@ update context msg state =
         l =
             Context.locale context
 
-        key =
-            context.keySeed ++ "-a" ++ String.fromInt (state.writes + 1)
+        sent ( next, cmd ) =
+            ( { next | error = Nothing, saved = False }, cmd, Stay )
 
-        send request body toMsg =
-            ( { state | writes = state.writes + 1, error = Nothing, saved = False }
-            , Api.write l "POST" key request body Api.answer (toMsg state.id)
-            , Stay
-            )
+        decide decisions =
+            sent (Api.write l { method = "POST", url = path state.id ++ "/decisions", body = Just (Api.decisionsBody decisions) } Api.answer (Saved state.id) state)
 
-        failed id error =
-            if id /= state.id then
-                ( state, Cmd.none, Stay )
+        failed id error next =
+            if id /= next.id then
+                ( next, Cmd.none, Stay )
 
-            else if Api.expired error then
-                ( state, Cmd.none, Leave Context.SessionEnded )
+            else if KlarApi.sessionEnded error then
+                ( next, Cmd.none, Leave Context.SessionEnded )
 
-            else if error.code == "stale" then
-                ( { state | saving = False, error = Just (Assist.staleAfterSave l) }, Cmd.none, Refetch )
+            else if KlarApi.code error == "stale" then
+                ( { next | saving = False, error = Just (Assist.staleAfterSave l) }, Cmd.none, Refetch )
 
             else
-                ( { state | saving = False, error = Just error.message }, Cmd.none, Stay )
+                ( { next | saving = False, error = Just (Api.message l error) }, Cmd.none, Stay )
     in
     case msg of
         Got id (Ok answer) ->
@@ -186,24 +190,26 @@ update context msg state =
             if id /= state.id then
                 ( state, Cmd.none, Stay )
 
-            else if Api.expired error then
+            else if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Leave Context.SessionEnded )
 
             else
-                ( { state | answer = Remote.settle state.answer (Err error.problem) }, Cmd.none, Stay )
+                ( { state | answer = Remote.settle state.answer (Err error) }, Cmd.none, Stay )
 
         Generate ->
-            send (path state.id) (E.object []) Generated
+            sent (Api.writeAnew l { method = "POST", url = path state.id, body = Nothing } Api.answer (Generated state.id) state)
 
-        Generated id (Ok answer) ->
-            if id == state.id then
-                ( { state | answer = Remote.Loaded answer, review = Review.reset state.review }, Cmd.none, Stay )
+        Generated id reply ->
+            case Api.settle reply state of
+                ( settled, Ok answer ) ->
+                    if id == settled.id then
+                        ( { settled | answer = Remote.Loaded answer, review = Review.reset settled.review }, Cmd.none, Stay )
 
-            else
-                ( state, Cmd.none, Stay )
+                    else
+                        ( settled, Cmd.none, Stay )
 
-        Generated id (Err error) ->
-            failed id error
+                ( settled, Err error ) ->
+                    failed id error settled
 
         ReviewMsg inner ->
             let
@@ -215,9 +221,7 @@ update context msg state =
         Save decisions ->
             let
                 ( next, cmd, out ) =
-                    send (path state.id ++ "/decisions")
-                        (Api.decisionsBody (List.filterMap decisionOf decisions))
-                        Saved
+                    decide (List.filterMap decisionOf decisions)
             in
             ( { next | saving = True }, cmd, out )
 
@@ -231,24 +235,24 @@ update context msg state =
                         some ->
                             let
                                 ( next, cmd, out ) =
-                                    send (path state.id ++ "/decisions")
-                                        (Api.decisionsBody (List.map (\s -> { id = s.id, revision = s.revision, approved = True, reason = "" }) some))
-                                        Saved
+                                    decide (List.map (\s -> { id = s.id, revision = s.revision, approved = True, reason = "" }) some)
                             in
                             ( { next | saving = True }, cmd, out )
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
 
-        Saved id (Ok answer) ->
-            if id == state.id then
-                ( { state | answer = Remote.Loaded answer, review = Review.reset state.review, saving = False, saved = True }, Cmd.none, Refetch )
+        Saved id reply ->
+            case Api.settle reply state of
+                ( settled, Ok answer ) ->
+                    if id == settled.id then
+                        ( { settled | answer = Remote.Loaded answer, review = Review.reset settled.review, saving = False, saved = True }, Cmd.none, Refetch )
 
-            else
-                ( state, Cmd.none, Stay )
+                    else
+                        ( settled, Cmd.none, Stay )
 
-        Saved id (Err error) ->
-            failed id error
+                ( settled, Err error ) ->
+                    failed id error settled
 
         TabsMsg inner ->
             let

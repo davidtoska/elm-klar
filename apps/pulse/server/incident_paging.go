@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Paging (plan 3.2, escalation): the steps of an incident's policy and the rows they write. These
@@ -109,9 +111,8 @@ func pagePerson(db DB, o *incidentOut, now time.Time, userID int64, level int, c
 	if _, err := addIncidentEvent(db, o.id, now, "page", actor, body, map[string]any{"userId": userID, "level": level, "channel": channel}); err != nil {
 		return "", err
 	}
-	_, err := db.Exec(`INSERT INTO notifications(user_id,kind,title,body,entity,entity_id,at) VALUES(?,'page',?,?,'incident',?,?)`,
-		userID, "You are being paged: "+incidentLabel(o.Number), o.Title, fmt.Sprint(o.Number), stamp(now))
-	return name, err
+	return name, klar.Notify(db, now, klar.Notification{Kind: "page", Entity: "incident", EntityID: o.Number,
+		Params: map[string]any{"incident": incidentLabel(o.Number), "subject": o.Title}}, userID)
 }
 
 // escalateStep takes the next step of the incident's policy: it skips levels nobody covers, pages the

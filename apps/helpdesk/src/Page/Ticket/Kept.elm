@@ -21,9 +21,9 @@ composer state =
     else
         let
             fresh =
-                Composer.init state.ticketId
+                Composer.init state.keys state.ticketId
         in
-        { fresh | writes = state.writes, draftSeq = state.draftSeq + 1 }
+        { fresh | draftSeq = state.draftSeq + 1 }
 
 
 {-| The same ticket is opened again: a text that waits is saved after the usual pause.

@@ -11,7 +11,7 @@ gives the `Klar.Form` and draws the fields; this keeps the state, the command id
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -23,11 +23,13 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Klar.Text as Text
+import Wish exposing (Wish)
 
 
 type alias Model =
-    { modal : Modal.State, id : String, form : Form.State (), pending : Maybe Submission.Ticket, sequence : Int }
+    { modal : Modal.State, id : String, form : Form.State (), pending : Maybe Submission.Ticket, wish : Wish }
 
 
 type Msg
@@ -35,35 +37,37 @@ type Msg
     | ModalMsg Modal.Msg
     | Close
     | Send
-    | Answered (Result Failure Outcome)
+    | Answered (Result Remote.Problem Outcome)
 
 
 type Out
     = Stay
     | Saved Outcome
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
-{-| `send` gets the id of the command and what the form holds.
+{-| `send` gets the key and the revision of the command, and what the form holds.
 -}
 type alias Command values =
-    String -> values -> (Result Failure Outcome -> Msg) -> Cmd Msg
+    { key : String, revision : Int } -> values -> (Result Remote.Problem Outcome -> Msg) -> Cmd Msg
 
 
+{-| `record` and `revision` are those on screen; the first press decides which revision is sent (`Wish`).
+-}
 type alias Config fields values =
-    { locale : Locale, form : Form.Form () fields values, seed : String, done : String, send : Command values }
+    { locale : Locale, form : Form.Form () fields values, seed : String, done : String, record : String, revision : Int, send : Command values }
 
 
 init : String -> Form.Form () fields values -> Model
 init id form =
-    { modal = Modal.init id, id = id, form = Form.init form, pending = Nothing, sequence = 0 }
+    { modal = Modal.init id, id = id, form = Form.init form, pending = Nothing, wish = Wish.first }
 
 
-{-| Closed, and the sequence goes on, so no command id is used twice.
+{-| Closed, and the wish goes on, so no command id is used twice.
 -}
 reset : Model -> Model
 reset model =
-    { model | modal = Modal.init model.id, pending = Nothing, sequence = model.sequence + 1 }
+    { model | modal = Modal.init model.id, pending = Nothing, wish = Wish.next model.wish }
 
 
 isDirty : Model -> Bool
@@ -79,7 +83,7 @@ open opener state model =
         ( modal, cmd ) =
             Modal.open opener model.modal
     in
-    ( { model | modal = modal, form = Form.markClean state, pending = Nothing }, Cmd.map ModalMsg cmd )
+    ( { model | modal = modal, form = Form.markClean state, pending = Nothing, wish = Wish.next model.wish }, Cmd.map ModalMsg cmd )
 
 
 update : Config fields values -> Msg -> Model -> ( Model, Cmd Msg, Out )
@@ -99,12 +103,15 @@ update config msg model =
                 attempt =
                     Form.submit config.locale config.form model.form
 
-                key =
-                    String.join "-" [ config.seed, model.id, String.fromInt model.sequence ]
+                ( wish, press ) =
+                    Wish.begin config.record config.revision model.wish
+
+                sent =
+                    { key = String.join "-" [ config.seed, model.id, press.number ], revision = press.revision }
             in
             case attempt.request of
                 Just request ->
-                    ( { model | form = attempt.state, pending = Just request.ticket }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, config.send key request.values Answered ], Stay )
+                    ( { model | form = attempt.state, pending = Just request.ticket, wish = wish }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, config.send sent request.values Answered ], Stay )
 
                 Nothing ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Stay )
@@ -118,14 +125,14 @@ update config msg model =
                     answered config ticket result model
 
 
-answered : Config fields values -> Submission.Ticket -> Result Failure Outcome -> Model -> ( Model, Cmd Msg, Out )
+answered : Config fields values -> Submission.Ticket -> Result Remote.Problem Outcome -> Model -> ( Model, Cmd Msg, Out )
 answered config ticket result model =
     let
         ( state, cmd ) =
             Form.finish ticket (result |> Result.map (\_ -> config.done) |> Result.mapError (Api.toSubmission config.locale)) config.form model.form
 
         next =
-            { model | form = state, pending = Nothing, sequence = model.sequence + 1 }
+            { model | form = state, pending = Nothing, wish = Wish.settle result model.wish }
     in
     case result of
         Ok outcome ->
@@ -136,14 +143,9 @@ answered config ticket result model =
             ( { next | modal = modal }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closing ], Saved outcome )
 
         Err failure ->
-            ( -- A lost answer keeps the command id, so a second press sends the same command.
-              if failure.status == 0 then
-                { next | sequence = model.sequence }
-
-              else
-                next
+            ( next
             , Cmd.map FormMsg cmd
-            , if failure.status == 401 then
+            , if Api.endsSession failure then
                 SignedOut failure
 
               else

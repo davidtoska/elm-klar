@@ -10,6 +10,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Catalogue as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.FilterBar as FilterBar
@@ -20,6 +21,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -36,7 +38,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg ServiceRow)
-    | GotServices ServerList.Request (Result Api.Failure (ServerList.Answer ServiceRow))
+    | GotServices ServerList.Request (Result Remote.Problem (ServerList.Answer ServiceRow))
     | Open ServiceRow
 
 
@@ -92,7 +94,7 @@ fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl "/services" request)
-        (Catalogue.answerDecoder Catalogue.serviceRowDecoder)
+        (KlarApi.pageDecoder Catalogue.serviceRowDecoder)
         (GotServices request)
 
 
@@ -103,11 +105,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotServices request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotServices request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -164,7 +166,7 @@ view ctx model =
         csv =
             case model.last of
                 Just request ->
-                    Api.listUrl "/services/export.csv" { request | offset = 0 }
+                    Api.listUrl "/services/export.csv" request
 
                 Nothing ->
                     "/services/export.csv"

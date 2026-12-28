@@ -67,8 +67,14 @@ Slice S10 (15 Dec 2026) restructured the client with no change in what it does: 
 `Page/SignIn`, `Page/Issues` (the backlog), `Page/Issue`, `Page/Settings`, `Page/NotFound`,
 `Copy/Project.elm` and `Copy/Sprint.elm`; `Main.elm` is 598 lines (was 1 859). The page title
 is `<page> - Tracker`, the zone comes from the session, the preferences are kept in
-`localStorage` (`tracker.preferences`, port `savePreferences`) and on the server, and a 401
+`localStorage` (`tracker.preferences`, port `savePreferences`) and by klar-go in `klar_preferences`, and a 401
 shows sign-in on the same address so signing in returns there, with what was typed (see the closing test above).
+
+The requests go through `Klar.Api`: `Transport.elm` sends every one of them, `Api.elm` has `get`, `query`, `write`,
+`writeAnew` and `settle`, and a page keeps a `Klar.Api.Keys` in its model. `write` keeps the key of a write whose answer was lost;
+`writeAnew` is for a press that sets a state (watch, archive, the order of the views). Another person in the same tab starts from
+an empty model, and what was asked for in another session is dropped (`Main.update`, `Driver.endSession`;
+`scripts/browser-persons.test.mjs`).
 
 ### Against the bar (S28, 24 Dec 2026; counts of 25 Dec)
 
@@ -81,9 +87,9 @@ Every line of plan section 11, with the command that measured it.
 | Largest Elm module; Go file | 800; 600 | `Page/WorkflowEdit.elm` 800; `projects.go` 589 | `wc -l` |
 | Seed | 30 000 issues, 180 000 activity rows, 15 s, 80 MB | 30 060, 190 000, 11.5 s, 75 MB | `TestFullSeedSize`, `scripts/perf.mjs` |
 | Roles | 5 roles, 8 demo users | 5, 8; allowed and refused for every write | `TestEveryWriteNeedsItsPermission` |
-| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 191 functions after the second final test | `go test -cover`, `go test -short` |
-| elm-test | 25+ | 226 | `npm run test:elm` |
-| Browser | 16 common and J1-J17, under 6 minutes idle | 153 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
+| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 191 functions after the second final test, 196 now | `go test -cover`, `go test -short` |
+| elm-test | 25+ | 242 | `npm run test:elm` |
+| Browser | 16 common and J1-J17, under 6 minutes idle | 156 cases in 22 files; the time was not measured idle, and with 22 files it is longer | `npm run test:browser` |
 | Speed | COMMON 2.6 and section 6 | all within, see Speed below | `node scripts/perf.mjs` |
 | klar-lint | 0 errors, 0 unverified warnings | 0, 0 (one finding verified by hand) | `klar-lint` |
 | **`main.js`** (`--optimize`) | **3.5 MB** | **6.8 MB: not met.** 1.1 MB over the wire with gzip | `ls`, `gzip` |
@@ -115,6 +121,10 @@ Start with `npm start` (full seed) and take these ten steps, about five minutes.
 - Every slice of the core and of the extension tier E1-E9 is built.
 
 ## Run
+
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`data/tracker.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 16 moves what klar-go keeps now into its tables and drops the
+application's own; an older build cannot open the file afterwards.
 
 From `apps/tracker`, with the repository's tools installed (`npm install` in the root):
 
@@ -182,7 +192,7 @@ machine where other builds were running. All within budget:
 ```sh
 npm test               # go test ./server, with the full seed (TestListBudgets, TestDefaultListsUseIndexes, TestFullSeedSize); -short leaves it out
 node scripts/perf.mjs  # speed against the budgets, see above; needs npm run build first
-npm run test:elm       # elm-test --offline: 226 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm, UiTest.elm and others)
+npm run test:elm       # elm-test --offline: 242 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm, UiTest.elm and others)
 npm run test:browser   # browser.test.mjs, browser-journeys.test.mjs and browser-board.test.mjs (J7); browser.test.mjs has 14 cases: C1, C2, C3, C4, C4b, C4c, C4d, C5, C6, C7, C9, C10, C12, C13 (scripts/browser.test.mjs)
 node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 32 cases, among them J2, J3, J4, J10, J12 (guest), quick create, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)
 npm run verify         # elm make (optimized), go test, elm-test and the browser file
@@ -212,7 +222,8 @@ the server runs with `--demo`; the sign-in is a demo facility. A guest sees only
 
 JSON under `/api`, cookie session `tracker_session`. Writes need `Idempotency-Key: <unique per
 write>`, a JSON body, and an `Origin` (when sent) that is this server. A repeat of the same key
-and body returns the first response (`Idempotent-Replay: true`). Each route names one of 24
+and body returns the first response (`Idempotent-Replay: true`). A write with a new key that asks for what is so already (watch, capacity, label, project,
+order of the views) changes nothing: no audit row and no new version. Each route names one of 24
 permissions (`GET /api/session` lists the caller's, and `leadOf`); a lead holds the project
 permissions only in projects they lead. `GET /api/health` answers `{status, app, schema}`; an
 unknown `/api/...` path is a JSON 404. Lists answer `{items, total, page, pageSize}` and take
@@ -223,7 +234,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 
 | Path | Notes |
 | --- | --- |
-| `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out; preferences are one JSON object `{locale, mode, density}` as `Settings.encodePreferences` writes them (the old `theme` field is refused) |
+| `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out; the preferences are served by klar-go (`App.ServePreferences`): one JSON object `{locale, mode, density}` as `Settings.encodePreferences` writes them. The session answers them as `preferences` |
 | `GET /issues`, `GET /issues/summary` | Filters (comma lists): `project` (keys), `status` and `statusNot` (need exactly one project), `category` (`todo`, `doing`, `done`, `open`), `type`, `priority`, `assignee`, `reporter` (ids, `me`, `none` where it fits), `sprint` (ids, `active`, `none`), `label`, `parent` (key, `none`), `blocked`, `overdue`, `triaged`, `watching`, `archived` (the issue's project is archived), `from`/`to` (updated), `dueFrom`/`dueTo`, `createdFrom`/`createdTo`, the negations `typeNot`, `priorityNot`, `assigneeNot`, `labelNot`, `sprintNot`, and `q` (title `LIKE`, exact key, or number). Sort keys: `key`, `title`, `status`, `priority`, `estimate`, `assignee`, `sprint`, `due`, `created`, `updated`, `rank`. An issue has `estimate` and `estimated`: `estimate` 0 with `estimated` false is no estimate, and a write takes `null` for none. The summary answers `{total, points, unestimated, open, overdue}` for the same filters. `open=1` is gone (422): use `category=open` |
 | `GET /issues/{id}`, `GET /issue-keys/WEB-12` | Detail with children, workflow, `workflowMode`, `transitions`, `watchers`, `blocked`, `resolution`, `descriptionLinked` (a plain copy until S13) |
 | `PATCH /issues/{id}` | `{version, set:{field:value}}` or `{version, undo: activityId}` (S12). An older version is merged when the fields others changed since are not among the fields set (answer carries `merged`); else 409 `conflict` with `current` and `changedFields`. Strict workflows answer 409 `transitionNotAllowed`; `issue.editOwn` may set only `title` and `description` of an issue one reported. Undo: own change, under 60 s, still the newest (else 409 `undoExpired`); it skips the transition check |

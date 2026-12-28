@@ -144,8 +144,12 @@ found:
 	if r := kari.send("DELETE", invPath(ts, fmt.Sprintf("/%d", live)), nil); r.code != 200 || r.obj(t)["status"] != "revoked" {
 		t.Errorf("revoke: %d %s", r.code, r.body)
 	}
-	if r := kari.send("DELETE", invPath(ts, fmt.Sprintf("/%d", live)), nil); r.code != 409 {
-		t.Errorf("revoke twice: %d", r.code)
+	logged := ts.count("klar_audit")
+	if r := kari.send("DELETE", invPath(ts, fmt.Sprintf("/%d", live)), nil); r.code != 200 || r.obj(t)["status"] != "revoked" || ts.count("klar_audit") != logged {
+		t.Errorf("revoke twice: %d %s", r.code, r.body)
+	}
+	if r := kari.send("DELETE", invPath(ts, fmt.Sprintf("/%d", accepted)), nil); r.code != 409 {
+		t.Errorf("revoke one that was used: %d", r.code)
 	}
 	other := ts.one(`SELECT MIN(id) FROM invitations WHERE tenant_id<>?`, nordlys)
 	if r := kari.send("DELETE", invPath(ts, fmt.Sprintf("/%d", other)), nil); r.code != 404 {
@@ -168,6 +172,9 @@ func TestInvitationRestoreWindow(t *testing.T) {
 	ts.clockAt(testNow.Add(60 * time.Second))
 	if r := kari.send("POST", invPath(ts, fmt.Sprintf("/%d/restore", id)), map[string]any{}); r.code != 200 || r.obj(t)["status"] != "pending" {
 		t.Fatalf("restore within the window: %d %s", r.code, r.body)
+	}
+	if r := kari.send("POST", invPath(ts, fmt.Sprintf("/%d/restore", id)), map[string]any{}); r.code != 200 || r.obj(t)["status"] != "pending" {
+		t.Errorf("restore twice: %d %s", r.code, r.body)
 	}
 	// After 61 seconds: 409 cannotRestore.
 	ts.clockAt(testNow)

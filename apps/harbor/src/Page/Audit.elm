@@ -6,7 +6,7 @@ row opens a drawer with the changed fields before and after. A person who may re
 that type of record sees who and when, and is told that the values are left out.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin exposing (AuditDetail, AuditFilters, AuditRow, Named)
 import Context exposing (Context)
 import Copy
@@ -64,13 +64,13 @@ type Filter
 
 type Msg
     = ListMsg (ServerList.Msg AuditRow)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer AuditRow))
-    | GotFilters (Result Failure AuditFilters)
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer AuditRow))
+    | GotFilters (Result Remote.Problem AuditFilters)
     | FilterMsg Filter (Select.Msg String)
     | PeriodMsg DateRangePicker.Msg
     | ClearFilters
     | Opened AuditRow
-    | GotDetail Int (Result Failure AuditDetail)
+    | GotDetail Int (Result Remote.Problem AuditDetail)
     | RetryDetail
     | DrawerMsg Drawer.Msg
 
@@ -78,7 +78,7 @@ type Msg
 type Out
     = Stay
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -129,7 +129,7 @@ update scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    ended failure (follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list))
+                    ended failure (follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list))
 
                 Ok answer ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -140,7 +140,7 @@ update scope msg model =
                     ( { model | filters = Remote.Loaded filters }, Cmd.none, Stay )
 
                 Err failure ->
-                    ended failure ( { model | filters = Remote.settle model.filters (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                    ended failure ( { model | filters = Remote.settle model.filters (Err failure) }, Cmd.none, Stay )
 
         FilterMsg filter inner ->
             let
@@ -197,7 +197,7 @@ update scope msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, Stay )
 
                     Err failure ->
-                        ended failure ( { model | detail = Remote.settle model.detail (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                        ended failure ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, Stay )
 
         RetryDetail ->
             ( { model | detail = Remote.refresh model.detail }, model.open |> Maybe.map (load scope) |> Maybe.withDefault Cmd.none, Stay )
@@ -211,11 +211,11 @@ load scope row =
     Api.get (scope ("audit-entries/" ++ String.fromInt row.id)) Admin.auditDetailDecoder (GotDetail row.id)
 
 
-ended : Failure -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
+ended : Remote.Problem -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
 ended failure ( model, cmd, out ) =
     ( model
     , cmd
-    , if failure.status == 401 then
+    , if Api.endsSession failure then
         SignedOut failure
 
       else
@@ -294,7 +294,7 @@ follow scope model step =
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) Admin.auditPageDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (Api.listUrl "audit" request)) Admin.auditPageDecoder (Answered request)) step.requests
         )
     , if List.isEmpty step.requests then
         Stay
@@ -307,18 +307,6 @@ follow scope model step =
 param : String -> List ( String, String ) -> Maybe String
 param name params =
     params |> List.filter (\( n, v ) -> n == name && v /= "") |> List.head |> Maybe.map Tuple.second
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    Api.listUrl "audit" request.query
-        ++ (case Narrowed.parameters request.params of
-                [] ->
-                    ""
-
-                own ->
-                    "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
-           )
 
 
 exportPath : Model -> String

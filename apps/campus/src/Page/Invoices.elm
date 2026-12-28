@@ -6,7 +6,6 @@ that searches, sorts and filters on the server. The selected drafts are issued t
 
 import Api
 import Api.Fees as Data exposing (Invoice, Totals)
-import Api.Json
 import Context exposing (Context)
 import Copy.Fees as Words
 import Html exposing (Html)
@@ -14,6 +13,7 @@ import Html.Attributes as Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -42,7 +42,7 @@ type alias Model =
     , totals : Remote (List Totals)
     , issuing : Bool
     , problem : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -52,13 +52,13 @@ type alias Filters =
 
 type Msg
     = ListMsg (ServerList.Msg Invoice)
-    | Answered ServerList.Request (Result Api.Failure ( ServerList.Answer Invoice, List Totals ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Invoice, List Totals ))
     | Show String
     | InCurrency String
     | IssueSelected
     | RemindSelected
-    | Reminded (Result Api.Failure ( Int, Int ))
-    | Issued (Result Api.Failure ( Int, Int ))
+    | Reminded (KlarApi.Reply ( Int, Int ))
+    | Issued (KlarApi.Reply ( Int, Int ))
 
 
 init : String -> Model
@@ -68,7 +68,7 @@ init nonce =
     , totals = Remote.Loading
     , issuing = False
     , problem = Nothing
-    , keys = Api.initKeys nonce
+    , keys = KlarApi.keys nonce
     }
 
 
@@ -172,12 +172,14 @@ update context msg model =
             refilter { old | currency = value }
 
         IssueSelected ->
-            onChosen context "issue" (Decode.map2 Tuple.pair (Decode.field "issued" Decode.int) (Decode.field "skipped" Decode.int)) Issued model
+            -- an invoice is issued once; a retry is told how many the first try issued
+            onChosen context Api.write "issue" (Decode.map2 Tuple.pair (Decode.field "issued" Decode.int) (Decode.field "skipped" Decode.int)) Issued model
 
         RemindSelected ->
-            onChosen context "remind" (Decode.map2 Tuple.pair (Decode.field "sent" Decode.int) (Decode.field "recentlyReminded" Decode.int)) Reminded model
+            -- the server reminds a payer once in 14 days, so two presses are one reminder
+            onChosen context Api.writeAnew "remind" (Decode.map2 Tuple.pair (Decode.field "sent" Decode.int) (Decode.field "recentlyReminded" Decode.int)) Reminded model
 
-        Reminded result ->
+        Reminded reply ->
             let
                 locale =
                     Settings.locale context.settings
@@ -194,10 +196,10 @@ update context msg model =
                                 "."
                            )
                 )
-                result
+                reply
                 model
 
-        Issued result ->
+        Issued reply ->
             let
                 locale =
                     Settings.locale context.settings
@@ -214,20 +216,24 @@ update context msg model =
                                 "."
                            )
                 )
-                result
+                reply
                 model
 
 
 {-| A bulk action on what the list has chosen: the ticked invoices, or everything that matches the list.
 -}
-onChosen : Context -> String -> Decode.Decoder ( Int, Int ) -> (Result Api.Failure ( Int, Int ) -> Msg) -> Model -> ( Model, Cmd Msg, Effect )
-onChosen context action decoder toMsg model =
+onChosen :
+    Context
+    -> (Api.Write ( Int, Int ) Msg -> KlarApi.Keys -> ( KlarApi.Keys, Cmd Msg ))
+    -> String
+    -> Decode.Decoder ( Int, Int )
+    -> (KlarApi.Reply ( Int, Int ) -> Msg)
+    -> Model
+    -> ( Model, Cmd Msg, Effect )
+onChosen context send action decoder toMsg model =
     case ( model.issuing, ServerList.target Ids.int model.list ) of
         ( False, Just target ) ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
                 ( query, body ) =
                     case target of
                         ServerList.Picked ids ->
@@ -237,19 +243,19 @@ onChosen context action decoder toMsg model =
                             ( Url.Builder.toQuery (List.map (\( name, value ) -> Url.Builder.string name value) (( "q", String.trim matching.query.search ) :: params model.filters))
                             , [ ( "matching", Encode.bool True ), ( "except", Encode.list Encode.int matching.except ) ]
                             )
+
+                ( keys, sending ) =
+                    send
+                        { language = Context.language context.settings
+                        , method = "POST"
+                        , path = "/api/invoices/" ++ action ++ query
+                        , body = Just (Encode.object body)
+                        , decoder = decoder
+                        , toMsg = toMsg
+                        }
+                        model.keys
             in
-            ( { model | issuing = True, keys = keys, problem = Nothing }
-            , Api.request
-                { language = Context.language context.settings
-                , method = "POST"
-                , path = "/api/invoices/" ++ action ++ query
-                , key = key
-                , body = Just (Encode.object body)
-                , decoder = decoder
-                , toMsg = toMsg
-                }
-            , NoEffect
-            )
+            ( { model | issuing = True, keys = keys, problem = Nothing }, sending, NoEffect )
 
         _ ->
             ( model, Cmd.none, NoEffect )
@@ -257,11 +263,14 @@ onChosen context action decoder toMsg model =
 
 {-| The answer to a bulk action: the selection goes, the list is read again and a notice says how many.
 -}
-written : Context -> String -> (( Int, Int ) -> String) -> Result Api.Failure ( Int, Int ) -> Model -> ( Model, Cmd Msg, Effect )
-written context title describe result model =
+written : Context -> String -> (( Int, Int ) -> String) -> KlarApi.Reply ( Int, Int ) -> Model -> ( Model, Cmd Msg, Effect )
+written context title describe reply model =
     let
+        ( keys, result ) =
+            KlarApi.settle reply model.keys
+
         settled =
-            { model | issuing = False, keys = Api.settleKey result model.keys }
+            { model | issuing = False, keys = keys }
     in
     case result of
         Ok counts ->
@@ -272,7 +281,7 @@ written context title describe result model =
             ( next, cmd, Notice title (describe counts) )
 
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( settled, Cmd.none, Unauthorized )
 
             else
@@ -287,8 +296,8 @@ follow context model step =
             :: List.map
                 (\request ->
                     Ui.get context.settings
-                        (Api.listUrlWith "invoices" [] request)
-                        (Decode.map2 Tuple.pair (Api.Json.answer Data.invoiceDecoder) Data.totalsDecoder)
+                        (Api.listUrl "invoices" [] request)
+                        (Decode.map2 Tuple.pair (KlarApi.pageDecoder Data.invoiceDecoder) Data.totalsDecoder)
                         (Answered request)
                 )
                 step.requests

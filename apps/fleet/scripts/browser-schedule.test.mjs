@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, press, switchTo } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, press, switchTo, loseAnswer } from './server.mjs';
 
 let server;
 let page;
@@ -240,4 +240,28 @@ test('fleet-g1-3 a shift moved with the keys past the first column is saved on t
   assert.equal(moved.startsAt, start - 86400000, 'the shift is a day earlier in the API');
   await page.wait(`document.activeElement.id === "schedule-grid-event-s${made.body.id}"`, 'the shift drawn on that day, with the focus');
   assert.deepEqual(problems(page, /status of 401|status of 422/), []);
+});
+
+test('Confirm shifts confirms a shift that was planned after a press whose answer was lost', { timeout: 240000 }, async () => {
+  const made = await api(server.url, await apiSignIn(server.url, people.mats), 'POST', '/api/drivers', {
+    employeeNo: 'F24-2', name: 'Zoe Later Shifts', phone: '912 34 568', depotId: 1, licence: 'B', licenceExpiresOn: '2030-01-01', coldChain: false, contractMinWeek: 2250, hourlyMinor: 22000,
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const plan = async after => {
+    const start = Date.parse(dayAt(after) + 'T09:00:00Z');
+    const shift = await api(server.url, cookie, 'POST', '/api/shifts', { driverId: made.body.id, vehicleId: null, startsAt: start, endsAt: start + 4 * 3600000, kind: 'regular', breakMin: 0, note: '' });
+    assert.equal(shift.status, 201, JSON.stringify(shift.body));
+  };
+  const states = async () => (await shiftsOf(made.body.id, dayAt(0), dayAt(7))).map(s => s.status);
+  await plan(2);
+  await switchTo(page, server.url, people.dana, '/schedule');
+  await gridReady();
+  await loseAnswer(page, '/api/shifts/confirm');
+  await page.click('#schedule-confirm');
+  await see(page, 'The shifts were not confirmed');
+  assert.deepEqual(await states(), ['confirmed'], 'the server had done it');
+  await plan(4);
+  await page.click('#schedule-confirm');
+  await see(page, 'Shifts confirmed');
+  assert.deepEqual(await states(), ['confirmed', 'confirmed']);
 });

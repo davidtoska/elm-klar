@@ -200,6 +200,10 @@ func solveIncidents(c *Ctx) (any, error) {
 		ids = append(ids, n)
 	}
 	rows.Close()
+	if len(ids) == 0 { // pressed again after its answer was lost, or a colleague was first
+		d, err := getDetail(c, id)
+		return c.asItIs(map[string]any{"solved": 0, "detail": d}, err)
+	}
 	c.solveAnyway = true
 	c.cause = "problem:" + strconv.FormatInt(id, 10)
 	for _, n := range ids {

@@ -20,7 +20,7 @@ func TestEveryWriteIsAudited(t *testing.T) {
 		action string
 	}{
 		{agent, "POST", "/api/tickets", map[string]any{"subject": "Audit me", "body": "x", "priority": "low", "channel": "chat", "customerId": 2, "queueId": 3}, "ticket.create"},
-		{agent, "PUT", "/api/preferences", map[string]any{"locale": "nb", "mode": "dark", "density": "compact"}, "user.preferences"},
+		{agent, "PUT", "/api/preferences", map[string]any{"locale": "nb", "mode": "dark", "density": "compact"}, "preferences.update"},
 		{agent, "POST", "/api/views", map[string]any{"name": "Mine", "params": "status=open"}, "view.create"},
 		{lead, "POST", "/api/tags", map[string]any{"name": "newtag", "color": "info"}, "tag.create"},
 		{lead, "POST", "/api/topics", map[string]any{"parentId": 1, "name": "Audited", "nameNb": "Revidert"}, "topic.create"},

@@ -37,6 +37,10 @@ open for days other tickets come first. Delete `data/helpdesk.sqlite` to start a
 
 ## Run
 
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`data/helpdesk.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 32 moves what klar-go keeps now into its tables and drops the
+application's own; an older build cannot open the file afterwards.
+
 From the repository root, install the root tools once (`npm install`), then:
 
     cd apps/helpdesk
@@ -97,9 +101,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
-| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 250 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
-| elm-test | 35 | 155 |
-| Browser | 43 cases | 181 cases in 32 files; the time of all files together was not measured |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 254 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
+| elm-test | 35 | 168 |
+| Browser | 43 cases | 189 cases in 33 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
 | Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |
@@ -165,7 +169,8 @@ S13 (ticket list): `GET /api/tickets` filters `status, priority, type, queue, as
 Cookie `helpdesk_session` (HttpOnly, SameSite=Strict, 12 hours; the table holds its SHA-256).
 Every write needs `Content-Type: application/json` and an `Idempotency-Key` (1 to 120 characters,
 per user; same key and request replays with `Idempotent-Replay: true`, another request is 422
-`idempotencyKeyReused`). Sign-in and the demo switch take no key. Errors are
+`idempotencyKeyReused`). A write with a new key that asks for what is so already (snooze, followers, profile, orders,
+survey link) changes nothing: no audit row, no line in the history and no new version. Sign-in and the demo switch take no key. Errors are
 `{code, message, fields, current?}`. Lists take `page`, `pageSize` (at most 200), `sort`, `dir`,
 `q`, `from`, `to` and filters; an unknown sort, filter value or date is 422. Moments are Unix
 milliseconds in fields ending `At`. Records that can be edited carry `version`; a stale save is 409
@@ -184,6 +189,8 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
 
+`scripts/browser-persons.test.mjs` signs two people in after each other in one tab: nothing of the first is left for the second.
+
 `scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what two fresh testers found then (`helpdesk-f1-*`, `helpdesk-f2-*`), a third (`helpdesk-f3-*`), and the closing test (`helpdesk-g1-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
@@ -197,7 +204,8 @@ the SLA clocks, the rules of automation, the audit row of every write, migration
                 with its name (tickets, inbox, kb, sla, automation, reports, organisation, ...).
     src/        Main.elm (session, shell, update), Load.elm (what an address asks for), Answer.elm (what a page asks of Main),
                 View.elm and AppView.elm (the pages in the shell), Types.elm, Route.elm, Context.elm, Keys.elm (every shortcut)
-    src/Api/    decoders and requests; Api.elm sends the language and the Idempotency-Key and reads the errors
+    src/Api/    decoders and requests; Api.elm has get, query, write, writeAnew and settle over Klar.Api (the keys of a page are in its state)
+    src/Transport.elm    sends every request, with the language
     src/Copy/   the words, English and Norwegian; Names.elm names the codes of the server
     src/Page/   one module per page, with its parts in a folder of the same name
     tests/      elm-test
@@ -256,6 +264,8 @@ Demo fixtures (`server/seed_demo.go`; each overwrites an existing seeded ticket 
 
 ## Server on klar-go (K1)
 
+The preferences are klar-go's too since migration 32 (`App.ServePreferences`: `PUT /api/preferences`, table `klar_preferences`).
+
 The session, password, request-wrapper, idempotency, audit-write, list-builder, migration-runner, static-file and header code is klar-go's (`require github.com/davidtoska/elm-klar/klar-go`, `replace ... => ../../klar-go`). The old `sessions`, `idempotency` and `audit_log` tables are retired by migration 8 `klar_tables`; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit`. Non-test server Go: 7 805 lines before, 6 979 after.
 
 S30 (queues and tags): `/admin/queues` (drawer with the restricted switch and a `Transfer` of members, saved as `PUT /api/queues/{id}` then `PUT /api/queues/{id}/members`) and `/admin/tags` (create, rename, recolour, archive and restore; usage counts); `PUT /api/tags/{id}`, `GET /api/tags?all=1`; an archived tag is not offered on new work (`GET /api/tags`, 422 on a ticket write that adds it). Files: `server/queues_admin.go`, `src/Page/Admin/Queues.elm`, `src/Page/Admin/Tags.elm`. Go tests `TestQueueMembers`, `TestQueueRestrictedSwitch`, `TestTagRenameAndArchive`; browser file `scripts/browser-queues.test.mjs`.
@@ -292,7 +302,7 @@ S14 (conversation and composer): the ticket page reads like a support tool: Conv
 
 S34 (writing the knowledge base): an agent writes an article at `/kb/new` and asks a named editor for a review; the editor finds it under "Waiting for your review" on `/kb` and approves it or returns it with a comment; every save is a version that can be compared and restored; `i` in the reply box inserts a link to an article, and the article counts the tickets it was used in. Browser file `scripts/browser-kb-write.test.mjs` (J14 and four more). Articles are written in one language each (English or Norwegian); the app does not translate them.
 
-S27 (notifications): the bell shows the newest ten as a `NotificationCenter` with a link to `/notifications` (the full list); read, dismiss and read-all go to `POST /api/notifications/read|dismiss`; Settings, tab Notifications, switches a kind off (`users.notification_kinds_off`). Browser file `scripts/browser-notifications.test.mjs` (N1, N2).
+S27 (notifications): the bell shows the newest ten as a `NotificationCenter` with a link to `/notifications` (the full list); read, dismiss and read-all go to `POST /api/notifications/read|dismiss`; Settings, tab Notifications, switches a kind off (`users.notification_kinds_off`). Browser file `scripts/browser-notifications.test.mjs`.
 
 S19 (live updates): the page asks `GET /api/changes?since=` every 10 s while the tab is visible; when tickets changed, the dashboard, My queue, the ticket list (rows only) and the open ticket (detail only, the reply box and its draft stay) ask again and keep their old rows until the answer arrives. The header has a Live mark that pauses the polls, a bell (unread count from `GET /api/notifications`, the newest ten in a popover, each linking to its ticket) and, after two failed polls, an offline banner with Try again. With `--demo` the Demo menu has Simulate new ticket and, on a ticket, Simulate a customer rating (`POST /api/demo/new-ticket`, `/api/demo/csat`). `--simulate --simulate-interval 300ms` makes the desk move; the browser file `scripts/browser-live.test.mjs` (C16, L1 to L4) starts its own server that way. The ticker and the handlers share `insertTicket` and `recordRating` (`server/ticket_make.go`).
 

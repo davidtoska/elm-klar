@@ -6,7 +6,6 @@ overview use it; each gives the question as a query (`teacher=12`) and a date, a
 the lesson a person opened. Nothing is changed here.
 -}
 
-import Api
 import Api.Timetable exposing (Lesson)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -33,7 +32,7 @@ type alias Model =
 
 
 type Msg
-    = Got ( String, String ) (Result Api.Failure (List Lesson))
+    = Got ( String, String ) (Result Remote.Problem (List Lesson))
     | GridMsg TimeGrid.Msg
     | Open Int
     | Retry

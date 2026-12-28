@@ -71,6 +71,13 @@ type req struct {
 
 func (q *req) decode(dst any) error { return q.Decode(dst) }
 
+// asItIs answers a press that finds things as it wants them: pressed again after its answer was lost, or
+// after a colleague did it. Nothing is changed, and nothing is told in the log.
+func (q *req) asItIs(out any, err error) (any, error) {
+	q.NoAudit()
+	return out, err
+}
+
 func (q *req) pathID(name string) (int64, error) { return q.PathID(name) }
 
 func (q *req) param(name string) string { return q.Param(name) }
@@ -125,7 +132,7 @@ func (s *Server) handle(h handler) klar.Handler[*User] {
 	return func(c *klar.Ctx[*User]) (any, error) {
 		out, err := h(s.newReq(c), c.DB)
 		if err != nil {
-			return nil, localized(c.R, err)
+			return nil, localized(norwegian(c), err)
 		}
 		if made, ok := out.(created); ok {
 			c.Status, out = http.StatusCreated, made.body

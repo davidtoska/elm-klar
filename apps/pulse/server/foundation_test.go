@@ -60,7 +60,7 @@ func seedChecksum(t *testing.T, x *testServer) string {
 		`SELECT COALESCE(group_concat(id||email||name||role||title||time_zone||active||(password_hash<>'')||created_at,'|'),'') FROM (SELECT * FROM users ORDER BY id)`,
 		`SELECT COALESCE(group_concat(key||name||color_hex,'|'),'') FROM (SELECT * FROM teams ORDER BY id)`,
 		`SELECT COALESCE(group_concat(team_id||'-'||user_id||'-'||is_lead,'|'),'') FROM (SELECT * FROM team_members ORDER BY team_id,user_id)`,
-		`SELECT COALESCE(group_concat(list||json,'|'),'') FROM (SELECT * FROM saved_views ORDER BY list)`,
+		`SELECT COALESCE(group_concat(user_id||json,'|'),'') FROM (SELECT * FROM klar_preferences ORDER BY user_id)`,
 	} {
 		var s string
 		if err := x.store.db.QueryRow(q).Scan(&s); err != nil {
@@ -76,7 +76,7 @@ func TestSeedDeterministic(t *testing.T) {
 	counts := func() map[string]int {
 		x := newTestServer(t)
 		m := map[string]int{}
-		for _, tbl := range []string{"users", "teams", "team_members", "saved_views", "preferences"} {
+		for _, tbl := range []string{"users", "teams", "team_members", "klar_preferences", "klar_notifications"} {
 			m[tbl] = x.count(tbl)
 		}
 		m["sum"] = len(seedChecksum(t, x))
@@ -160,8 +160,8 @@ func TestSeedEdgeCases(t *testing.T) {
 	if long != 1 || apostrophe != 1 || norwegian != 1 || inactive != 1 || bare < 1 || hashed != 6 {
 		t.Fatalf("edge cases: long %d apostrophe %d norwegian %d inactive %d bare %d hashed %d", long, apostrophe, norwegian, inactive, bare, hashed)
 	}
-	if n := x.count("saved_views"); n != 3 {
-		t.Fatalf("%d shared view rows", n)
+	if n := x.count("klar_saved_views"); n != 0 {
+		t.Fatalf("%d rows of views: the shared ones are the client's", n)
 	}
 }
 
@@ -355,7 +355,7 @@ func (x *testServer) permitted(role, permission string) bool {
 
 func (x *testServer) rowCounts() string {
 	var sb strings.Builder
-	for _, tbl := range []string{"users", "klar_sessions", "preferences", "klar_idempotency", "klar_audit", "saved_views", "teams", "postmortems", "action_items"} {
+	for _, tbl := range []string{"users", "klar_sessions", "klar_preferences", "klar_idempotency", "klar_audit", "klar_saved_views", "klar_notifications", "teams", "postmortems", "action_items"} {
 		sb.WriteString(tbl + ":" + itoa(x.count(tbl)) + " ")
 	}
 	return sb.String()
@@ -367,11 +367,6 @@ func TestEveryRouteIsHit(t *testing.T) {
 	t.Parallel()
 	for _, r := range newTestServer(t).s.routeTable() {
 		x := newTestServer(t)
-		if r.pattern == "/api/notifications/{id}/dismiss" { // only a person's own notification is found
-			if _, err := x.store.db.Exec(`UPDATE notifications SET user_id=(SELECT id FROM users WHERE email=?) WHERE id=1`, demoLogin["admin"][0]); err != nil {
-				t.Fatal(err)
-			}
-		}
 		w := x.do(req{as: "admin", method: r.method, path: walkPath(r.pattern), body: bodyFor(r), key: "walk"})
 		if w.Code == 404 || w.Code == 405 || w.Code >= 500 {
 			t.Errorf("%s %s: %d %s", r.method, r.pattern, w.Code, w.Body.String())
@@ -393,7 +388,9 @@ func bodyFor(r route) any {
 	case "/api/demo-session":
 		return map[string]string{"email": "marcus.lindqvist@brygga.example"}
 	case "/api/saved-views/{list}":
-		return []any{}
+		return map[string]any{"views": []any{}}
+	case "/api/notifications/read", "/api/notifications/dismiss":
+		return map[string]any{"ids": []int64{1}}
 	}
 	return nil
 }

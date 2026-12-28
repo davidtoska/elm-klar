@@ -8,14 +8,13 @@ and Revoke (sent at once, the toast's Undo calls restore).
 
 import Api
 import Api.Invitations as Invitations exposing (Invitation)
-import Api.Json as Json
 import Context exposing (Context, InvitationUndo, Out(..))
 import Copy
 import Copy.Invitations as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as Encode
-import Klar.Badge as Badge
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CopyField as CopyField
 import Klar.EmptyState as EmptyState
@@ -29,6 +28,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Ports
 import Route
+import Transport
 import Ui
 
 
@@ -48,23 +49,23 @@ type alias Model =
     , dialog : Modal.State
     , linkFor : Maybe Invitation
     , linkField : CopyField.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Invitation)
-    | Answered Int ServerList.Request (Result Api.Failure (ServerList.Answer Invitation))
+    | Answered Int ServerList.Request (Result Remote.Problem (ServerList.Answer Invitation))
     | ShowLink Invitation
     | LinkMsg CopyField.Msg
     | DialogMsg Modal.Msg
     | CloseDialog
     | Resend Invitation
-    | Resent (Result Api.Failure Invitation)
+    | Resent (KlarApi.Reply Invitation)
     | Revoke Invitation
-    | Revoked (Result Api.Failure Invitation)
+    | Revoked (KlarApi.Reply Invitation)
     | Undo InvitationUndo
-    | Restored (Result Api.Failure Invitation)
+    | Restored (KlarApi.Reply Invitation)
     | Ignored
 
 
@@ -82,7 +83,7 @@ init =
     , dialog = Modal.init "invitation-link-dialog"
     , linkFor = Nothing
     , linkField = CopyField.init "invitation-link"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -101,7 +102,7 @@ enter context tenantId query model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys }
+                { init | tenantId = tenantId, keys = KlarApi.keys "" }
 
         step =
             Context.openList context query base.list
@@ -118,13 +119,13 @@ path tenantId =
     "/api/tenants/" ++ String.fromInt tenantId ++ "/invitations"
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -144,11 +145,11 @@ update context msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                            follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                     Ok answer ->
                         follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -183,20 +184,30 @@ update context msg model =
 
         Resend invitation ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    -- a mail goes out each time: the number of them tells one press from the one before
+                    Context.write context
+                        { method = "POST"
+                        , url = path model.tenantId ++ "/" ++ String.fromInt invitation.id ++ "/resend"
+                        , body = Just (Encode.object [ ( "sentCount", Encode.int invitation.sentCount ) ])
+                        }
+                        Invitations.decoder
+                        model.keys
             in
             ( { model | keys = keys }
-            , send context "POST" (path model.tenantId ++ "/" ++ String.fromInt invitation.id ++ "/resend") key Resent
+            , Transport.send locale request Resent
             , []
             )
 
-        Resent result ->
+        Resent reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
-            case result of
+            case Api.secretLost (Texts.linkLost locale) result of
                 Ok invitation ->
                     let
                         withLink =
@@ -211,22 +222,34 @@ update context msg model =
                     ( refreshed, Cmd.batch [ Cmd.map DialogMsg cmd, listCmd ], Notify Theme.Success (Texts.resendDone locale invitation.email) :: out )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    if KlarApi.code failure == "alreadyDone" then
+                        -- the row says how many mails have gone out, so that the next press is another
+                        let
+                            ( next, cmd, out ) =
+                                follow context settled (ServerList.refresh settled.list)
+                        in
+                        ( next, cmd, failed locale failure ++ out )
+
+                    else
+                        ( settled, Cmd.none, failed locale failure )
 
         Revoke invitation ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    anew context "DELETE" (path model.tenantId ++ "/" ++ String.fromInt invitation.id) model.keys
             in
             ( { model | keys = keys }
-            , send context "DELETE" (path model.tenantId ++ "/" ++ String.fromInt invitation.id) key Revoked
+            , Transport.send locale request Revoked
             , []
             )
 
-        Revoked result ->
+        Revoked reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok invitation ->
@@ -241,22 +264,25 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
         Undo undo ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    anew context "POST" (path undo.tenantId ++ "/" ++ String.fromInt undo.invitationId ++ "/restore") model.keys
             in
             ( { model | keys = keys }
-            , send context "POST" (path undo.tenantId ++ "/" ++ String.fromInt undo.invitationId ++ "/restore") key Restored
+            , Transport.send locale request Restored
             , []
             )
 
-        Restored result ->
+        Restored reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok _ ->
@@ -267,28 +293,17 @@ update context msg model =
                     ( next, cmd, Notify Theme.Success (Texts.restored locale) :: out )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
         Ignored ->
             ( model, Cmd.none, [] )
 
 
-send : Context -> String -> String -> String -> (Result Api.Failure Invitation -> Msg) -> Cmd Msg
-send context method url key toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = method
-        , path = url
-        , key = key
-        , body =
-            if method == "GET" then
-                Nothing
-
-            else
-                Just (Encode.object [])
-        , decoder = Invitations.decoder
-        , toMsg = toMsg
-        }
+{-| Revoking and restoring an invitation undo each other, and either may be done twice.
+-}
+anew : Context -> String -> String -> KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply Invitation) )
+anew context method url =
+    Context.writeAnew context { method = method, url = url, body = Just (Encode.object []) } Invitations.decoder
 
 
 follow : Context -> Model -> ServerList.Step Int Invitation -> ( Model, Cmd Msg, List Out )
@@ -310,15 +325,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl ("tenants/" ++ String.fromInt model.tenantId ++ "/invitations") (Invitations.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Invitations.decoder
-                        , toMsg = Answered model.tenantId request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl ("tenants/" ++ String.fromInt model.tenantId ++ "/invitations") (Invitations.listParams (fields locale) request) request) (KlarApi.pageDecoder Invitations.decoder))
+                        (Answered model.tenantId request)
                 )
                 step.requests
         )

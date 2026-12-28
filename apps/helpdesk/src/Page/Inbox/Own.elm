@@ -48,6 +48,9 @@ before me msg was old new =
                 Nothing
     in
     case msg of
+        Page.Ticket.ChangeSaved _ _ ->
+            unlessSame from
+
         Page.Ticket.Changed _ _ ->
             unlessSame from
 

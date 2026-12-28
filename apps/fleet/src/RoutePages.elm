@@ -1,4 +1,4 @@
-module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, redo, reload, relocalise, save, undo, update, view)
+module RoutePages exposing (Env, Model, Msg, dirty, enter, init, isOfRoute, overlays, print, redo, reload, relocalise, save, undo, update, view)
 
 {-| The route screens as Main sees them (plan screens 12 and 13 and the run sheet): the routes
 list, the route page and the sequence editor (screen 11), with the state they keep. Main holds one `Model`, hands it an `Env` and
@@ -29,6 +29,7 @@ import Page.Sequence as PageSequence
 import Page.Sequence.View as SequenceView
 import Route exposing (Route)
 import Time
+import Ui
 
 
 type alias Model =
@@ -49,7 +50,7 @@ type Msg
     | SequenceMsg PageSequence.Msg
     | PlanMsg PlanTypes.Msg
     | DispatchMsg DispatchTypes.Msg
-    | SheetsGot (Result Api.Failure (List Routes.Detail))
+    | SheetsGot (Result Remote.Problem (List Routes.Detail))
 
 
 {-| What the screens need from Main: the zone and clock, a seed for idempotency keys and where the
@@ -215,9 +216,9 @@ update env ctx msg model =
                 out =
                     unchanged env
             in
-            ( { model | sheets = Remote.settle model.sheets (Result.mapError Api.failureProblem result) }
+            ( { model | sheets = Remote.settle model.sheets result }
             , Cmd.none
-            , { out | expired = failureOf result }
+            , { out | expired = Ui.errorOf result }
             )
 
         SequenceMsg inner ->
@@ -293,6 +294,18 @@ view ctx permissions route model =
             PageNotFound.view ctx
 
 
+{-| Whether a message belongs to the page of one route: every visit opens a new one.
+-}
+isOfRoute : Msg -> Bool
+isOfRoute msg =
+    case msg of
+        ListMsg _ ->
+            False
+
+        _ ->
+            True
+
+
 overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)
 overlays ctx route model =
     case ( route, model.page ) of
@@ -322,16 +335,6 @@ print ctx route config model =
 
         _ ->
             printOne ctx config model
-
-
-failureOf : Result Api.Failure a -> Maybe Api.Failure
-failureOf result =
-    case result of
-        Err f ->
-            Just f
-
-        Ok _ ->
-            Nothing
 
 
 printOne : Context -> { onPrint : msg, onRetry : msg } -> Model -> Html msg

@@ -13,6 +13,7 @@ import Context exposing (Context, Out(..))
 import Copy.Admin as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -28,6 +29,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 import Ui
 
 
@@ -45,12 +47,12 @@ type alias Model =
     , errors : Dict String String
     , busy : Bool
     , dirty : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Settings)
+    = Got (Result Remote.Problem Settings)
     | Retry
     | NameInput String
     | AddressInput String
@@ -60,8 +62,8 @@ type Msg
     | SubjectInput String String
     | EditorMsg String MarkdownEditor.Msg
     | Save
-    | Saved (Result Api.Failure Settings)
-    | GotLatest (Result Api.Failure Settings)
+    | Saved (KlarApi.Reply Settings)
+    | GotLatest (Result Remote.Problem Settings)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
 
@@ -86,7 +88,7 @@ init =
     , errors = Dict.empty
     , busy = False
     , dirty = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -95,17 +97,9 @@ isDirty model =
     model.dirty
 
 
-fetch : Context -> (Result Api.Failure Settings -> Msg) -> Cmd Msg
-fetch context toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/platform-settings"
-        , key = ""
-        , body = Nothing
-        , decoder = Admin.settingsDecoder
-        , toMsg = toMsg
-        }
+fetch : Context -> (Result Remote.Problem Settings -> Msg) -> Cmd Msg
+fetch context =
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/platform-settings" Admin.settingsDecoder)
 
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
@@ -114,7 +108,7 @@ enter context model =
         ( model, Cmd.none, [] )
 
     else
-        ( { model | base = Remote.refresh model.base, keys = Api.initKeys }, fetch context Got, [] )
+        ( { model | base = Remote.refresh model.base, keys = KlarApi.keys "" }, fetch context Got, [] )
 
 
 {-| The form written from the server's settings.
@@ -252,11 +246,11 @@ update context msg model =
                     ( { model | base = Remote.settle model.base (Ok s) } |> fill s, Cmd.none, [] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { model | base = Remote.settle model.base (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                        ( { model | base = Remote.settle model.base (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | base = Remote.refresh model.base }, fetch context Got, [] )
@@ -317,29 +311,27 @@ update context msg model =
             case ( model.busy, Remote.toMaybe model.base ) of
                 ( False, Just base ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "PUT", url = "/api/platform-settings", body = Just (Admin.settingsEncode (draft base model)) }
+                                Admin.settingsDecoder
+                                model.keys
                     in
                     ( { model | busy = True, keys = keys, errors = Dict.empty }
-                    , Api.request
-                        { locale = locale
-                        , method = "PUT"
-                        , path = "/api/platform-settings"
-                        , key = key
-                        , body = Just (Admin.settingsEncode (draft base model))
-                        , decoder = Admin.settingsDecoder
-                        , toMsg = Saved
-                        }
+                    , Transport.send locale request Saved
                     , []
                     )
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Saved result ->
+        Saved reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Ok s ->
@@ -349,32 +341,36 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 && failure.code == "conflict" then
+                    let
+                        refused =
+                            KlarApi.fields failure
+                    in
+                    if KlarApi.code failure == "conflict" then
                         ( { settled | latest = Remote.refresh model.latest }, fetch context GotLatest, [] )
 
-                    else if failure.status == 422 then
-                        ( { settled | errors = failure.fields }
-                        , focusBody (firstProblem failure.fields) settled
-                        , case firstProblem failure.fields |> Maybe.andThen (controlOf model) of
+                    else if Remote.kind failure == Remote.validation then
+                        ( { settled | errors = refused }
+                        , focusBody (firstProblem refused) settled
+                        , case firstProblem refused |> Maybe.andThen (controlOf model) of
                             Just id ->
                                 [ FocusOn id ]
 
                             Nothing ->
-                                Context.unshown fieldKeys failure
+                                Context.unshown locale fieldKeys failure
                         )
 
                     else
                         ( settled
                         , Cmd.none
-                        , if failure.status == 401 then
+                        , if KlarApi.sessionEnded failure then
                             [ SessionEnded ]
 
                           else
-                            [ Notify Theme.Danger failure.message ]
+                            [ Notify Theme.Danger (Api.message locale failure) ]
                         )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [ FocusOn "settings-conflict" ] )
+            ( { model | latest = Remote.settle model.latest result }, Cmd.none, [ FocusOn "settings-conflict" ] )
 
         ConflictMsg inner ->
             let

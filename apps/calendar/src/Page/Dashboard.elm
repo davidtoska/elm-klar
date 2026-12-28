@@ -5,7 +5,6 @@ its own failure and its own "Try again"; the tiles of a team are for those who a
 the rooms for those who decide room requests.
 -}
 
-import Api exposing (Failure)
 import Api.Dashboard as Dashboard exposing (Free, Meeting, NoRoom, Requests, RoomsNow, Site, Team, Weeks)
 import Context exposing (Context, Out(..))
 import Copy.Dashboard as Copy
@@ -23,7 +22,7 @@ import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Stat as Stat
 import Klar.Text as Text
@@ -68,18 +67,18 @@ type Tile
 
 type Msg
     = Load (List Tile)
-    | GotConflicts (Result Failure Int)
-    | GotUnanswered (Result Failure Int)
-    | GotNoRoom (Result Failure NoRoom)
-    | GotFocus (Result Failure Int)
-    | GotNextFree (Result Failure Free)
-    | GotComing (Result Failure (List Meeting))
-    | GotWeeks (Result Failure Weeks)
-    | GotTeam (Result Failure Team)
-    | GotRoomsNow (Result Failure RoomsNow)
-    | GotRequests (Result Failure Requests)
-    | GotOverCapacity (Result Failure Int)
-    | GotSites (Result Failure (List Site))
+    | GotConflicts (Result Problem Int)
+    | GotUnanswered (Result Problem Int)
+    | GotNoRoom (Result Problem NoRoom)
+    | GotFocus (Result Problem Int)
+    | GotNextFree (Result Problem Free)
+    | GotComing (Result Problem (List Meeting))
+    | GotWeeks (Result Problem Weeks)
+    | GotTeam (Result Problem Team)
+    | GotRoomsNow (Result Problem RoomsNow)
+    | GotRequests (Result Problem Requests)
+    | GotOverCapacity (Result Problem Int)
+    | GotSites (Result Problem (List Site))
     | OpenPerson Int
     | OpenSite Int
 
@@ -220,7 +219,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     let
         settled old result =
-            Remote.settle old (Result.mapError Api.toProblem result)
+            Remote.settle old result
 
         stay next =
             ( next, Cmd.none, [] )

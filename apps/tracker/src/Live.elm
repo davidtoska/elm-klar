@@ -1,7 +1,7 @@
 module Live exposing
     ( Event(..)
     , Model
-    , Msg
+    , Msg(..)
     , askNow
     , bell
     , blank
@@ -13,7 +13,6 @@ module Live exposing
     , reload
     , subscriptions
     , update
-    , withSeed
     )
 
 {-| The company moving while the tab is open (COMMON 1.17): the poll of `GET /api/changes` every
@@ -22,19 +21,23 @@ signed-in person, shown by the bell (a `Popover`) and by the Inbox page. A chang
 as an `Event`; Main decides what to refresh, so a page never loses focus or a draft.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Live as Wire exposing (Changes, Inbox, Item)
 import Browser.Events
+import Copy.Failure
 import Copy.Live as Text
 import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Indicator as Indicator
+import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.NotificationCenter as Center
 import Klar.Popover as Popover
@@ -44,6 +47,10 @@ import Klar.Theme as Theme
 import Time
 
 
+{-| An item is read or gone on the screen at once. `said` is what the server has said, for when it did not
+hear of it, and `markFailed` is why, until the next one. When the answer was lost (`isLost`), an inbox that is
+read afterwards settles it.
+-}
 type alias Model =
     { since : Maybe Int
     , unread : Int
@@ -57,16 +64,17 @@ type alias Model =
     , bell : Popover.State
     , announce : Bool
     , stale : Bool
-    , seed : String
-    , sequence : Int
+    , said : Maybe Inbox
+    , markFailed : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Tick Time.Posix
     | VisibilityChanged Browser.Events.Visibility
-    | Polled (Result Failure Changes)
-    | Loaded Bool (Result Failure Inbox)
+    | Polled (Result Remote.Problem Changes)
+    | Loaded Bool (Result Remote.Problem Inbox)
     | TogglePause
     | BellMsg Popover.Msg
     | UnreadOnly Bool
@@ -75,7 +83,7 @@ type Msg
     | ReadItem String Int
     | DismissItem String Int
     | NoOp
-    | Marked (Result Failure Int)
+    | Marked (KlarApi.Reply Int)
     | Retry
 
 
@@ -89,7 +97,8 @@ type Event
     | Expired
 
 
-{-| The model before anyone is signed in: nothing asked.
+{-| The model before anyone is signed in: nothing asked. The seed is another one at every sign-in, so that no
+two sessions of this page send the same key.
 -}
 blank : String -> Model
 blank seed =
@@ -105,8 +114,9 @@ blank seed =
     , bell = Popover.init "bell"
     , announce = False
     , stale = False
-    , seed = seed
-    , sequence = 0
+    , said = Nothing
+    , markFailed = Nothing
+    , keys = KlarApi.keys seed
     }
 
 
@@ -118,11 +128,6 @@ init seed =
 askNow : Model -> Cmd Msg
 askNow model =
     poll model.since
-
-
-withSeed : String -> Model -> Model
-withSeed seed model =
-    { model | seed = seed }
 
 
 markStale : Model -> Model
@@ -164,18 +169,13 @@ loadItems announce =
     Api.get "notifications" Wire.inboxDecoder (Loaded announce)
 
 
-expired : Result Failure a -> List Event
-expired result =
-    case result of
-        Err failure ->
-            if failure.status == 401 then
-                [ Expired ]
+expired : Remote.Problem -> List Event
+expired problem =
+    if KlarApi.sessionEnded problem then
+        [ Expired ]
 
-            else
-                []
-
-        Ok _ ->
-            []
+    else
+        []
 
 
 update : Locale -> Msg -> Model -> ( Model, Cmd Msg, List Event )
@@ -200,9 +200,9 @@ update l msg model =
             else
                 ( { model | visible = visible }, Cmd.none, [] )
 
-        Polled (Err failure) ->
+        Polled (Err problem) ->
             -- The next tick asks again; until an answer comes the mark says that the page is not kept fresh.
-            ( { model | asking = False, failing = True }, Cmd.none, expired (Err failure) )
+            ( { model | asking = False, failing = True }, Cmd.none, expired problem )
 
         Polled (Ok changes) ->
             let
@@ -233,7 +233,17 @@ update l msg model =
                 newest =
                     List.head (List.filter (\item -> item.unread > 0 && item.kind == "mention") inbox.items)
             in
-            ( { model | items = Remote.settle model.items (Ok inbox.items), unread = inbox.unread }
+            ( { model
+                | items = Remote.settle model.items (Ok inbox.items)
+                , unread = inbox.unread
+                , said = Just inbox
+                , markFailed =
+                    if Maybe.map isLost model.markFailed == Just True then
+                        Nothing
+
+                    else
+                        model.markFailed
+              }
             , Cmd.none
             , case ( announce, newest ) of
                 ( True, Just item ) ->
@@ -243,8 +253,8 @@ update l msg model =
                     []
             )
 
-        Loaded _ (Err failure) ->
-            ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }, Cmd.none, expired (Err failure) )
+        Loaded _ (Err problem) ->
+            ( { model | items = Remote.settle model.items (Err problem) }, Cmd.none, expired problem )
 
         TogglePause ->
             if model.paused then
@@ -309,14 +319,36 @@ update l msg model =
         NoOp ->
             ( model, Cmd.none, [] )
 
-        Marked (Ok unread) ->
-            ( { model | unread = unread }, Cmd.none, [] )
+        Marked reply ->
+            case Api.settle reply model of
+                ( settled, Ok unread ) ->
+                    ( { settled | unread = unread, said = Remote.toMaybe settled.items |> Maybe.map (\items -> { items = items, unread = unread }) }, Cmd.none, [] )
 
-        Marked (Err failure) ->
-            ( model, loadItems False, expired (Err failure) )
+                ( settled, Err problem ) ->
+                    -- no failed read: the inbox is as good as it was before
+                    ( unmarked { settled | markFailed = Just problem }, Cmd.none, expired problem )
 
         Retry ->
             ( { model | items = Remote.refresh model.items }, loadItems False, [] )
+
+
+{-| The answer never came, so the mark may have gone through.
+-}
+isLost : Remote.Problem -> Bool
+isLost problem =
+    List.member (Remote.kind problem) [ Remote.network, Remote.timeout ]
+
+
+{-| The inbox as the server last said it was.
+-}
+unmarked : Model -> Model
+unmarked model =
+    case model.said of
+        Just inbox ->
+            { model | items = Remote.map (\_ -> inbox.items) model.items, unread = inbox.unread }
+
+        Nothing ->
+            model
 
 
 refreshIf : Bool -> Remote a -> Remote a
@@ -379,16 +411,14 @@ send action ids model =
         rows =
             List.map negate (List.filter (\id -> id < 0) ids)
     in
-    ( { model | sequence = model.sequence + 1 }
-    , Api.send
+    Api.writeAnew
         { method = "POST"
         , path = "notifications/" ++ action
         , body = Just (E.object [ ( "issues", E.list E.int issues ), ( "ids", E.list E.int rows ) ])
-        , key = Just (model.seed ++ "-n" ++ String.fromInt model.sequence)
         }
         (D.field "unread" D.int)
         Marked
-    )
+        { model | markFailed = Nothing }
 
 
 itemSentence : Locale -> Item -> String
@@ -408,21 +438,31 @@ center settings id model =
         l =
             Settings.locale settings
     in
-    Center.view
-        [ Center.id id
-        , Center.unreadOnly model.unreadOnly UnreadOnly
-        , Center.unreadCount model.unread
-        , Center.onOpen OpenItem
-        , Center.onRead (ReadItem id)
-        , Center.onDismiss (DismissItem id)
-        , Center.onReadAll ReadItems
-        , Center.onRetry Retry
-        , Center.settings settings
+    Layout.stack [ Layout.gap 3 ]
+        [ case model.markFailed of
+            Just problem ->
+                Alert.view
+                    [ Alert.tone Theme.Danger, Alert.title (Text.notChanged l (isLost problem)), Alert.settings settings ]
+                    (Copy.Failure.message l problem)
+
+            Nothing ->
+                Html.text ""
+        , Center.view
+            [ Center.id id
+            , Center.unreadOnly model.unreadOnly UnreadOnly
+            , Center.unreadCount model.unread
+            , Center.onOpen OpenItem
+            , Center.onRead (ReadItem id)
+            , Center.onDismiss (DismissItem id)
+            , Center.onReadAll ReadItems
+            , Center.onRetry Retry
+            , Center.settings settings
+            ]
+            { label = Text.bellTitle l
+            , ids = Ids.int
+            , items = Remote.map (List.map (toNotification l)) model.items
+            }
         ]
-        { label = Text.bellTitle l
-        , ids = Ids.int
-        , items = Remote.map (List.map (toNotification l)) model.items
-        }
 
 
 toNotification : Locale -> Item -> Center.Notification Int

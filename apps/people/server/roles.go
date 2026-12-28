@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	klar "github.com/davidtoska/elm-klar/klar-go"
 	"sort"
@@ -70,6 +71,16 @@ var permissionTable = []permission{
 	{"export.csv", "Administration", "Export lists as CSV", "Eksportere lister som CSV"},
 	{"users.manage", "Administration", "Manage user accounts", "Administrere brukerkontoer"},
 	{"roles.manage", "Administration", "Change which role holds which permission", "Endre hvilken rolle som har hvilken tillatelse"},
+}
+
+// permissionName is what a refusal calls a permission; its key is never in a text.
+func permissionName(code string) (en, nb string) {
+	for _, p := range permissionTable {
+		if p.Key == code {
+			return p.Label, p.LabNb
+		}
+	}
+	return "", ""
 }
 
 // defaultGrants is the one source of the default role_permissions rows. Migration 4
@@ -237,18 +248,26 @@ func (s *Server) saveGrants(q *req, db DB) (any, error) {
 			return nil, fieldErrors(map[string]string{fmt.Sprintf("changes.%d.permission", i): q.say("Every role keeps this permission.", "Alle roller beholder denne tillatelsen.")})
 		}
 	}
+	changed := []grantChange{}
 	for _, c := range in.Changes {
+		var res sql.Result
 		var err error
 		if c.Granted {
-			_, err = db.Exec(`INSERT OR IGNORE INTO role_permissions(role, permission) VALUES(?,?)`, c.Role, c.Permission)
+			res, err = db.Exec(`INSERT OR IGNORE INTO role_permissions(role, permission) VALUES(?,?)`, c.Role, c.Permission)
 		} else {
-			_, err = db.Exec(`DELETE FROM role_permissions WHERE role=? AND permission=?`, c.Role, c.Permission)
+			res, err = db.Exec(`DELETE FROM role_permissions WHERE role=? AND permission=?`, c.Role, c.Permission)
 		}
 		if err != nil {
 			return nil, err
 		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			changed = append(changed, c)
+		}
 	}
-	if err := q.Audit("roles.grants", "role", 0, fmt.Sprintf("Changed %d role permissions", len(in.Changes)), grantChanges(in.Changes)); err != nil {
+	if len(changed) == 0 {
+		return q.asItIs(s.rolesBody(db))
+	}
+	if err := q.Audit("roles.grants", "role", 0, fmt.Sprintf("Changed %d role permissions", len(changed)), grantChanges(changed)); err != nil {
 		return nil, err
 	}
 	return s.rolesBody(db)

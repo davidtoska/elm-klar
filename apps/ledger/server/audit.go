@@ -35,13 +35,6 @@ func scanAudit(r *sql.Rows) (AuditRow, error) {
 	var a AuditRow
 	var raw string
 	err := r.Scan(&a.ID, &a.At, &a.UserID, &a.UserName, &a.Action, &a.Entity, &a.EntityID, &a.Detail, &raw)
-	if a.Action == "user.preferences" && strings.HasPrefix(a.Detail, "{") {
-		// a row from before the log wrote words here holds the JSON of the choices
-		var p Preferences
-		if json.Unmarshal([]byte(a.Detail), &p) == nil {
-			a.Detail = p.words()
-		}
-	}
 	a.Changes = []auditChange{}
 	var d struct {
 		Changes []auditChange `json:"changes"`
@@ -49,12 +42,48 @@ func scanAudit(r *sql.Rows) (AuditRow, error) {
 	if json.Unmarshal([]byte(raw), &d) == nil && d.Changes != nil {
 		a.Changes = d.Changes
 	}
+	switch {
+	case a.Action == "preferences.update":
+		// klar-go's row says only that they changed; the log says to what
+		chosen := map[string]string{}
+		for _, c := range a.Changes {
+			chosen[c.Field], _ = c.To.(string)
+		}
+		if words := preferenceWords(chosen); words != "" {
+			a.Detail = words
+		}
+	case a.Action == "user.preferences" && strings.HasPrefix(a.Detail, "{"):
+		// the oldest rows, from before klar-go kept the preferences, hold the JSON of the choices
+		chosen := map[string]string{}
+		if json.Unmarshal([]byte(a.Detail), &chosen) == nil {
+			a.Detail = preferenceWords(chosen)
+		}
+	}
 	return a, err
+}
+
+// preferenceWords is what the audit log says about chosen preferences, in the words of the settings
+// page. The client has the Norwegian (Copy.Trail).
+func preferenceWords(chosen map[string]string) string {
+	parts := []string{}
+	for _, p := range []struct {
+		key, label string
+		names      map[string]string
+	}{
+		{"locale", "Language", map[string]string{"en": "English", "nb": "Norwegian"}},
+		{"mode", "Appearance", map[string]string{"light": "Light", "dark": "Dark", "system": "Follow the system"}},
+		{"density", "Density", map[string]string{"compact": "Compact", "normal": "Normal", "comfortable": "Comfortable"}},
+	} {
+		if name := p.names[chosen[p.key]]; name != "" {
+			parts = append(parts, p.label+": "+name)
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // writeAudit is the seed's audit row, written outside a request where Ctx.Audit does not
 // reach. A handler uses c.audit.
-// KLAR-GO GAP: no audit write outside a request (Campus's seed writes klar_audit the same way).
+// klar-go lets a seed write klar_audit itself, since its rows have times of their own.
 func writeAudit(db DB, u *User, at time.Time, action, entity string, id int64, detail string) error {
 	var uid any
 	name := "system"
@@ -113,7 +142,7 @@ func auditList(c *Ctx) *klar.List {
 	l.Search(c.str("q"), "summary", "action", "user_name")
 	c.dateFilter(l, "substr(at,1,10)")
 	if c.oneOf("entity", "account", "bank_batch", "bank_import", "bank_rule", "bank_transaction", "bill", "budget", "company", "customer", "invoice", "journal",
-		"payment_run", "period", "product", "reminder_run", "supplier", "system", "user", "vat_return") {
+		"payment_run", "period", "preferences", "product", "reminder_run", "savedViews", "supplier", "system", "user", "vat_return") {
 		l.Where("entity = ?", c.str("entity"))
 	}
 	if v := c.str("user"); v != "" {

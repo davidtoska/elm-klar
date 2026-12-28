@@ -6,13 +6,13 @@ kind and a note. "Continue" asks the server what the absence would hit; the answ
 open a `driverAbsent` exception); only its confirmation saves.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Drivers as Drivers exposing (Impact, Saved)
 import Context exposing (Context)
 import Copy.Drivers as Words
-import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.ConfirmDialog as ConfirmDialog
@@ -20,6 +20,7 @@ import Klar.Date as Date
 import Klar.Layout as Layout
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -32,9 +33,8 @@ import Ui.Discard as Discard
 type alias Model =
     { driverId : Int
     , driverName : String
-    , seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    , openings : KlarApi.Keys
+    , keys : KlarApi.Keys
     , modal : Modal.State
     , calendar : Calendar.State
     , kind : Select.State String
@@ -43,7 +43,7 @@ type alias Model =
     , discard : ConfirmDialog.State
     , impact : Maybe Impact
     , checking : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     }
 
 
@@ -56,20 +56,19 @@ type Msg
     | DiscardMsg ConfirmDialog.Msg
     | Discard
     | Continue
-    | GotImpact (Result Failure Impact)
+    | GotImpact (Result Remote.Problem Impact)
     | DialogMsg ConfirmDialog.Msg
     | CancelDialog
     | Confirm
-    | Saved (Result Failure Saved)
+    | Saved (KlarApi.Reply Saved)
 
 
 init : String -> Model
 init seed =
     { driverId = 0
     , driverName = ""
-    , seed = seed
-    , counter = 0
-    , attempt = Nothing
+    , openings = KlarApi.keys seed
+    , keys = KlarApi.keys seed
     , modal = Modal.init "driver-absence-modal" |> Modal.setInitialFocus [ "driver-absence-kind" ]
     , calendar = Calendar.initRange "driver-absence-calendar"
     , kind = Select.init "driver-absence-kind" |> Select.setValue (Just "vacation")
@@ -92,9 +91,14 @@ open ctx driverId name model =
 
         today =
             Date.fromPosix (Settings.zone ctx.settings) ctx.now
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
     ( { model
-        | driverId = driverId
+        | openings = openings
+        , keys = keys
+        , driverId = driverId
         , driverName = name
         , modal = modal
         , calendar = Calendar.initRange "driver-absence-calendar" |> Calendar.setToday today |> Calendar.showDate today
@@ -103,24 +107,19 @@ open ctx driverId name model =
         , impact = Nothing
         , checking = False
         , problem = Nothing
-        , attempt = Nothing
       }
     , Cmd.map ModalMsg cmd
     )
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotImpact (Err f) ->
             Just f
 
-        Saved (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+        Saved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -184,7 +183,7 @@ update ctx msg model =
                         ( { model | checking = True, problem = Nothing }, Api.get (Drivers.impactUrl model.driverId from to) Drivers.impactDecoder GotImpact, Nothing )
 
                 Nothing ->
-                    ( { model | problem = Just { status = 0, code = "noRange", message = Words.word ctx.locale "chooseDays", fields = Dict.empty } }, Cmd.none, Nothing )
+                    ( { model | problem = Just (Remote.problem Remote.validation |> Remote.withDetail (Words.word ctx.locale "chooseDays")) }, Cmd.none, Nothing )
 
         GotImpact (Ok impact) ->
             -- the question closes the modal; the confirmation opens from the page's own button
@@ -234,26 +233,25 @@ update ctx msg model =
                                 , ( "note", E.string model.note )
                                 ]
 
-                        ( key, attempt ) =
-                            Ui.attemptKey (model.seed ++ "-absence-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
+                        ( keys, cmd ) =
+                            Api.write ctx.locale { method = "POST", url = "/api/absences", body = Just body } Drivers.savedDecoder Saved model.keys
                     in
-                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, attempt = attempt, counter = model.counter + 1 }
-                    , Api.send "POST" "/api/absences" (Just key) (Just body) Drivers.savedDecoder Saved
-                    , Nothing
-                    )
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }, cmd, Nothing )
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        Saved (Ok saved) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | dialog = dialog, impact = Nothing, attempt = Nothing }, Cmd.map DialogMsg cmd, Just saved )
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok saved ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | dialog = dialog, impact = Nothing, keys = keys }, Cmd.map DialogMsg cmd, Just saved )
 
-        Saved (Err f) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none, Nothing )
+                ( keys, Err f ) ->
+                    ( { model | dialog = ConfirmDialog.setFailed f model.dialog, keys = keys }, Cmd.none, Nothing )
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)

@@ -4,6 +4,7 @@ module Copy.Audit exposing (action, actions, entities, entity, fieldLabel, field
 lists are also the choices of the log's two filters, in the order the filters show them.
 -}
 
+import Copy
 import Copy.Labels as Labels
 import Dict exposing (Dict)
 import Klar.Date as Date
@@ -64,7 +65,8 @@ edgeLabel locale edge =
 
 
 {-| A value of a change as the language writes it: a day, days counted in hundredths ("annualC"),
-an amount of a salary band, yes or no. Anything else stands as it is.
+an amount of a salary band, yes or no, a preference as the settings page words it. Anything else
+stands as it is.
 -}
 fieldValue : Locale -> String -> String -> String
 fieldValue locale field value =
@@ -78,11 +80,45 @@ fieldValue locale field value =
     else if value == "false" then
         Locale.pick locale { nb = "Nei", en = "No" }
 
+    else if List.member field [ "locale", "mode", "density" ] then
+        preference locale value
+
     else if String.contains " level " field || List.member field [ "annualC", "extraC", "carryCapC", "negativeLimitC" ] then
         number 2
 
     else
         Date.fromIso value |> Maybe.map (Format.date locale) |> Maybe.withDefault value
+
+
+preference : Locale -> String -> String
+preference locale value =
+    case value of
+        "en" ->
+            "English"
+
+        "nb" ->
+            "Norsk (bokmål)"
+
+        "light" ->
+            Copy.themeLight locale
+
+        "dark" ->
+            Copy.themeDark locale
+
+        "system" ->
+            Copy.themeSystem locale
+
+        "compact" ->
+            Copy.densityCompact locale
+
+        "normal" ->
+            Copy.densityNormal locale
+
+        "comfortable" ->
+            Copy.densityComfortable locale
+
+        _ ->
+            value
 
 
 find : Dict String { nb : String, en : String } -> Locale -> String -> String
@@ -110,6 +146,7 @@ entityWords =
     , ( "user", { nb = "Bruker", en = "User" } )
     , ( "role", { nb = "Rolle", en = "Role" } )
     , ( "preferences", { nb = "Innstillinger", en = "Preferences" } )
+    , ( "savedViews", { nb = "Lagrede visninger", en = "Saved views" } )
     , ( "audit", { nb = "Revisjonslogg", en = "Audit log" } )
     , ( "company", { nb = "Selskap", en = "Company" } )
     ]
@@ -154,5 +191,7 @@ actionWords =
     , ( "auth.switch", { nb = "Byttet bruker", en = "Switched user" } )
     , ( "auth.password", { nb = "Nytt passord valgt", en = "New password chosen" } )
     , ( "password.reset", { nb = "Engangspassord laget", en = "One-time password made" } )
+    , ( "preferences.update", { nb = "Innstillinger endret", en = "Preferences changed" } )
+    , ( "savedViews.update", { nb = "Lagrede visninger endret", en = "Saved views changed" } )
     , ( "seed", { nb = "Demodata lagt inn", en = "Demo data added" } )
     ]

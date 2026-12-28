@@ -14,7 +14,7 @@ func ruleJSON(combinator string, children ...any) string {
 }
 
 func condJSON(field, op string, values ...string) map[string]any {
-	return cond(field, op, values...)
+	return condNode(field, op, values...)
 }
 
 // listPath is a services URL with the rule in it.

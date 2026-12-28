@@ -287,7 +287,9 @@ func runBilling(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.audit("billing.run", "billing", 0, c.User.Name+" ran billing through "+in.Through+": "+plural(res.Created, "invoice created", "invoices created"),
+	if res.Created+res.Applied+res.Closed == 0 {
+		c.NoAudit() // nothing had fallen due, as in stepPeriodEnd
+	} else if err := c.audit("billing.run", "billing", 0, c.User.Name+" ran billing through "+in.Through+": "+plural(res.Created, "invoice created", "invoices created"),
 		map[string]any{"through": in.Through, "created": res.Created, "skipped": res.Skipped, "applied": res.Applied, "closed": res.Closed}); err != nil {
 		return nil, err
 	}
@@ -377,7 +379,7 @@ WHERE t.status='trial' AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at <= ? 
 		ends, _ := time.Parse(time.RFC3339, x.ends)
 		if ends.After(now) {
 			var n int
-			if err := db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE kind=? AND tenant_id=? AND at >= ?`, kindTrialEnding, x.tenant, stamp(ends.Add(-3*24*time.Hour))).Scan(&n); err != nil {
+			if err := db.QueryRow(`SELECT COUNT(*) FROM klar_notifications WHERE entity='tenant' AND entity_id=? AND kind=? AND at >= ?`, x.tenant, kindTrialEnding, stamp(ends.Add(-3*24*time.Hour))).Scan(&n); err != nil {
 				return err
 			}
 			if n == 0 {

@@ -27,10 +27,10 @@ import Api.Accounts
 import Copy
 import Copy.Accounts as Words
 import Copy.Lists as Lists
-import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
@@ -184,19 +184,19 @@ type alias Model =
     , base : Maybe Api.Accounts.Account
     , latest : Remote Api.Accounts.Account
     , conflict : ConflictResolver.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotAccount (Result Api.Failure Api.Accounts.Account)
-    | GotMeta (Result Api.Failure Meta)
+    = GotAccount (Result Remote.Problem Api.Accounts.Account)
+    | GotMeta (Result Remote.Problem Meta)
     | Reload
     | FormMsg Form.Msg
     | ParentMsg (TreeSelect.Msg Int)
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Accounts.Account)
-    | GotLatest (Result Api.Failure Api.Accounts.Account)
+    | Saved Submission.Ticket (KlarApi.Reply Api.Accounts.Account)
+    | GotLatest (Result Remote.Problem Api.Accounts.Account)
     | ConflictMsg ConflictResolver.Msg
     | Merged
     | ReloadLatest
@@ -240,7 +240,7 @@ init seed mode id query =
       , base = Nothing
       , latest = Remote.NotAsked
       , conflict = ConflictResolver.init "account-conflict"
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
       }
     , Cmd.batch
         [ Ui.get "/api/meta" metaDecoder GotMeta
@@ -390,48 +390,48 @@ update settings msg model =
                     attempt =
                         Form.submit (Settings.locale settings) form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     revision =
                         model.base |> Maybe.map .revision |> Maybe.withDefault 0
 
                     send r =
-                        Api.requestIn (Settings.locale settings)
+                        Ui.write (Settings.locale settings)
                             { method =
                                 if model.mode == New then
                                     "POST"
 
                                 else
                                     "PUT"
-                            , path =
+                            , url =
                                 case model.id of
                                     Just id ->
                                         "/api/accounts/" ++ String.fromInt id
 
                                     Nothing ->
                                         "/api/accounts"
-                            , key = key
                             , body = Just (body revision (TreeSelect.value model.parent) r.values)
-                            , decoder = Api.Accounts.accountDecoder
-                            , toMsg = Saved r.ticket
                             }
+                            Api.Accounts.accountDecoder
+                            (Saved r.ticket)
+                            model.keys
+
+                    ( keys, sent ) =
+                        Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
                 in
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
-
-                keys =
-                    Api.settleKey result model.keys
             in
             case result of
                 Ok saved ->
@@ -441,12 +441,12 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         -- the draft stays; the form is no longer busy when the same person signs in again
                         ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Unauthorized )
 
-                    else if failure.status == 409 then
-                        case Api.current Api.Accounts.accountDecoder failure of
+                    else if Remote.kind failure == Remote.conflict then
+                        case Remote.extension "current" Api.Accounts.accountDecoder failure of
                             Just theirs ->
                                 ( { model | form = state, keys = keys, latest = Remote.settle (Remote.refresh model.latest) (Ok theirs) }
                                 , Cmd.map FormMsg cmd
@@ -460,7 +460,7 @@ update settings msg model =
                                 )
 
                     else
-                        ( withOutside settings { model | form = state, keys = keys, parentProblem = Dict.get "parentId" failure.fields }
+                        ( withOutside settings { model | form = state, keys = keys, parentProblem = Api.fieldMessage "parentId" failure }
                         , Cmd.map FormMsg cmd
                         , NoEffect
                         )

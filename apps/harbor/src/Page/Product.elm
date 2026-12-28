@@ -7,7 +7,6 @@ own warehouses only, and the cost comes for the roles that may see margins (the 
 sends goods to another warehouse, the demand tab releases or moves what is reserved (H39).
 -}
 
-import Api exposing (Failure)
 import Api.Allocation exposing (Claim)
 import Api.Catalog exposing (Flow, Price, Product, StockRow)
 import Api.Records exposing (Action)
@@ -63,7 +62,7 @@ type Msg
 type Out
     = Stay
     | Reload
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =

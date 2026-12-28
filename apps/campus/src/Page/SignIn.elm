@@ -15,11 +15,13 @@ import Html.Events
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.Locale
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
@@ -30,10 +32,9 @@ type alias Model =
     { email : String
     , password : PasswordInput.State
     , submitting : Bool
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , emailMissing : Bool
     , passwordMissing : Bool
-    , attempts : Int
     }
 
 
@@ -42,7 +43,7 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | Submit
     | PickDemoUser String
-    | Got (Result Api.Failure Api.Session.Session)
+    | Got (Result Remote.Problem Api.Session.Session)
     | Ignored
 
 
@@ -54,7 +55,6 @@ init =
     , failure = Nothing
     , emailMissing = False
     , passwordMissing = False
-    , attempts = 0
     }
 
 
@@ -65,19 +65,16 @@ ended locale =
     { init
         | failure =
             Just
-                { status = 401
-                , code = "sessionEnded"
-                , message = Klar.Locale.pick locale { nb = "Økten din er avsluttet. Logg inn igjen.", en = "Your session has ended. Sign in again." }
-                , fields = Dict.empty
-                , body = Encode.null
-                }
+                (Remote.problem Remote.unauthorized
+                    |> Remote.withDetail (Klar.Locale.pick locale { nb = "Økten din er avsluttet. Logg inn igjen.", en = "Your session has ended. Sign in again." })
+                )
     }
 
 
-{-| The seed names the page's Idempotency-Keys. A signed-in session comes out as the third part.
+{-| A signed-in session comes out as the third part.
 -}
-update : Settings -> String -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
-update settings seed msg model =
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
+update settings msg model =
     case msg of
         EmailChanged email ->
             ( { model | email = email, emailMissing = False }, Cmd.none, Nothing )
@@ -117,19 +114,15 @@ update settings seed msg model =
                 )
 
             else
-                ( { model | submitting = True, failure = Nothing, attempts = model.attempts + 1 }
-                , Api.request
+                ( { model | submitting = True, failure = Nothing }
+                , Api.query
                     { language = Context.language settings
-                    , method = "POST"
                     , path = "/api/session"
-                    , key = "campus-" ++ seed ++ "-signin-" ++ String.fromInt model.attempts
                     , body =
-                        Just
-                            (Encode.object
-                                [ ( "email", Encode.string model.email )
-                                , ( "password", Encode.string (PasswordInput.value model.password) )
-                                ]
-                            )
+                        Encode.object
+                            [ ( "email", Encode.string model.email )
+                            , ( "password", Encode.string (PasswordInput.value model.password) )
+                            ]
                     , decoder = Api.Session.sessionDecoder
                     , toMsg = Got
                     }
@@ -177,8 +170,8 @@ view settings demoUsers model =
                     [ Text.secondary (Shell.signInIntro locale)
                     , case model.failure of
                         Just failure ->
-                            if Dict.isEmpty failure.fields then
-                                Alert.view [ Alert.tone Theme.Danger, Alert.title (Shell.signInFailed locale), Alert.settings settings ] (failureText failure)
+                            if Dict.isEmpty (KlarApi.fields failure) then
+                                Alert.view [ Alert.tone Theme.Danger, Alert.title (Shell.signInFailed locale), Alert.settings settings ] (Api.reason locale failure)
 
                             else
                                 Html.text ""
@@ -246,12 +239,3 @@ view settings demoUsers model =
                     ]
             ]
         ]
-
-
-failureText : Api.Failure -> String
-failureText failure =
-    if String.isEmpty failure.message then
-        failure.code
-
-    else
-        failure.message

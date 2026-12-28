@@ -4,7 +4,7 @@ module Page.Calendar.Colleague exposing (Model, Msg, Wanted, events, follow, ini
 it needs no share. A title is there only when the server says it may be.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit as EventEdit
 import Api.Schedule as Schedule exposing (Answer, Status(..))
 import Context exposing (Context)
@@ -14,7 +14,7 @@ import Html exposing (Html)
 import Klar.Date as Date exposing (Date)
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -40,8 +40,8 @@ type alias Wanted =
 
 type Msg
     = SelectMsg (Select.Msg String)
-    | GotFound String (Result Failure (List (Select.Option String)))
-    | Got Wanted (Result Failure Answer)
+    | GotFound String (Result Problem (List (Select.Option String)))
+    | Got Wanted (Result Problem Answer)
     | Retry
 
 
@@ -74,14 +74,14 @@ update msg model =
 
         GotFound text result ->
             if text == Select.query model.select then
-                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none )
+                ( { model | found = Remote.settle model.found result }, Cmd.none )
 
             else
                 ( model, Cmd.none )
 
         Got wanted result ->
             if model.asked == Just wanted then
-                ( { model | hours = Remote.settle model.hours (Result.mapError Api.toProblem result), held = Just wanted }, Cmd.none )
+                ( { model | hours = Remote.settle model.hours result, held = Just wanted }, Cmd.none )
 
             else
                 ( model, Cmd.none )

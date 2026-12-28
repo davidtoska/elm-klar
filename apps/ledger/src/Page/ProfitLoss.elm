@@ -7,7 +7,6 @@ range it was computed over. Range and comparison live in the address; a range th
 no budget, so there the comparison is None.
 -}
 
-import Api
 import Api.Statements exposing (ProfitLoss, Row, Totals)
 import Copy.Budget as BC
 import Copy.Statements as S
@@ -42,7 +41,7 @@ type alias Model =
 
 
 type Msg
-    = Got Params (Result Api.Failure ProfitLoss)
+    = Got Params (Result Remote.Problem ProfitLoss)
     | RangeMsg DateRangePicker.Msg
     | CompareChosen String
     | TableMsg Table.Msg
@@ -143,7 +142,7 @@ update msg model =
             )
 
 
-answered : Result Api.Failure ProfitLoss -> Model -> ( Model, Cmd Msg, Effect )
+answered : Result Remote.Problem ProfitLoss -> Model -> ( Model, Cmd Msg, Effect )
 answered result model =
     let
         ( data, effect ) =

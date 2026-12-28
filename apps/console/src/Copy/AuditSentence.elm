@@ -221,6 +221,8 @@ phrases =
     , ( "{a} deactivated single sign-on", "{a} deaktiverte enkel pålogging" )
     , ( "{a} made single sign-on required", "{a} gjorde enkel pålogging påkrevd" )
     , ( "{a} stopped requiring single sign-on", "{a} krever ikke lenger enkel pålogging" )
+    , ( "Preferences changed", "Egne innstillinger endret" )
+    , ( "Saved views changed: {b}", "Lagrede visninger endret: {b}" )
     , ( "{a} changed their password", "{a} endret passordet sitt" )
     , ( "{a} changed their name", "{a} endret navnet sitt" )
     , ( "{a} changed their settings", "{a} endret innstillingene sine" )

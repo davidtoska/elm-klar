@@ -53,8 +53,8 @@ test('J13 a value is a chip and the count falls; the minus leaves out; a saved v
   await page.wait('document.activeElement && document.activeElement.tagName === "INPUT"', 'the name of the view');
   await page.text(await s.mark('document.activeElement', 'the name of the view'), 'J13 payments');
   await page.key('Enter');
-  await page.wait(`fetch('/api/saved-views/logs').then(r => r.json()).then(l => l.some(v => v.name === 'J13 payments'))`, 'the view on the server');
-  assert.deepEqual((await s.call('GET', '/saved-views/logs')).body.map((v) => [v.name, !!v.locked]), [['Errors and fatal', true], ['Payments warnings', true], ['J13 payments', false]]);
+  await page.wait(`fetch('/api/saved-views/logs').then(r => r.json()).then(l => (l.views || []).some(v => v.name === 'J13 payments'))`, 'the view on the server');
+  assert.deepEqual((await s.call('GET', '/saved-views/logs')).body.views.map((v) => v.name), ['J13 payments'], 'only the own view is stored; the shared ones are the page\'s');
   // the same value again takes the chip away
   await pressValue('service', 'Payments');
   await page.wait(`document.querySelectorAll('#facet-service li, #facet-service [role=listitem]').length > 1`, 'all services again');
@@ -67,9 +67,9 @@ test('J13 a value is a chip and the count falls; the minus leaves out; a saved v
   await s.press('button', 'Saved views');
   await page.click(await s.mark(`Array.from(document.querySelectorAll('button, [role=menuitem], [role=menuitemradio], [role=option]')).find(e => e.innerText.trim().startsWith('J13 payments'))`, 'the view J13'));
   await matchesAre(payments - debug);
-  // a colleague has the shared views, not this one
+  // a colleague has nothing of it
   const lead = await s.other('lead');
-  assert.deepEqual((await lead('GET', '/saved-views/logs')).body.map((v) => v.name), ['Errors and fatal', 'Payments warnings']);
+  assert.deepEqual((await lead('GET', '/saved-views/logs')).body, { views: null, default: null });
   s.clean();
 });
 

@@ -1,4 +1,4 @@
-module Page.Inbox exposing (Model, Msg, init, reload, shortcuts, subscriptions, update, view)
+module Page.Inbox exposing (Action(..), Model, Msg(..), init, reload, shortcuts, subscriptions, update, view)
 
 {-| Screen 10, `/alerts`: what needs somebody now, one at a time. A row is an open incident with its paging alerts, or
 a firing alert that pages nobody. `e` acknowledges the chosen row and moves to the next, Shift+E takes every alert of
@@ -16,6 +16,7 @@ import Copy.Inbox as Copy
 import Copy.Incidents as Incidents
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -52,7 +53,7 @@ type alias Model =
     , split : SplitButton.State
     , detail : Maybe Detail
     , busy : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -72,18 +73,18 @@ type Action
 
 
 type Msg
-    = GotRows (Result Api.Failure (List Row))
+    = GotRows (Result Remote.Problem (List Row))
     | Reload
     | Tick Time.Posix
     | QueueMsg WorkQueue.Msg
     | SplitMsg SplitButton.Msg
-    | GotRule String (Result Api.Failure RuleDetail)
-    | GotMetric String (Result Api.Failure Query)
+    | GotRule String (Result Remote.Problem RuleDetail)
+    | GotMetric String (Result Remote.Problem Query)
     | RetryDetail
     | Do Action
     | OpenRow String
-    | Acked Row (Result Api.Failure (List Int))
-    | Silenced Row (Result Api.Failure Alerts.Silence)
+    | Acked Row (KlarApi.Reply (List Int))
+    | Silenced Row (KlarApi.Reply Alerts.Silence)
 
 
 init : Context -> ( Model, Cmd Msg, List Out )
@@ -93,7 +94,7 @@ init ctx =
       , split = SplitButton.init "inbox-ack"
       , detail = Nothing
       , busy = False
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , Inbox.get (Settings.locale ctx.settings) GotRows
     , []
@@ -205,7 +206,31 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Acked row (Ok ids) ->
+        Acked row reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> acked ctx l row result { model | keys = keys })
+
+        Silenced row reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> silenced ctx l row result { model | keys = keys })
+
+
+silenced : Context -> Locale -> Row -> Result Remote.Problem Alerts.Silence -> Model -> ( Model, Cmd Msg, List Out )
+silenced ctx l row result model =
+    case result of
+        Ok _ ->
+            let
+                ( next, cmd, outs ) =
+                    leave ctx row (\r -> r.ruleId == row.ruleId && r.ruleId /= Nothing && r.serviceKey == row.serviceKey) identity model
+            in
+            ( next, cmd, outs ++ [ Notify Theme.Success (Copy.silenced l row.serviceName) ] )
+
+        Err failure ->
+            refused ctx failure model
+
+
+acked : Context -> Locale -> Row -> Result Remote.Problem (List Int) -> Model -> ( Model, Cmd Msg, List Out )
+acked ctx l row result model =
+    case result of
+        Ok ids ->
             let
                 gone r =
                     case r.eventId of
@@ -241,31 +266,20 @@ update ctx msg model =
 
                      else
                         Undoable (Copy.acked l (List.length ids) what)
-                            { key = ctx.keySeed ++ "-inbox-undo-" ++ String.fromInt model.counter
-                            , path = "/alerts/unack"
+                            { path = "/alerts/unack"
                             , body = E.object [ ( "eventIds", E.list E.int ids ) ]
                             }
                    , PagesChanged
                    ]
             )
 
-        Acked _ (Err failure) ->
-            refused ctx failure model
-
-        Silenced row (Ok _) ->
-            let
-                ( next, cmd, outs ) =
-                    leave ctx row (\r -> r.ruleId == row.ruleId && r.ruleId /= Nothing && r.serviceKey == row.serviceKey) identity model
-            in
-            ( next, cmd, outs ++ [ Notify Theme.Success (Copy.silenced l row.serviceName) ] )
-
-        Silenced _ (Err failure) ->
+        Err failure ->
             refused ctx failure model
 
 
 {-| Somebody else may have been first: say so, and read the list again.
 -}
-refused : Context -> Api.Failure -> Model -> ( Model, Cmd Msg, List Out )
+refused : Context -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
 refused ctx failure model =
     let
         ( next, cmd, _ ) =
@@ -273,11 +287,11 @@ refused ctx failure model =
     in
     ( next
     , cmd
-    , if Api.endsSession failure then
+    , if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
       else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.explain (Settings.locale ctx.settings) failure) ]
     )
 
 
@@ -287,39 +301,37 @@ act ctx action row model =
         l =
             Settings.locale ctx.settings
 
-        key =
-            ctx.keySeed ++ "-inbox-" ++ String.fromInt model.counter
+        send write =
+            let
+                ( keys, cmd ) =
+                    write model.keys
+            in
+            ( { model | busy = True, keys = keys }, cmd, [] )
 
-        send cmd =
-            ( { model | busy = True, counter = model.counter + 1 }, cmd, [] )
-
-        now =
-            Signals.nowOf ctx.settings
+        events which =
+            Remote.withDefault [] model.rows |> List.filter which |> List.filterMap .eventId
     in
     case ( action, row.incident ) of
         ( Ack, Just incident ) ->
-            send (Inbox.ackIncident l key incident.number (Acked row))
+            send (Inbox.ackIncident l incident (Acked row))
 
         ( Ack, Nothing ) ->
-            send (Inbox.ackAlert l key (Maybe.withDefault 0 row.eventId) (Acked row))
+            send (Inbox.ackAlert l (Maybe.withDefault 0 row.eventId) (Acked row))
 
         ( AckService, _ ) ->
-            send (Inbox.ackMany l key ( "serviceKey", E.string row.serviceKey ) (Acked row))
+            send (Inbox.ackMany l ( "serviceKey", E.string row.serviceKey ) (events (\r -> r.serviceKey == row.serviceKey)) (Acked row))
 
         ( AckRule, _ ) ->
-            send (Inbox.ackMany l key ( "ruleId", E.int (Maybe.withDefault 0 row.ruleId) ) (Acked row))
+            send (Inbox.ackMany l ( "ruleId", E.int (Maybe.withDefault 0 row.ruleId) ) (events (\r -> r.ruleId == row.ruleId)) (Acked row))
 
         ( Silence, _ ) ->
             send
-                (Alerts.saveSilence l
-                    key
+                (Alerts.silenceFor l
                     { name = Copy.silenceName l row.title row.serviceName
                     , scope = Rule.allOf [ Rule.is "service" row.serviceKey ]
-                    , startsAt = now
-                    , endsAt = Time.millisToPosix (Time.posixToMillis now + 3600000)
-                    , reason = ""
-                    , onStatusPage = False
                     , ruleId = row.ruleId
+                    , minutes = 60
+                    , event = Maybe.withDefault 0 row.eventId
                     }
                     (Silenced row)
                 )

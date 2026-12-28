@@ -242,6 +242,38 @@ test('console-f3-3: the focus stays on the row menu of a person who is switched 
   await focusSeen(page, 'tenant-notes-draft');
 });
 
+test('a person who is switched off, on and off again is off, also when the first answer was lost', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await open('/staff');
+  await settled('Staff');
+  const staff = async (name) => (await api(app.url, astridCookie, 'GET', '/api/staff')).body.items.find((s) => s.name === name);
+  const press1 = async (name, item) => {
+    await page.click(`#staff-rowmenu-${(await staff(name)).id}-trigger`);
+    await press(item);
+  };
+  const shows = (name, status) => page.wait(`Array.from(document.querySelectorAll('main tbody tr')).find(r => r.innerText.includes(${JSON.stringify(name)})).innerText.includes(${JSON.stringify(status)})`, `${name}: ${status}`);
+  const { id } = await staff('Silje Haugen');
+  // The answer to the first deactivation reaches the browser and is lost there: the page hears a broken connection.
+  await page.evaluate(`(() => { const Real = window.XMLHttpRequest; let left = 1;
+    window.XMLHttpRequest = class extends Real {
+      constructor() { super(); this.addEventListener('load', (event) => {
+        if (left > 0 && this.address === '/api/staff/${id}/deactivate') { left--; event.stopImmediatePropagation(); this.dispatchEvent(new ProgressEvent('error')); } }); }
+      open(method, address, ...rest) { this.address = address; super.open(method, address, ...rest); }
+    }; })()`);
+  await press1('Silje Haugen', 'Deactivate');
+  for (let i = 0; i < 100 && (await staff('Silje Haugen')).active; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await staff('Silje Haugen')).active, false, 'the server did it');
+  // another row is switched off, and the list is read again
+  await press1('Ingrid Solberg', 'Deactivate');
+  await shows('Silje Haugen', 'Deactivated');
+  await press1('Silje Haugen', 'Reactivate');
+  await shows('Silje Haugen', 'Active');
+  await press1('Silje Haugen', 'Deactivate');
+  await shows('Silje Haugen', 'Deactivated');
+  assert.equal((await staff('Silje Haugen')).active, false, 'and the third press was not answered as the first');
+  for (const name of ['Silje Haugen', 'Ingrid Solberg']) assert.equal((await api(app.url, astridCookie, 'POST', `/api/staff/${(await staff(name)).id}/reactivate`, {})).status, 200);
+});
+
 test('console-f3-1 on Staff: a person someone else changed is compared, and the next save goes through', { timeout: 240000 }, async () => {
   await signedInAs(ASTRID, 'Astrid Lund');
   await open('/staff');

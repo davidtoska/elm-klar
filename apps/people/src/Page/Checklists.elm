@@ -11,7 +11,7 @@ searched for.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Checklist as Checklist exposing (RunRow)
 import Context exposing (Context, Out(..))
 import Dict exposing (Dict)
@@ -25,6 +25,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Tabs as Tabs
@@ -43,8 +44,8 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg RunRow)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer RunRow))
-    | Counted String (Result Failure Int)
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer RunRow))
+    | Counted String (Result Remote.Problem Int)
     | TabsMsg (Tabs.Msg String)
 
 
@@ -132,7 +133,7 @@ update ctx msg model =
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Result.mapError Api.toProblem result)) model.list)
+                follow ctx model (ServerList.update (ServerList.got request result) model.list)
 
         Counted kind (Ok total) ->
             ( { model | counts = Dict.insert kind total model.counts }, Cmd.none, [] )

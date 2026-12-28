@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.ConfirmDialog as ConfirmDialog
@@ -40,6 +41,7 @@ import Klar.Tree as Tree
 import Page.Webhooks.Draft as Draft exposing (Draft)
 import Route
 import SecretDialog
+import Transport
 import Ui
 
 
@@ -55,11 +57,11 @@ type alias Model =
     , behaviour : String
     , allTypes : Bool
     , tree : Tree.State String
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , conflict : Conflict.State Endpoint
     , busy : Bool
     , dirty : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , leaving : Ask.State ()
     , secret : SecretDialog.State
     , dialog : ConfirmDialog.State
@@ -68,8 +70,8 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Api.Failure Hooks.Listing)
-    | GotTypes (Result Api.Failure (List EventType))
+    = Got Int (Result Remote.Problem Hooks.Listing)
+    | GotTypes (Result Remote.Problem (List EventType))
     | Retry
     | TableMsg Table.Msg
     | New
@@ -82,16 +84,16 @@ type Msg
     | AllTypes Bool
     | TreeMsg Tree.Msg
     | Save
-    | Created (Result Api.Failure Hooks.Made)
-    | Updated (Result Api.Failure Endpoint)
+    | Created (KlarApi.Reply Hooks.Made)
+    | Updated (KlarApi.Reply Endpoint)
     | ConflictMsg Conflict.Msg
     | Toggle Endpoint
-    | Toggled (Result Api.Failure Endpoint)
+    | Toggled (KlarApi.Reply Endpoint)
     | Ask Endpoint
     | DialogMsg ConfirmDialog.Msg
     | ConfirmDelete
     | CancelDelete
-    | Deleted Endpoint (Result Api.Failure ())
+    | Deleted Endpoint (KlarApi.Reply ())
     | LeaveMsg Ask.Msg
     | SecretMsg SecretDialog.Msg
     | OpenEndpoint Endpoint
@@ -114,7 +116,7 @@ init =
     , conflict = Conflict.init "webhook-conflict"
     , busy = False
     , dirty = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , leaving = Ask.init "webhook-leave-dialog"
     , secret = SecretDialog.init "webhook"
     , dialog = ConfirmDialog.init "webhook-delete-dialog"
@@ -136,28 +138,12 @@ path tenantId =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context tenantId =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId
-        , key = ""
-        , body = Nothing
-        , decoder = Hooks.listingDecoder
-        , toMsg = Got tenantId
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path tenantId) Hooks.listingDecoder) (Got tenantId)
 
 
 fetchTypes : Context -> Cmd Msg
 fetchTypes context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/event-types"
-        , key = ""
-        , body = Nothing
-        , decoder = Hooks.eventTypesDecoder
-        , toMsg = GotTypes
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/event-types" Hooks.eventTypesDecoder) GotTypes
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -168,37 +154,27 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys }
+                { init | tenantId = tenantId, keys = KlarApi.keys "" }
     in
     ( { base | listing = Remote.refresh base.listing }, Cmd.batch [ fetch context tenantId, fetchTypes context ], [] )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
-write : Context -> Model -> String -> String -> Maybe Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> ( Model, Cmd Msg )
+write : Context -> Model -> String -> String -> Maybe Encode.Value -> Decode.Decoder a -> (KlarApi.Reply a -> Msg) -> ( Model, Cmd Msg )
 write context model method suffix payload decoder toMsg =
     let
-        ( taken, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.write context { method = method, url = path model.tenantId ++ suffix, body = payload } decoder model.keys
     in
-    ( { model | keys = keys }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = method
-        , path = path model.tenantId ++ suffix
-        , key = taken
-        , body = payload
-        , decoder = decoder
-        , toMsg = toMsg
-        }
-    )
+    ( { model | keys = keys }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 chosenTypes : Model -> List String
@@ -226,7 +202,7 @@ openForm locale editing model =
                 (Maybe.map Draft.ofEndpoint editing |> Maybe.withDefault { url = "", description = "", eventTypes = [ "*" ], behaviour = "healthy" })
                 model
     in
-    ( { filled | drawer = drawer, editing = editing, failure = Nothing, conflict = Conflict.close model.conflict, busy = False, dirty = False }
+    ( { filled | drawer = drawer, keys = KlarApi.keys "", editing = editing, failure = Nothing, conflict = Conflict.close model.conflict, busy = False, dirty = False }
     , Cmd.map DrawerMsg cmd
     )
 
@@ -288,11 +264,11 @@ update context msg model =
                         ( { model | listing = Remote.Loaded listing }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | listing = Remote.settle model.listing (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | listing = Remote.settle model.listing (Err failure) }, Cmd.none, [] )
 
         GotTypes result ->
             ( { model | types = Result.withDefault model.types result }, Cmd.none, [] )
@@ -380,18 +356,21 @@ update context msg model =
                 )
                     |> (\( next, cmd ) -> ( next, cmd, [] ))
 
-        Created result ->
+        Created reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case Api.secretLost (Texts.secretLost locale) result of
                 Err failure ->
-                    if failure.code == "alreadyDone" then
+                    if KlarApi.code failure == "alreadyDone" then
                         refresh { settled | failure = Just failure } |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                     else
-                        ( { settled | failure = Just failure }, Cmd.none, refused failure )
+                        ( { settled | failure = Just failure }, Cmd.none, refused locale failure )
 
                 Ok made ->
                     let
@@ -406,10 +385,13 @@ update context msg model =
                     in
                     ( listed, Cmd.batch [ closeCmd, Cmd.map SecretMsg openCmd, listCmd ], [ Notify Theme.Success (Texts.created locale made.endpoint.host) ] )
 
-        Updated result ->
+        Updated reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Err failure ->
@@ -419,11 +401,11 @@ update context msg model =
                                 update context Save { settled | editing = Just latest }
 
                             else
-                                refresh { settled | conflict = Conflict.open base latest failure.message settled.conflict }
+                                refresh { settled | conflict = Conflict.open base latest (Api.message locale failure) settled.conflict }
                                     |> (\( next, cmd ) -> ( next, cmd, [ FocusOn "webhook-conflict" ] ))
 
                         _ ->
-                            ( { settled | failure = Just failure }, Cmd.none, refused failure )
+                            ( { settled | failure = Just failure }, Cmd.none, refused locale failure )
 
                 Ok endpoint ->
                     let
@@ -444,17 +426,23 @@ update context msg model =
                     ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
 
         Toggle endpoint ->
-            write context model "POST" ("/" ++ String.fromInt endpoint.id ++ "/" ++ toggleVerb endpoint) Nothing Hooks.endpointDecoder Toggled
-                |> (\( next, cmd ) -> ( next, cmd, [] ))
-
-        Toggled result ->
             let
+                ( keys, request ) =
+                    Context.writeAnew context { method = "POST", url = path model.tenantId ++ "/" ++ String.fromInt endpoint.id ++ "/" ++ toggleVerb endpoint, body = Just (Encode.object []) } Hooks.endpointDecoder model.keys
+            in
+            ( { model | keys = keys }, Transport.send locale request Toggled, [] )
+
+        Toggled reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
                 Ok endpoint ->
                     refresh settled |> (\( next, cmd ) -> ( next, cmd, [ Notify Theme.Success (Texts.statusChanged locale endpoint.host endpoint.status) ] ))
@@ -487,14 +475,17 @@ update context msg model =
             else
                 closeDelete model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
-        Deleted endpoint result ->
+        Deleted endpoint reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, failureOut failure )
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }, Cmd.none, failureOut failure )
 
                 Ok () ->
                     let
@@ -523,19 +514,19 @@ toggleVerb endpoint =
         "enable"
 
 
-failureOut : Api.Failure -> List Out
+failureOut : Remote.Problem -> List Out
 failureOut failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
         []
 
 
-refused : Api.Failure -> List Out
-refused failure =
-    if failure.status == 422 then
-        Context.refused [ ( "url", "webhook-url" ), ( "description", "webhook-description" ), ( "eventTypes", "webhook-types-error" ), ( "simBehaviour", "webhook-behaviour" ) ] failure
+refused : Locale -> Remote.Problem -> List Out
+refused locale failure =
+    if Remote.kind failure == Remote.validation then
+        Context.refused locale [ ( "url", "webhook-url" ), ( "description", "webhook-description" ), ( "eventTypes", "webhook-types-error" ), ( "simBehaviour", "webhook-behaviour" ) ] failure
 
     else
         failureOut failure
@@ -659,11 +650,11 @@ formDrawer context model =
         general =
             case model.failure of
                 Just failure ->
-                    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+                    if Remote.kind failure == Remote.validation && not (Dict.isEmpty (KlarApi.fields failure)) then
                         []
 
                     else
-                        [ Alert.view [ Alert.tone Theme.Danger, Alert.id "webhook-error", Alert.settings context.settings ] failure.message ]
+                        [ Alert.view [ Alert.tone Theme.Danger, Alert.id "webhook-error", Alert.settings context.settings ] (Api.message locale failure) ]
 
                 Nothing ->
                     []

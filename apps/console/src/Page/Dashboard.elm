@@ -5,7 +5,6 @@ its own retry, so one failing tile leaves the others drawn; four charts, two of 
 list they count; the attention list. The order of the sections follows the staff role.
 -}
 
-import Api
 import Api.Dashboard as Dashboard exposing (Counts, Tile(..))
 import Api.DashboardMore as More exposing (Attention, DeliverySeries, MrrSeries, MrrTile, Overdue, Requests, Signups, Webhooks)
 import Context exposing (Context, Out(..))
@@ -15,6 +14,7 @@ import Copy.Overview as Texts
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Money as Money
@@ -23,6 +23,7 @@ import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Page.DashboardCharts as Charts
 import Route
+import Transport
 import Ui
 import Url
 
@@ -57,17 +58,17 @@ type Part
 
 
 type Msg
-    = Got Tile (Result Api.Failure Counts)
+    = Got Tile (Result Remote.Problem Counts)
     | Retry Tile
     | Open Tile
-    | GotMrr (Result Api.Failure MrrTile)
-    | GotOverdue (Result Api.Failure Overdue)
-    | GotWebhooks (Result Api.Failure Webhooks)
-    | GotRequests (Result Api.Failure Requests)
-    | GotMrrSeries (Result Api.Failure MrrSeries)
-    | GotSignups (Result Api.Failure Signups)
-    | GotDeliveries (Result Api.Failure DeliverySeries)
-    | GotAttention (Result Api.Failure Attention)
+    | GotMrr (Result Remote.Problem MrrTile)
+    | GotOverdue (Result Remote.Problem Overdue)
+    | GotWebhooks (Result Remote.Problem Webhooks)
+    | GotRequests (Result Remote.Problem Requests)
+    | GotMrrSeries (Result Remote.Problem MrrSeries)
+    | GotSignups (Result Remote.Problem Signups)
+    | GotDeliveries (Result Remote.Problem DeliverySeries)
+    | GotAttention (Result Remote.Problem Attention)
     | RetryPart Part
     | RetryAll
     | OpenWebhooks
@@ -127,20 +128,12 @@ write tile remote model =
 
 fetch : Context -> Tile -> Cmd Msg
 fetch context tile =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Dashboard.path tile
-        , key = ""
-        , body = Nothing
-        , decoder = Dashboard.countsDecoder tile
-        , toMsg = Got tile
-        }
+    get context (Dashboard.path tile) (Dashboard.countsDecoder tile) (Got tile)
 
 
-get : Context -> String -> Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
-get context path decoder toMsg =
-    Api.request { locale = Settings.locale context.settings, method = "GET", path = path, key = "", body = Nothing, decoder = decoder, toMsg = toMsg }
+get : Context -> String -> Decoder a -> (Result Remote.Problem a -> Msg) -> Cmd Msg
+get context path decoder =
+    Transport.send (Settings.locale context.settings) (KlarApi.get path decoder)
 
 
 fetchPart : Context -> Part -> Cmd Msg
@@ -218,16 +211,11 @@ enter context model =
     )
 
 
-settled : Remote a -> Result Api.Failure a -> Remote a
-settled remote result =
-    Remote.settle remote (Result.mapError Api.toProblem result)
-
-
-ended : Result Api.Failure a -> List Out
+ended : Result Remote.Problem a -> List Out
 ended result =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 [ SessionEnded ]
 
             else
@@ -241,7 +229,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
     case msg of
         Got tile result ->
-            ( write tile (settled (read tile model) result) model, Cmd.none, ended result )
+            ( write tile (Remote.settle (read tile model) result) model, Cmd.none, ended result )
 
         Retry tile ->
             ( write tile (Remote.refresh (read tile model)) model, fetch context tile, [] )
@@ -250,28 +238,28 @@ update context msg model =
             ( model, Cmd.none, [ Go (tileHref tile) ] )
 
         GotMrr result ->
-            ( { model | mrr = settled model.mrr result }, Cmd.none, ended result )
+            ( { model | mrr = Remote.settle model.mrr result }, Cmd.none, ended result )
 
         GotOverdue result ->
-            ( { model | overdue = settled model.overdue result }, Cmd.none, ended result )
+            ( { model | overdue = Remote.settle model.overdue result }, Cmd.none, ended result )
 
         GotWebhooks result ->
-            ( { model | webhooks = settled model.webhooks result }, Cmd.none, ended result )
+            ( { model | webhooks = Remote.settle model.webhooks result }, Cmd.none, ended result )
 
         GotRequests result ->
-            ( { model | requests = settled model.requests result }, Cmd.none, ended result )
+            ( { model | requests = Remote.settle model.requests result }, Cmd.none, ended result )
 
         GotMrrSeries result ->
-            ( { model | mrrSeries = settled model.mrrSeries result }, Cmd.none, ended result )
+            ( { model | mrrSeries = Remote.settle model.mrrSeries result }, Cmd.none, ended result )
 
         GotSignups result ->
-            ( { model | signups = settled model.signups result }, Cmd.none, ended result )
+            ( { model | signups = Remote.settle model.signups result }, Cmd.none, ended result )
 
         GotDeliveries result ->
-            ( { model | deliveries = settled model.deliveries result }, Cmd.none, ended result )
+            ( { model | deliveries = Remote.settle model.deliveries result }, Cmd.none, ended result )
 
         GotAttention result ->
-            ( { model | attention = settled model.attention result }, Cmd.none, ended result )
+            ( { model | attention = Remote.settle model.attention result }, Cmd.none, ended result )
 
         RetryPart part ->
             ( refreshPart part model, fetchPart context part, [] )

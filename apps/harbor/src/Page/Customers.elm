@@ -10,7 +10,7 @@ and an address the list wrote itself asks for nothing.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action)
 import Context exposing (Context)
 import Copy
@@ -27,10 +27,12 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Switch as Switch
 import Klar.Table as Table
+import Narrowed
 import Route
 import Ui
 import Url.Builder
@@ -59,7 +61,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Row, Maybe Action ))
     | SetParam String String
     | ClearFilters
 
@@ -120,11 +122,11 @@ update scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, create ) ->
                     follow scope { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -145,7 +147,7 @@ follow scope model step =
     ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath "customers" request)) answerDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -159,7 +161,7 @@ follow scope model step =
 
 {-| The server's names for the page's own filters: `flag` (segment:x, hold) and `overdue`.
 -}
-serverParams : List ( String, String ) -> List Url.Builder.QueryParameter
+serverParams : List ( String, String ) -> List ( String, String )
 serverParams params =
     let
         value name =
@@ -183,24 +185,19 @@ serverParams params =
         []
 
      else
-        [ Url.Builder.string "flag" (String.join "," flags) ]
+        [ ( "flag", String.join "," flags ) ]
     )
         ++ (if value "overdue" == "true" then
-                [ Url.Builder.string "overdue" "true" ]
+                [ ( "overdue", "true" ) ]
 
             else
                 []
            )
 
 
-requestPath : String -> ServerList.Request -> String
-requestPath path request =
-    case serverParams request.params of
-        [] ->
-            Api.listUrl path request.query
-
-        own ->
-            Api.listUrl path request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
+requestPath : ServerList.Request -> String
+requestPath request =
+    Api.listUrl "customers" { request | params = serverParams request.params }
 
 
 exportPath : Model -> String
@@ -209,7 +206,7 @@ exportPath model =
         query =
             ServerList.query model.list
     in
-    Url.Builder.relative [ "customers", "export.csv" ] (Url.Builder.string "q" query.search :: serverParams (ServerList.params model.list))
+    Url.Builder.relative [ "customers", "export.csv" ] (Url.Builder.string "q" query.search :: Narrowed.parameters (serverParams (ServerList.params model.list)))
 
 
 answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )

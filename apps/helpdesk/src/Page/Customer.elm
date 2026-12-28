@@ -15,6 +15,7 @@ import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -56,37 +57,35 @@ type alias State =
     , table : Table.State Int
     , tabs : Tabs.State Tab
     , notes : InlineEdit.State
-    , writes : Int
-    , key : Maybe String
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotCustomer Int (Result Api.Failure Api.CustomerDetail)
-    | GotTickets Int (Result Api.Failure (Api.Page Api.Ticket))
+    = GotCustomer Int (Result Remote.Problem Api.CustomerDetail)
+    | GotTickets Int (Result Remote.Problem (Api.Page Api.Ticket))
     | TableMsg Table.Msg
     | TabsMsg (Tabs.Msg Tab)
     | NotesMsg InlineEdit.Msg
-    | NotesSaved (Result Api.Failure Api.Customer)
+    | NotesSaved (KlarApi.Reply Api.Customer)
     | Retry
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { id = 0
     , detail = Remote.NotAsked
     , tickets = Remote.NotAsked
     , table = Table.init "customer-tickets"
     , tabs = Tabs.init "customer-tabs" TicketsTab
     , notes = InlineEdit.init "customer-notes" ""
-    , writes = 0
-    , key = Nothing
+    , keys = keys
     }
 
 
 open : Locale -> Int -> State -> ( State, Cmd Msg, Out )
 open l id state =
-    ( { state | id = id, detail = Remote.Loading, tickets = Remote.Loading, key = Nothing }
+    ( { state | id = id, detail = Remote.Loading, tickets = Remote.Loading }
     , Cmd.batch
         [ Api.get l ("/api/customers/" ++ String.fromInt id) Api.customerDetail (GotCustomer id)
         , Api.get l
@@ -103,8 +102,8 @@ ticketLimit =
     200
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         GotCustomer id result ->
             if id /= state.id then
@@ -113,7 +112,7 @@ update l seed msg state =
             else
                 case result of
                     Err error ->
-                        ( { state | detail = Remote.settle state.detail (Err error.problem) }, Cmd.none, unauthorized error )
+                        ( { state | detail = Remote.settle state.detail (Err error) }, Cmd.none, unauthorized error )
 
                     Ok detail ->
                         ( { state | detail = Remote.settle state.detail (Ok detail), notes = InlineEdit.setValue detail.customer.notes state.notes }, Cmd.none, Stay )
@@ -125,7 +124,7 @@ update l seed msg state =
             else
                 case result of
                     Err error ->
-                        ( { state | tickets = Remote.settle state.tickets (Err error.problem) }, Cmd.none, unauthorized error )
+                        ( { state | tickets = Remote.settle state.tickets (Err error) }, Cmd.none, unauthorized error )
 
                     Ok page ->
                         ( { state | tickets = Remote.settle state.tickets (Ok page) }, Cmd.none, Stay )
@@ -155,41 +154,35 @@ update l seed msg state =
             case ( starts, InlineEdit.pending notes, Remote.toMaybe state.detail ) of
                 ( True, Just text, Just detail ) ->
                     let
-                        ( key, writes ) =
-                            case state.key of
-                                Just existing ->
-                                    ( existing, state.writes )
-
-                                Nothing ->
-                                    ( seed ++ "-notes-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
+                        ( next, saving ) =
+                            Api.write l
+                                { method = "PUT", url = "/api/customers/" ++ String.fromInt state.id, body = Just (encode text detail.customer) }
+                                Api.customer
+                                NotesSaved
+                                state
                     in
-                    ( { state | notes = notes, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map NotesMsg cmd
-                        , Api.write l "PUT" key ("/api/customers/" ++ String.fromInt state.id) (encode text detail.customer) Api.customer NotesSaved
-                        ]
-                    , Stay
-                    )
+                    ( { next | notes = notes }, Cmd.batch [ Cmd.map NotesMsg cmd, saving ], Stay )
 
                 _ ->
                     ( { state | notes = notes }, Cmd.map NotesMsg cmd, Stay )
 
-        NotesSaved (Ok saved) ->
-            ( { state
-                | notes = InlineEdit.saved state.notes
-                , key = Nothing
-                , detail = Remote.map (\d -> { d | customer = saved }) state.detail
-              }
-            , Cmd.none
-            , Stay
-            )
+        NotesSaved reply ->
+            case Api.settle reply state of
+                ( next, Ok saved ) ->
+                    ( { next
+                        | notes = InlineEdit.saved next.notes
+                        , detail = Remote.map (\d -> { d | customer = saved }) next.detail
+                      }
+                    , Cmd.none
+                    , Stay
+                    )
 
-        NotesSaved (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
-                ( state, Cmd.none, Expired )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( next, Cmd.none, Expired )
 
-            else
-                ( { state | notes = InlineEdit.failed error.problem state.notes, key = Nothing }, Cmd.none, Stay )
+                    else
+                        ( { next | notes = InlineEdit.failed error next.notes }, Cmd.none, Stay )
 
         Retry ->
             open l state.id { state | detail = Remote.refresh state.detail, tickets = Remote.refresh state.tickets }
@@ -209,9 +202,9 @@ encode notes c =
         ]
 
 
-unauthorized : Api.Failure -> Out
+unauthorized : Remote.Problem -> Out
 unauthorized error =
-    if Remote.kind error.problem == Remote.unauthorized then
+    if KlarApi.sessionEnded error then
         Expired
 
     else

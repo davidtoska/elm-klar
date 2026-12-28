@@ -476,17 +476,27 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
 }, { waitMs: 12000 }));
 
 test('J13b Typed dialog: receive goods has a quantity input and a labelled warehouse select; two bad fields show both messages', { timeout: 90000 }, () => withPage(async page => {
-  const sam = { email: 'sam@harborsupply.example', password: 'harbor-warehouse-1', name: 'Sam' };
-  const session = await apiLogin(server.url, sam);
-  const list = await getApi(server.url, session, 'purchases?status=placed,acknowledged,delayed&pageSize=50');
-  assert.equal(list.status, 200, JSON.stringify(list.body));
-  // Several lines are received at the desk; the form is for one line, in a warehouse Sam works in.
+  const lin = await apiLogin(server.url, { email: 'lin@harborsupply.example', password: 'harbor-procurement-1', name: 'Lin' });
+  const taylor = await apiLogin(server.url, { email: 'taylor@harborsupply.example', password: 'harbor-manager-1', name: 'Taylor' });
+  // Several lines are received at the desk; the form is for one line. On some days the seed has no such
+  // purchase, so Lin buys for a short order, and somebody who works in every warehouse takes it in.
+  const kim = { email: 'kim@harborsupply.example', password: 'harbor-everywhere-1', name: 'Kim' };
+  assert.equal((await command(server.url, await apiLogin(server.url, users.drew), 'memberships', '', 'create', { ...kim, role: 'warehouse' })).status, 200);
+  const due = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
   let id;
-  for (const { id: each } of list.body.items.filter(item => item.lines === 1)) {
-    if ((await getApi(server.url, session, 'purchases/' + each)).body.actions.some(a => a.id === 'receive')) id ??= each;
+  for (const order of (await getApi(server.url, lin, 'orders?status=confirmed&pageSize=100')).body.items) {
+    const bought = await command(server.url, lin, 'orders', order.id, 'purchase', { supplier: 'harbor-supplier-north', quantity: '3', cost: '10000', due });
+    if (bought.status !== 200) continue;
+    const made = bought.body.record;
+    for (const [who, action, fields] of [[lin, 'submit'], [taylor, 'approve', { reason: 'Checked.' }], [lin, 'place']]) {
+      const { status, body } = await command(server.url, who, 'purchases', made, action, fields);
+      assert.equal(status, 200, JSON.stringify(body));
+    }
+    id = made;
+    break;
   }
   assert.ok(id, 'a purchase to receive');
-  await harborSignIn(page, server.url, sam, '/#/harbor/purchases/' + id);
+  await harborSignIn(page, server.url, kim, '/#/harbor/purchases/' + id);
   await page.wait('document.querySelector("#action-receive")');
   await page.click('#action-receive');
   await page.wait('document.querySelector("#field-quantity")');

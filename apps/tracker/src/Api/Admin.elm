@@ -102,13 +102,30 @@ type alias Change =
     { field : String, from : String, to : String }
 
 
-{-| The fields an edit changed, from the audit row's detail (`changes`), in the order of their names.
+{-| The fields an edit changed, from the audit row's detail (`changes`), in the order the server gave them:
+this server's own rows name them in an object, the rows of klar-go list them.
 -}
 changesOf : D.Value -> List Change
 changesOf detail =
-    D.decodeValue (D.field "changes" (D.keyValuePairs (D.map2 Tuple.pair (D.field "from" D.string) (D.field "to" D.string)))) detail
+    let
+        ends =
+            D.map2 Tuple.pair (D.field "from" D.string) (D.field "to" D.string)
+    in
+    D.decodeValue
+        (D.field "changes"
+            (D.oneOf
+                [ D.list (D.map2 change (D.field "field" D.string) ends)
+                , D.keyValuePairs ends |> D.map (List.map (\( field, both ) -> change field both))
+                ]
+            )
+        )
+        detail
         |> Result.withDefault []
-        |> List.map (\( field, ( a, b ) ) -> { field = field, from = a, to = b })
+
+
+change : String -> ( String, String ) -> Change
+change field ( from, to ) =
+    { field = field, from = from, to = to }
 
 
 {-| The address of the audit list or its CSV with the filters of the page.

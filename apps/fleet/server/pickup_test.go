@@ -68,7 +68,7 @@ func TestShortPickupIsSeenByDispatch(t *testing.T) {
 	if got := app.options(dana, id); got != "noted credit" && got != "noted,credit" {
 		t.Fatalf("resolutions %q", got)
 	}
-	if app.one("SELECT COUNT(*) FROM notifications n JOIN users u ON u.id=n.user_id WHERE n.entity='exception' AND n.entity_id=? AND u.email='dana@fleet.test'", id) != 1 {
+	if app.one("SELECT COUNT(*) FROM klar_notifications n JOIN users u ON u.id=n.user_id WHERE n.entity='exception' AND n.entity_id=? AND u.email='dana@fleet.test'", id) != 1 {
 		t.Fatal("the dispatcher was not told")
 	}
 	version := int(num(x.body["version"]))

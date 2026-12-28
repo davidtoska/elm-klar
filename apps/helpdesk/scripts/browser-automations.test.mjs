@@ -189,3 +189,22 @@ test('Order: moving a rule down saves at once and survives a reload', { timeout:
   await page.wait('document.querySelectorAll("#automation-rules li").length > 2', 'the list after reload');
   assert.deepEqual(problems(page, /status of 401/), []);
 });
+
+test('a switch that fails says why, and names another person only for a conflict', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  await asLead('/automations');
+  await page.wait('document.querySelectorAll("#automation-rules li [role=switch], #automation-rules li input[type=checkbox]").length > 1', 'the rule list');
+  const press = () => page.evaluate('document.querySelector("#automation-rules li [role=switch], #automation-rules li input[type=checkbox]").click()');
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*/api/automations/*'] });
+  await press();
+  await page.wait('/could not be reached|Could not reach|connection/i.test(document.querySelector("main").innerText)', 'the reason');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('Someone else changed the rule'), 'nobody is blamed');
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  const rule = (await api(server.url, cookie, 'GET', '/api/automations')).body.items.filter(a => a.kind === 'trigger')[0];
+  assert.equal((await api(server.url, cookie, 'PUT', '/api/automations/' + rule.id, { active: rule.active, version: rule.version })).status, 200);
+  await press();
+  await page.wait('document.body.innerText.includes("Someone else changed the rule")', 'the conflict');
+  assert.deepEqual(problems(page, /status of (401|409)|ERR_BLOCKED_BY_CLIENT/), []);
+});

@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -24,6 +25,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -31,6 +33,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 
 
@@ -40,17 +43,17 @@ type alias Model =
     , totals : List Total
     , tenant : Maybe { id : String, name : String }
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Invoice)
-    | Answered ServerList.Request (Result Api.Failure ( ServerList.Answer Invoice, List Total ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Invoice, List Total ))
     | Open Invoice
-    | GotTenant String (Result Api.Failure String)
+    | GotTenant String (Result Remote.Problem String)
     | RunBilling
-    | Ran (Result Api.Failure ( Int, Int, Int ))
+    | Ran (KlarApi.Reply ( Int, Int, Int ))
 
 
 init : Model
@@ -60,7 +63,7 @@ init =
     , totals = []
     , tenant = Nothing
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -91,15 +94,7 @@ nameTenant context wanted model =
 
             else
                 ( { model | tenant = Just { id = id, name = id } }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "GET"
-                    , path = "/api/tenants/" ++ id
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Decode.field "name" Decode.string
-                    , toMsg = GotTenant id
-                    }
+                , Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/tenants/" ++ id) (Decode.field "name" Decode.string)) (GotTenant id)
                 )
 
         Nothing ->
@@ -115,11 +110,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, totals ) ->
                     follow context { model | totals = totals } (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -143,26 +138,24 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "POST", url = "/api/billing/run", body = Just (Encode.object []) }
+                            (Decode.map3 (\a b c -> ( a, b, c )) (Decode.field "created" Decode.int) (Decode.field "skipped" Decode.int) (Decode.field "applied" Decode.int))
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "POST"
-                    , path = "/api/billing/run"
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = Decode.map3 (\a b c -> ( a, b, c )) (Decode.field "created" Decode.int) (Decode.field "skipped" Decode.int) (Decode.field "applied" Decode.int)
-                    , toMsg = Ran
-                    }
+                , Transport.send (Settings.locale context.settings) request Ran
                 , []
                 )
 
-        Ran result ->
+        Ran reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok ( created, skipped, applied ) ->
@@ -173,11 +166,11 @@ update context msg model =
                     ( next, cmd, Notify Theme.Success (Texts.runResult (Settings.locale context.settings) created skipped applied) :: out )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message (Settings.locale context.settings) failure) ] )
 
         Open invoice ->
             ( model, Cmd.none, [ Go (Route.href (Route.Invoice invoice.id)) ] )
@@ -197,15 +190,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "invoices" (Billing.listParams (fields locale model.tenant) request ++ request.params) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Billing.answerDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "invoices" (Billing.listParams (fields locale model.tenant) request ++ request.params) request) Billing.answerDecoder)
+                        (Answered request)
                 )
                 step.requests
         )

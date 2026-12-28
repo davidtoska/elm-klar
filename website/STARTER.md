@@ -33,6 +33,8 @@ and `start.js` beside it, which starts the program:
 Elm.Main.init();
 ```
 
+(A program with a klar-go server also gives it flags: [HTTP.md](HTTP.md#the-idempotency-key-of-a-write) has that file.)
+
 - `charset`: without it the arrows, ellipses and dashes of Klar show as garbage.
 - `viewport`: without it a phone lays the page out 980 px wide and shows it small.
 - `start.js` is a file because a server that sends the policy `script-src 'self'` (klar-go does)
@@ -484,7 +486,7 @@ panel. Judge the size by what is transferred, and add no minifier for it.
 
 Replace `fakeOrders` with a request that maps its failure with `Remote.Problem`
 (recipe 1), and `fakeSave` with one that answers `Replied ticket (Ok "")` or
-`Err` (recipe 2). With a klar-go server both requests are written for you: copy the modules `Api` and
-`WriteKey` of [HTTP.md](HTTP.md#a-klar-go-server), and add the package they need, which is not in the list
+`Err` (recipe 2). With a klar-go server both requests come from `Klar.Api`: copy the module `Transport` of
+[HTTP.md, "The adapter"](HTTP.md#the-adapter), and add the package it needs, which is not in the list
 above: `elm install elm/http`. Put `Klar.stylesheetFor model.settings` once, as above, and
 nothing else is needed for the theme: do not add CSS of your own.

@@ -14,6 +14,7 @@ import Copy.Admin as A
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.PermissionMatrix as PermissionMatrix
@@ -36,24 +37,24 @@ type alias Model =
     , access : PermissionMatrix.State
     , saving : Bool
     , notice : Notice
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Notice
     = Quiet
     | SavedNow
-    | Refused Api.Failure
+    | Refused Remote.Problem
     | ChangedMeanwhile { given : Cells, taken : Cells }
 
 
 type Msg
-    = GotGrants (Result Api.Failure Grants)
+    = GotGrants (Result Remote.Problem Grants)
     | Reload
     | MatrixMsg PermissionMatrix.Msg
     | CellsChanged (List (PermissionMatrix.Change String String))
     | Save
-    | Saved (Result Api.Failure Grants)
+    | Saved (KlarApi.Reply Grants)
 
 
 init : String -> ( Model, Cmd Msg )
@@ -64,7 +65,7 @@ init seed =
       , access = PermissionMatrix.init "role-matrix"
       , saving = False
       , notice = Quiet
-      , keys = Api.initKeys (seed ++ "-roles")
+      , keys = KlarApi.keys (seed ++ "-roles")
       }
     , load
     )
@@ -132,9 +133,6 @@ update settings msg model =
             case Remote.toMaybe model.grants of
                 Just grants ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
                         body =
                             Encode.object
                                 [ ( "permissions"
@@ -151,39 +149,36 @@ update settings msg model =
                                   )
                                 , ( "version", Encode.string grants.version )
                                 ]
+
+                        ( keys, send ) =
+                            Ui.writeAnew (Settings.locale settings) { method = "PUT", url = "/api/roles", body = Just body } Api.Admin.grantsDecoder Saved model.keys
                     in
-                    ( { model | saving = True, keys = keys, notice = Quiet }
-                    , Api.requestIn (Settings.locale settings)
-                        { method = "PUT"
-                        , path = "/api/roles"
-                        , key = key
-                        , body = Just body
-                        , decoder = Api.Admin.grantsDecoder
-                        , toMsg = Saved
-                        }
-                    , NoEffect
-                    )
+                    ( { model | saving = True, keys = keys, notice = Quiet }, send, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Saved (Ok grants) ->
+        Saved reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            saved result { model | saving = False, keys = keys }
+
+
+saved : Result Remote.Problem Grants -> Model -> ( Model, Cmd Msg, Effect )
+saved result settled =
+    case result of
+        Ok grants ->
             let
                 cells =
                     cellsOf grants
             in
-            ( { model | saving = False, grants = Remote.Loaded grants, saved = cells, draft = cells, notice = SavedNow, keys = Api.settleKey (Ok ()) model.keys }
-            , Cmd.none
-            , NoEffect
-            )
+            ( { settled | grants = Remote.Loaded grants, saved = cells, draft = cells, notice = SavedNow }, Cmd.none, NoEffect )
 
-        Saved (Err failure) ->
-            let
-                settled =
-                    { model | saving = False, keys = Api.settleKey (Err failure) model.keys }
-            in
-            case ( failure.status, Api.current Api.Admin.grantsDecoder failure ) of
-                ( 409, Just theirs ) ->
+        Err failure ->
+            case ( Remote.kind failure == Remote.conflict, Remote.extension "current" Api.Admin.grantsDecoder failure ) of
+                ( True, Just theirs ) ->
                     let
                         cells =
                             cellsOf theirs
@@ -191,8 +186,8 @@ update settings msg model =
                     ( { settled
                         | grants = Remote.Loaded theirs
                         , saved = cells
-                        , draft = rebase { from = model.saved, onto = cells } model.draft
-                        , notice = ChangedMeanwhile { given = Set.diff cells model.saved, taken = Set.diff model.saved cells }
+                        , draft = rebase { from = settled.saved, onto = cells } settled.draft
+                        , notice = ChangedMeanwhile { given = Set.diff cells settled.saved, taken = Set.diff settled.saved cells }
                       }
                     , Cmd.none
                     , NoEffect

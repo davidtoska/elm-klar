@@ -12,6 +12,7 @@ import Copy
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -98,30 +99,31 @@ type alias State =
     , editing : Editing
     , notice : Maybe String
     , failure : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = TableMsg Table.Msg
     | AreaTableMsg Table.Msg
-    | GotTopics (Result Api.Failure (List Topic))
-    | GotQueues (Result Api.Failure (List Admin.Queue))
+    | GotTopics (Result Remote.Problem (List Topic))
+    | GotQueues (Result Remote.Problem (List Admin.Queue))
     | Open Editing
     | ModalMsg Modal.Msg
     | AreaMsg Form.Msg
     | ReasonMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Topic)
+    | Saved Submission.Ticket (KlarApi.Reply Topic)
     | SetArchived Topic Bool
-    | Archived (Result Api.Failure Topic)
+    | Archived (KlarApi.Reply Topic)
     | Cancel
     | DismissNotice
     | Retry
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { table = Table.init "reasons"
     , areaTable = Table.init "areas"
     , topics = Remote.NotAsked
@@ -132,7 +134,8 @@ init =
     , editing = Reason Nothing
     , notice = Nothing
     , failure = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -167,8 +170,8 @@ nameOf l topic =
 
 {-| The third part is `True` when the session ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     case msg of
         TableMsg inner ->
             let
@@ -188,20 +191,20 @@ update l seed msg state =
             ( { state | topics = Remote.settle state.topics (Ok topics) }, Cmd.none, False )
 
         GotTopics (Err error) ->
-            ( { state | topics = Remote.settle state.topics (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | topics = Remote.settle state.topics (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         GotQueues (Ok queues) ->
             ( { state | queues = Remote.settle state.queues (Ok queues) }, Cmd.none, False )
 
         GotQueues (Err error) ->
-            ( { state | queues = Remote.settle state.queues (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | queues = Remote.settle state.queues (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         Open editing ->
             let
                 ( modal, cmd ) =
                     Modal.open (openerId editing) state.modal
             in
-            ( { state | modal = modal, editing = editing, area = areaState editing, reason = reasonState editing, notice = Nothing, failure = Nothing }
+            ( Api.newKeys { state | modal = modal, editing = editing, area = areaState editing, reason = reasonState editing, notice = Nothing, failure = Nothing }
             , Cmd.map ModalMsg cmd
             , False
             )
@@ -237,7 +240,7 @@ update l seed msg state =
                         body v =
                             { name = v.name, nameNb = v.nameNb, parentId = Nothing, queueId = Nothing, words = [] }
                     in
-                    send l seed current (Maybe.map (\r -> ( r.ticket, body r.values )) attempt.request) (Cmd.map AreaMsg attempt.cmd) { state | area = attempt.state }
+                    send l current (Maybe.map (\r -> ( r.ticket, body r.values )) attempt.request) (Cmd.map AreaMsg attempt.cmd) { state | area = attempt.state }
 
                 Reason current ->
                     let
@@ -247,26 +250,29 @@ update l seed msg state =
                         body v =
                             { name = v.name, nameNb = v.nameNb, parentId = Just v.area, queueId = v.queue, words = v.words }
                     in
-                    send l seed current (Maybe.map (\r -> ( r.ticket, body r.values )) attempt.request) (Cmd.map ReasonMsg attempt.cmd) { state | reason = attempt.state }
+                    send l current (Maybe.map (\r -> ( r.ticket, body r.values )) attempt.request) (Cmd.map ReasonMsg attempt.cmd) { state | reason = attempt.state }
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 outcome =
-                    result |> Result.map (\_ -> "") |> Result.mapError Api.toSubmission
+                    result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError
 
                 ( area, areaCmd ) =
-                    Form.finish ticket outcome areaForm state.area
+                    Form.finish ticket outcome areaForm settled.area
 
                 ( reason, reasonCmd ) =
-                    Form.finish ticket outcome reasonForm state.reason
+                    Form.finish ticket outcome reasonForm settled.reason
 
                 ( finished, finishCmd ) =
-                    case state.editing of
+                    case settled.editing of
                         Area _ ->
-                            ( { state | area = area }, Cmd.map AreaMsg areaCmd )
+                            ( { settled | area = area }, Cmd.map AreaMsg areaCmd )
 
                         Reason _ ->
-                            ( { state | reason = reason }, Cmd.map ReasonMsg reasonCmd )
+                            ( { settled | reason = reason }, Cmd.map ReasonMsg reasonCmd )
             in
             case result of
                 Ok topic ->
@@ -284,32 +290,35 @@ update l seed msg state =
                     )
 
                 Err error ->
-                    ( finished, finishCmd, Api.expired error )
+                    ( finished, finishCmd, KlarApi.sessionEnded error )
 
         SetArchived topic archived ->
-            ( { state | notice = Nothing, failure = Nothing, writes = state.writes + 1 }
-            , Api.write l "PUT" (key seed state) (path topic) (encode topic archived topic.version) Admin.topic Archived
-            , False
-            )
+            let
+                ( next, cmd ) =
+                    Api.behind (Api.write l { method = "PUT", url = path topic, body = Just (encode topic archived topic.version) } Admin.topic Archived) state
+            in
+            ( { next | notice = Nothing, failure = Nothing }, cmd, False )
 
-        Archived (Ok topic) ->
-            ( { state
-                | topics = Remote.refresh state.topics
-                , notice =
-                    Just
-                        (if topic.archived then
-                            Copy.p l (nameOf l topic ++ " er arkivert. Sakene beholder kontaktårsaken.") (nameOf l topic ++ " was archived. Its tickets keep it.")
+        Archived reply ->
+            case Api.behind (Api.settle reply) state of
+                ( next, Ok topic ) ->
+                    ( { next
+                        | topics = Remote.refresh next.topics
+                        , notice =
+                            Just
+                                (if topic.archived then
+                                    Copy.p l (nameOf l topic ++ " er arkivert. Sakene beholder kontaktårsaken.") (nameOf l topic ++ " was archived. Its tickets keep it.")
 
-                         else
-                            Copy.p l (nameOf l topic ++ " kan velges igjen.") (nameOf l topic ++ " can be chosen again.")
-                        )
-              }
-            , fetch l
-            , False
-            )
+                                 else
+                                    Copy.p l (nameOf l topic ++ " kan velges igjen.") (nameOf l topic ++ " can be chosen again.")
+                                )
+                      }
+                    , fetch l
+                    , False
+                    )
 
-        Archived (Err error) ->
-            ( { state | failure = Just error.message }, Cmd.none, Api.expired error )
+                ( next, Err error ) ->
+                    ( { next | failure = Just (Api.message l error) }, Cmd.none, KlarApi.sessionEnded error )
 
         Cancel ->
             let
@@ -385,28 +394,28 @@ type alias Body a =
     { a | name : String, nameNb : String, parentId : Maybe Int, queueId : Maybe Int, words : List String }
 
 
-send : Locale -> String -> Maybe Topic -> Maybe ( Submission.Ticket, Body {} ) -> Cmd Msg -> State -> ( State, Cmd Msg, Bool )
-send l seed current request formCmd state =
+send : Locale -> Maybe Topic -> Maybe ( Submission.Ticket, Body {} ) -> Cmd Msg -> State -> ( State, Cmd Msg, Bool )
+send l current request formCmd state =
     case request of
         Nothing ->
             ( state, formCmd, False )
 
         Just ( ticket, body ) ->
             let
-                write =
-                    case current of
-                        Just topic ->
-                            Api.write l "PUT" (key seed state) (path topic) (encode body topic.archived topic.version)
+                ( next, cmd ) =
+                    Api.write l
+                        (case current of
+                            Just topic ->
+                                { method = "PUT", url = path topic, body = Just (encode body topic.archived topic.version) }
 
-                        Nothing ->
-                            Api.write l "POST" (key seed state) "/api/topics" (encode body False 0)
+                            Nothing ->
+                                { method = "POST", url = "/api/topics", body = Just (encode body False 0) }
+                        )
+                        Admin.topic
+                        (Saved ticket)
+                        state
             in
-            ( { state | writes = state.writes + 1 }, Cmd.batch [ formCmd, write Admin.topic (Saved ticket) ], False )
-
-
-key : String -> State -> String
-key seed state =
-    seed ++ "-topic-" ++ String.fromInt (state.writes + 1)
+            ( next, Cmd.batch [ formCmd, cmd ], False )
 
 
 path : Topic -> String

@@ -4,12 +4,12 @@ module Page.CreditNote exposing (Fields, Model, Msg, Step(..), Values, body, fie
 remains to begin with), the reason and the date, and a review with the invoice before and after.
 -}
 
-import Api
 import Api.Invoices exposing (Invoice, InvoiceLine)
 import Copy.Credits as C
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Compare as Compare
@@ -120,17 +120,17 @@ type alias Model =
     , invoice : Remote Invoice
     , form : Form.State Step
     , none : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Invoice)
+    = Got (Result Remote.Problem Invoice)
     | Reload
     | FormMsg Form.Msg
     | Back
     | Next
-    | Created Submission.Ticket (Result Api.Failure Invoice)
+    | Created Submission.Ticket (KlarApi.Reply Invoice)
 
 
 init : String -> Settings -> Int -> ( Model, Cmd Msg )
@@ -139,7 +139,7 @@ init seed settings id =
       , invoice = Remote.NotAsked |> Remote.refresh
       , form = Form.init form |> Form.set fields.date (Settings.today settings) |> Form.markClean
       , none = False
-      , keys = Api.initKeys (seed ++ "-credit")
+      , keys = KlarApi.keys (seed ++ "-credit")
       }
     , load id
     )
@@ -247,13 +247,16 @@ update settings msg model =
                         in
                         ( { model | form = next.state, none = False }, Cmd.map FormMsg next.cmd, NoEffect )
 
-        Created ticket result ->
+        Created ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> C.created locale) |> Result.mapError Api.submissionError) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> C.created locale) |> Result.mapError KlarApi.submissionError) form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok note ->
@@ -272,23 +275,17 @@ submit locale model =
     case attempt.request of
         Just r ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, send ) =
+                    Ui.write locale
+                        { method = "POST"
+                        , url = "/api/invoices/" ++ String.fromInt model.id ++ "/credit-note"
+                        , body = Just (body r.values)
+                        }
+                        Api.Invoices.invoiceDecoder
+                        (Created r.ticket)
+                        model.keys
             in
-            ( { model | form = attempt.state, keys = keys }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.requestIn locale
-                    { method = "POST"
-                    , path = "/api/invoices/" ++ String.fromInt model.id ++ "/credit-note"
-                    , key = key
-                    , body = Just (body r.values)
-                    , decoder = Api.Invoices.invoiceDecoder
-                    , toMsg = Created r.ticket
-                    }
-                ]
-            , NoEffect
-            )
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, send ], NoEffect )
 
         Nothing ->
             ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, NoEffect )

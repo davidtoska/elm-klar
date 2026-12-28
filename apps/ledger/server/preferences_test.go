@@ -29,6 +29,10 @@ func TestPreferencesPerUser(t *testing.T) {
 	if r := h.get("controller", "/api/session"); r.body["preferences"] != nil {
 		t.Fatalf("controller sees %v", r.body["preferences"])
 	}
+	// A part of them is laid over the rest.
+	if r := h.send("accountant", "PUT", "/api/preferences", map[string]any{"mode": "dark"}); r.status != 200 || r.str("locale") != "nb" || r.str("density") != "compact" {
+		t.Fatalf("a part: %d %v", r.status, r.body)
+	}
 	// Only the nine tokens; an unknown key is a 400, a wrong value a 422 naming the field.
 	for field, value := range map[string]string{"locale": "de", "mode": "dim", "density": "tiny"} {
 		r := h.send("accountant", "PUT", "/api/preferences", map[string]any{field: value})
@@ -39,7 +43,7 @@ func TestPreferencesPerUser(t *testing.T) {
 	if r := h.send("accountant", "PUT", "/api/preferences", map[string]any{"theme": "x"}); r.status != 400 {
 		t.Fatalf("unknown key: %d %v", r.status, r.body)
 	}
-	if got := h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='user.preferences'`); got != 1 {
+	if got := h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='preferences.update' AND entity='preferences'`); got != 1 {
 		t.Fatalf("%d audit rows, want 1", got)
 	}
 	if r := h.get("accountant", "/api/session"); r.str("preferences", "locale") != "nb" {
@@ -54,21 +58,31 @@ func TestThePreferencesInTheLogAreWords(t *testing.T) {
 		t.Fatalf("save: %d %v", r.status, r.body)
 	}
 	const want = "Language: Norwegian, Appearance: Dark, Density: Normal"
-	newest := func() string {
+	newest := func(action string) string {
 		t.Helper()
-		rows := h.get("auditor", "/api/audit?action=user.preferences").items()
+		rows := h.get("auditor", "/api/audit?action="+action).items()
 		if len(rows) != 1 {
 			t.Fatalf("%d rows, want 1", len(rows))
 		}
 		return rows[0]["detail"].(string)
 	}
-	if got := newest(); got != want {
+	if got := newest("preferences.update"); got != want {
 		t.Fatalf("detail %q, want %q", got, want)
+	}
+	if csv := h.call(h.as("auditor"), "GET", "/api/audit/export.csv?action=preferences.update&entity=preferences", nil, ""); !strings.Contains(csv.raw, want) {
+		t.Fatalf("the CSV file: %s", csv.raw)
+	}
+	// Before klar-go kept them the action had another name; the first of those rows hold JSON.
+	if _, err := h.store.db.Exec(`UPDATE klar_audit SET action='user.preferences',entity='user',detail='{}',summary=? WHERE action='preferences.update'`, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := newest("user.preferences"); got != want {
+		t.Fatalf("a row with words: %q, want %q", got, want)
 	}
 	if _, err := h.store.db.Exec(`UPDATE klar_audit SET summary=? WHERE action='user.preferences'`, `{"locale":"nb","mode":"dark","density":"normal"}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := newest(); got != want {
+	if got := newest("user.preferences"); got != want {
 		t.Fatalf("an old row: %q, want %q", got, want)
 	}
 	if csv := h.call(h.as("auditor"), "GET", "/api/audit/export.csv?action=user.preferences", nil, ""); !strings.Contains(csv.raw, want) {

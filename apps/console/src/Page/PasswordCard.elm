@@ -4,19 +4,20 @@ module Page.PasswordCard exposing (Model, Msg, init, update, view)
 the server's to judge: a short password comes back as an error on the field.
 -}
 
-import Api
 import Context exposing (Context, Out(..))
 import Copy.Security as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.PasswordInput as PasswordInput
 import Klar.Settings as Settings
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
@@ -24,7 +25,7 @@ type alias Model =
     , new : PasswordInput.State
     , busy : Bool
     , errors : Dict String String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -32,7 +33,7 @@ type Msg
     = CurrentMsg PasswordInput.Msg
     | NewMsg PasswordInput.Msg
     | Submit
-    | Done (Result Api.Failure ())
+    | Done (KlarApi.Reply ())
 
 
 init : Model
@@ -41,7 +42,7 @@ init =
     , new = PasswordInput.init "profile-new-password"
     , busy = False
     , errors = Dict.empty
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -64,26 +65,27 @@ update context msg model =
 
         Submit ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    Context.write context
+                        { method = "POST"
+                        , url = "/api/profile/password"
+                        , body = Just (Encode.object [ ( "current", Encode.string (PasswordInput.value model.current) ), ( "new", Encode.string (PasswordInput.value model.new) ) ])
+                        }
+                        (Decode.succeed ())
+                        model.keys
             in
             ( { model | busy = True, keys = keys, errors = Dict.empty }
-            , Api.request
-                { locale = Settings.locale context.settings
-                , method = "POST"
-                , path = "/api/profile/password"
-                , key = key
-                , body = Just (Encode.object [ ( "current", Encode.string (PasswordInput.value model.current) ), ( "new", Encode.string (PasswordInput.value model.new) ) ])
-                , decoder = Decode.succeed ()
-                , toMsg = Done
-                }
+            , Transport.send (Settings.locale context.settings) request Done
             , []
             )
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
@@ -93,11 +95,11 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { settled | errors = failure.fields }, Cmd.none, Context.refused [ ( "current", "profile-current-password" ), ( "new", "profile-new-password" ) ] failure )
+                        ( { settled | errors = KlarApi.fields failure }, Cmd.none, Context.refused (Settings.locale context.settings) [ ( "current", "profile-current-password" ), ( "new", "profile-new-password" ) ] failure )
 
 
 view : Context -> Model -> Html Msg

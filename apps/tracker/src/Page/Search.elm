@@ -5,7 +5,7 @@ people and comments with the counts of the server, matches highlighted, paged. T
 the tab and the page (`/search?q=ada&kind=people&page=2`).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Search exposing (Hits)
 import Browser.Dom as Dom
 import Context exposing (Context)
@@ -15,6 +15,7 @@ import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.EmptyState as EmptyState
 import Klar.ListItem as ListItem
 import Klar.PageHeader as PageHeader
@@ -52,7 +53,7 @@ type Msg
     = InputMsg SearchInput.Msg
     | TabsMsg (Tabs.Msg Kind)
     | PageTo Int
-    | Got Int (Result Failure Hits)
+    | Got Int (Result Remote.Problem Hits)
     | NoFocus
 
 
@@ -239,11 +240,11 @@ update _ msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.failureProblem result) }
+                ( { model | hits = Remote.settle model.hits result }
                 , Cmd.none
                 , case result of
-                    Err failure ->
-                        if failure.status == 401 then
+                    Err problem ->
+                        if KlarApi.sessionEnded problem then
                             Just Expired
 
                         else

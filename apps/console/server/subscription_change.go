@@ -310,7 +310,7 @@ func cancelPendingChange(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !dropped {
-		return nil, c.Fail(409, "noPendingChange", "There is no scheduled change to cancel.", "Det er ingen planlagt endring å avbryte.")
+		return c.asItIs(getSubscription(c))
 	}
 	if err := c.audit("subscription.cancelChange", "subscription", st.ID, c.User.Name+" cancelled the scheduled change", nil); err != nil {
 		return nil, err
@@ -325,8 +325,11 @@ func setCancelAtEnd(c *Ctx, on bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Status == "cancelled" || st.CancelAtEnd == on {
-		return nil, c.Fail(409, "invalidTransition", "The subscription is already in that state.", "Abonnementet er allerede i den tilstanden.")
+	if st.Status == "cancelled" {
+		return nil, c.Fail(409, "invalidTransition", "The subscription has ended.", "Abonnementet er avsluttet.")
+	}
+	if st.CancelAtEnd == on {
+		return c.asItIs(getSubscription(c))
 	}
 	flag, kind := 0, "resume"
 	action, text := "subscription.resume", " resumed the subscription"

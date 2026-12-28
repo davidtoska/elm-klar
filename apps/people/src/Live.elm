@@ -1,79 +1,89 @@
-module Live exposing (Model, Msg, init, start, subscriptions, update, view)
+module Live exposing (Model, Msg(..), init, start, subscriptions, unread, update, view)
 
 {-| The shell's live part (COMMON 1.17): every 10 seconds, while the tab is visible and
 Live is not paused, the client asks `/api/changes` what happened since the audit id it
 last saw. A page that shows a named entity asks again and keeps what it shows meanwhile
 (`Pages.refresh`). The same answer carries the person's unread count, so the bell needs no
-poll of its own; its panel, `NotificationCenter` in a `Popover`, loads the notifications
-when it opens and again when a new one has arrived while it is open.
+poll of its own; its panel, `NotificationCenter` in a `Popover`, loads the inbox
+(`Klar.Api.inbox`) when it opens, and again when a poll says something else than it shows.
 -}
 
-import Api exposing (Failure)
-import Api.Notifications as Feed exposing (Item)
+import Api
+import Api.Notifications as Feed
 import Browser.Events
-import Context exposing (Context, Out(..))
+import Context exposing (Out(..))
 import Copy.Live as Copy
 import Html exposing (Html)
 import Html.Attributes
-import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.Api as KlarApi exposing (Inbox, Notification)
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Indicator as Indicator
-import Klar.Locale as Locale
+import Klar.Locale exposing (Locale)
 import Klar.NotificationCenter as Center
 import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Route exposing (Route)
 import Time
+import Transport
 import Ui
 
 
+{-| `polled` and `newest` are what the last poll said of the bell. `inboxAsked` counts the
+questions about the inbox that are on their way, and `inboxPassed` says that an answer was
+passed over (see `answered`). `markFailed` is why the latest mark or dismissal did not go through.
+-}
 type alias Model =
     { since : Maybe Int
     , paused : Bool
     , visible : Bool
     , asking : Bool
-    , unread : Int
+    , polled : Int
     , newest : Int
     , popover : Popover.State
-    , items : Remote (List Item)
-    , more : Bool
+    , inbox : Remote Inbox
+    , inboxAsked : Int
+    , inboxPassed : Bool
+    , markFailed : Maybe Remote.Problem
     , onlyUnread : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Tick Time.Posix
-    | GotFeed (Result Failure Feed.Feed)
+    | GotFeed (Result Remote.Problem Feed.Feed)
     | Visibility Browser.Events.Visibility
     | TogglePause
     | PopoverMsg Popover.Msg
-    | GotItems (Result Failure Feed.Answer)
+    | GotInbox (Result Remote.Problem Inbox)
+    | Marked (KlarApi.Reply Inbox)
     | OnlyUnread Bool
-    | Open Item
-    | MarkRead Int
+    | Open Notification
+    | MarkRead (List Int)
     | Dismiss Int
-    | ReadAll
-    | Wrote (Result Failure Int)
     | Reload
 
 
-init : Model
-init =
+init : KlarApi.Keys -> Model
+init keys =
     { since = Nothing
     , paused = False
     , visible = True
     , asking = False
-    , unread = 0
+    , polled = 0
     , newest = 0
     , popover = Popover.init "bell"
-    , items = Remote.NotAsked
-    , more = False
+    , inbox = Remote.NotAsked
+    , inboxAsked = 0
+    , inboxPassed = False
+    , markFailed = Nothing
     , onlyUnread = False
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -89,23 +99,24 @@ subscriptions model =
         ]
 
 
-{-| The first question after a sign-in (also a switch of demo user): it only brings the newest id and the bell's count.
+{-| The first question after a sign-in (also a switch of demo user): it only brings the newest id
+and the bell's count.
 -}
-start : Maybe Context -> Cmd Msg
-start maybe =
-    maybe |> Maybe.map (\ctx -> poll ctx init |> Tuple.second) |> Maybe.withDefault Cmd.none
+start : Locale -> Model -> ( Model, Cmd Msg )
+start =
+    poll
 
 
 {-| One question to /api/changes; none while another is on its way.
 -}
-poll : Context -> Model -> ( Model, Cmd Msg )
-poll ctx model =
+poll : Locale -> Model -> ( Model, Cmd Msg )
+poll locale model =
     if model.asking then
         ( model, Cmd.none )
 
     else
         ( { model | asking = True }
-        , Api.get (Ui.lang ctx)
+        , Api.get locale
             (case model.since of
                 Just id ->
                     "/api/changes?since=" ++ String.fromInt id
@@ -118,43 +129,28 @@ poll ctx model =
         )
 
 
-load : Context -> Cmd Msg
-load ctx =
-    Api.get (Ui.lang ctx) "/api/notifications" Feed.answerDecoder GotItems
+{-| The number on the bell: the inbox's own, or the last poll's before the inbox has come.
+-}
+unread : Model -> Int
+unread model =
+    Remote.toMaybe model.inbox |> Maybe.map .unread |> Maybe.withDefault model.polled
 
 
-write : Context -> String -> E.Value -> Model -> ( Model, Cmd Msg )
-write ctx path body model =
-    ( { model | writes = model.writes + 1 }
-    , Api.send (Ui.lang ctx) "POST" path (ctx.keySeed ++ "-live-" ++ String.fromInt model.writes) body Feed.unreadDecoder Wrote
-    )
-
-
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
-update ctx msg model =
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update settings msg model =
+    let
+        locale =
+            Settings.locale settings
+    in
     case msg of
         Tick _ ->
-            let
-                ( next, cmd ) =
-                    poll ctx model
-            in
-            ( next, cmd, [] )
+            poll locale model |> quiet
 
-        GotFeed (Err failure) ->
-            ( { model | asking = False }
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+        GotFeed (Err problem) ->
+            ( { model | asking = False }, Cmd.none, endOf (Err problem) )
 
         GotFeed (Ok feed) ->
             let
-                arrived =
-                    model.since /= Nothing && feed.newest /= model.newest
-
                 changed =
                     case model.since of
                         Just old ->
@@ -168,20 +164,16 @@ update ctx msg model =
                             []
 
                 named =
-                    if arrived then
+                    if model.since /= Nothing && feed.newest /= model.newest then
                         "notification" :: changed
 
                     else
                         changed
 
-                next =
-                    { model | asking = False, since = Just feed.latest, unread = feed.unread, newest = feed.newest }
+                ( next, cmd ) =
+                    syncInbox locale { model | asking = False, since = Just feed.latest, polled = feed.unread, newest = feed.newest }
             in
-            if arrived && Popover.isOpen model.popover then
-                ( { next | items = Remote.refresh next.items }, load ctx, refreshOf named )
-
-            else
-                ( next, Cmd.none, refreshOf named )
+            ( next, cmd, refreshOf named )
 
         Visibility visibility ->
             let
@@ -193,124 +185,201 @@ update ctx msg model =
             in
             if visible && not model.paused then
                 -- back on the tab: catch up at once
-                let
-                    ( asked, cmd ) =
-                        poll ctx next
-                in
-                ( asked, cmd, [] )
+                poll locale next |> quiet
 
             else
-                ( next, Cmd.none, [] )
+                quiet ( next, Cmd.none )
 
         TogglePause ->
-            ( { model | paused = not model.paused }, Cmd.none, [] )
+            quiet ( { model | paused = not model.paused }, Cmd.none )
 
         PopoverMsg inner ->
             let
                 ( popover, cmd ) =
                     Popover.update inner model.popover
 
-                opened =
-                    Popover.isOpen popover && not (Popover.isOpen model.popover)
+                ( next, load ) =
+                    if Popover.isOpen popover && not (Popover.isOpen model.popover) then
+                        loadInbox locale { model | popover = popover }
 
-                next =
-                    { model | popover = popover }
+                    else
+                        ( { model | popover = popover }, Cmd.none )
             in
-            if opened then
-                ( { next | items = Remote.refresh next.items }, Cmd.batch [ Cmd.map PopoverMsg cmd, load ctx ], [] )
+            quiet ( next, Cmd.batch [ Cmd.map PopoverMsg cmd, load ] )
 
-            else
-                ( next, Cmd.map PopoverMsg cmd, [] )
+        GotInbox result ->
+            gotInbox locale result model
 
-        GotItems (Ok answer) ->
-            ( { model | items = Remote.Loaded answer.items, more = answer.more, unread = answer.unread }, Cmd.none, [] )
+        Marked reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            case result of
+                Ok _ ->
+                    gotInbox locale result { model | keys = keys }
 
-        GotItems (Err failure) ->
-            ( { model | items = Ui.settle model.items (Err failure) }
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+                Err problem ->
+                    -- no failed read: the inbox stays as it was
+                    answered locale result identity { model | keys = keys, markFailed = Just problem }
 
         Reload ->
-            ( { model | items = Remote.refresh model.items }, load ctx, [] )
+            loadInbox locale model |> quiet
 
         OnlyUnread flag ->
-            ( { model | onlyUnread = flag }, Cmd.none, [] )
+            quiet ( { model | onlyUnread = flag }, Cmd.none )
 
-        Open item ->
+        Open notice ->
             let
-                ( closed, closeCmd ) =
+                ( popover, closeCmd ) =
                     Popover.close model.popover
 
                 ( next, cmd ) =
-                    write ctx "/api/notifications/read" (E.object [ ( "ids", E.list E.int [ item.id ] ) ]) { model | popover = closed, items = markRead [ item.id ] model.items }
+                    if notice.unread then
+                        mark locale (KlarApi.markRead [ notice.id ]) { model | popover = popover }
+
+                    else
+                        ( { model | popover = popover }, Cmd.none )
             in
             ( next
             , Cmd.batch [ Cmd.map PopoverMsg closeCmd, cmd ]
-            , destination item |> Maybe.map (\route -> [ Go route ]) |> Maybe.withDefault []
+            , destination notice |> Maybe.map (\route -> [ Go route ]) |> Maybe.withDefault []
             )
 
-        MarkRead id ->
-            let
-                ( next, cmd ) =
-                    write ctx "/api/notifications/read" (E.object [ ( "ids", E.list E.int [ id ] ) ]) { model | items = markRead [ id ] model.items }
-            in
-            ( next, cmd, [] )
+        MarkRead [] ->
+            quiet ( model, Cmd.none )
 
-        ReadAll ->
-            let
-                ( next, cmd ) =
-                    write ctx "/api/notifications/read" (E.object [ ( "all", E.bool True ) ]) { model | items = Remote.map (List.map (\i -> { i | read = True })) model.items }
-            in
-            ( next, cmd, [] )
+        MarkRead ids ->
+            mark locale (KlarApi.markRead ids) model |> quiet
 
         Dismiss id ->
-            let
-                ( next, cmd ) =
-                    write ctx ("/api/notifications/" ++ String.fromInt id ++ "/dismiss") (E.object []) { model | items = Remote.map (List.filter (\i -> i.id /= id)) model.items }
-            in
-            ( next, cmd, [] )
-
-        Wrote (Ok unread) ->
-            ( { model | unread = unread }, Cmd.none, [] )
-
-        Wrote (Err failure) ->
-            -- the list is asked again, so the screen shows what the server holds
-            ( model
-            , load ctx
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                []
-            )
+            mark locale (KlarApi.dismiss [ id ]) model |> quiet
 
 
-markRead : List Int -> Remote (List Item) -> Remote (List Item)
-markRead ids =
-    Remote.map (List.map (\i -> { i | read = i.read || List.member i.id ids }))
+quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
+quiet ( model, cmd ) =
+    ( model, cmd, [] )
+
+
+endOf : Result Remote.Problem a -> List Out
+endOf result =
+    if Ui.expired result then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+
+-- The inbox
+
+
+{-| What a poll says is compared with what the inbox shows: something marked or dismissed in another
+window changes the numbers without any newer notice. Nothing is asked before the panel has been
+opened, nor while an answer is on its way.
+-}
+syncInbox : Locale -> Model -> ( Model, Cmd Msg )
+syncInbox locale model =
+    case Remote.toMaybe model.inbox of
+        Just shown ->
+            if model.inboxAsked == 0 && ( model.polled, model.newest ) /= ( shown.unread, newestIn shown ) then
+                loadInbox locale model
+
+            else
+                ( model, Cmd.none )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+newestIn : Inbox -> Int
+newestIn shown =
+    List.head shown.items |> Maybe.map .id |> Maybe.withDefault 0
+
+
+loadInbox : Locale -> Model -> ( Model, Cmd Msg )
+loadInbox locale model =
+    ( { model | inbox = Remote.refresh model.inbox, inboxAsked = model.inboxAsked + 1 }
+    , Transport.send locale KlarApi.inbox GotInbox
+    )
+
+
+{-| Marks some of the notices as read, or dismisses them. The answer is the whole inbox.
+-}
+mark : Locale -> (KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply Inbox) )) -> Model -> ( Model, Cmd Msg )
+mark locale how model =
+    let
+        ( keys, request ) =
+            how model.keys
+    in
+    ( { model | keys = keys, inboxAsked = model.inboxAsked + 1, markFailed = Nothing }
+    , Transport.send locale request Marked
+    )
+
+
+{-| An inbox that was read shows what became of a mark whose answer was lost.
+-}
+gotInbox : Locale -> Result Remote.Problem Inbox -> Model -> ( Model, Cmd Msg, List Out )
+gotInbox locale result =
+    answered locale
+        result
+        (\model ->
+            { model
+                | inbox = Remote.settle model.inbox result
+                , markFailed =
+                    case ( result, Maybe.map isLost model.markFailed ) of
+                        ( Ok _, Just True ) ->
+                            Nothing
+
+                        _ ->
+                            model.markFailed
+            }
+        )
+
+
+{-| The answer never came, so the mark may have gone through.
+-}
+isLost : Remote.Problem -> Bool
+isLost problem =
+    List.member (Remote.kind problem) [ Remote.network, Remote.timeout ]
+
+
+{-| Nothing says which of two answers the server gave last, and an older one would bring a dismissed
+notice back. So an answer that comes while another is awaited is passed over, and the inbox is asked
+for once more at the end.
+-}
+answered : Locale -> Result Remote.Problem Inbox -> (Model -> Model) -> Model -> ( Model, Cmd Msg, List Out )
+answered locale result change model =
+    let
+        out =
+            endOf result
+    in
+    if model.inboxAsked > 1 then
+        ( { model | inboxAsked = model.inboxAsked - 1, inboxPassed = True }, Cmd.none, out )
+
+    else if model.inboxPassed && List.isEmpty out then
+        loadInbox locale { model | inboxAsked = 0, inboxPassed = False } |> quiet
+
+    else
+        ( change { model | inboxAsked = 0, inboxPassed = False }, Cmd.none, out )
 
 
 {-| The page a notification is about, when it has one.
 -}
-destination : Item -> Maybe Route
-destination item =
-    case item.entity of
+destination : Notification -> Maybe Route
+destination notice =
+    case notice.entity of
         "leave" ->
-            Just (Route.LeaveRequest item.entityId)
+            Just (Route.LeaveRequest notice.entityId)
 
         "document" ->
-            Just (Route.EmployeeDocuments item.entityId)
+            Just (Route.EmployeeDocuments notice.entityId)
 
         "employee" ->
-            Just (Route.Employee item.entityId)
+            Just (Route.Employee notice.entityId)
 
         "payround" ->
-            Just (Route.PayRound (Just item.entityId))
+            Just (Route.PayRound (Just notice.entityId))
 
         "inbox" ->
             Just Route.Inbox
@@ -325,22 +394,18 @@ destination item =
 
 {-| The Live mark (a toggle that pauses the polling) and the bell with its panel.
 -}
-view : (Msg -> msg) -> Context -> Model -> List (Html msg)
-view toMsg ctx model =
-    List.map (Html.map toMsg) (parts ctx model)
+view : (Msg -> msg) -> Settings -> Model -> List (Html msg)
+view toMsg settings model =
+    List.map (Html.map toMsg) (parts settings model)
 
 
-parts : Context -> Model -> List (Html Msg)
-parts ctx model =
-    let
-        lang =
-            Ui.lang ctx
-    in
+parts : Settings -> Model -> List (Html Msg)
+parts settings model =
     [ Button.iconOnly
         [ Button.ghost
         , Button.small
         , Button.id "live-toggle"
-        , Button.settings ctx.settings
+        , Button.settings settings
         , Button.pressed (not model.paused)
         , Button.onClick TogglePause
         ]
@@ -350,40 +415,43 @@ parts ctx model =
          else
             Icon.circle
         )
-        (Copy.liveOn lang)
-    , bell ctx model
+        (Copy.liveOn (Settings.locale settings))
+    , bell settings model
     ]
 
 
-bell : Context -> Model -> Html Msg
-bell ctx model =
+bell : Settings -> Model -> Html Msg
+bell settings model =
     let
         lang =
-            Ui.lang ctx
+            Settings.locale settings
 
         label =
             Copy.bell lang
+
+        count =
+            unread model
     in
     Popover.view PopoverMsg
         [ Popover.title label
         , Popover.alignEnd
         , Popover.width 400
         , Popover.closeButton
-        , Popover.settings ctx.settings
+        , Popover.settings settings
         , Popover.customTrigger
             (\attrs ->
                 Indicator.count
                     [ Indicator.tone Theme.Danger
                     , Indicator.max 99
                     , Indicator.id "bell-unread"
-                    , Indicator.ariaLabel (Copy.bellCount lang model.unread)
-                    , Indicator.settings ctx.settings
+                    , Indicator.ariaLabel (Copy.bellCount lang count)
+                    , Indicator.settings settings
                     ]
-                    model.unread
+                    count
                     (Button.iconOnly
                         [ Button.ghost
                         , Button.small
-                        , Button.settings ctx.settings
+                        , Button.settings settings
                         , Button.htmlAttrs (Html.Attributes.attribute "aria-describedby" "bell-unread" :: attrs)
                         ]
                         Icon.bell
@@ -393,46 +461,50 @@ bell ctx model =
         ]
         model.popover
         label
-        [ Center.view
+        [ case model.markFailed of
+            Just problem ->
+                Alert.view
+                    [ Alert.tone Theme.Danger, Alert.title (Copy.notChanged lang (isLost problem)), Alert.settings settings ]
+                    (Ui.explain lang problem)
+
+            Nothing ->
+                Html.text ""
+        , Center.view
             [ Center.id "bell-center"
             , Center.unreadOnly model.onlyUnread OnlyUnread
-            , Center.unreadCount model.unread
+            , Center.unreadCount count
             , Center.onOpen (\id -> openById id model)
-            , Center.onRead MarkRead
+            , Center.onRead (List.singleton >> MarkRead)
             , Center.onDismiss Dismiss
-            , Center.onReadAll (\_ -> ReadAll)
+            , Center.onReadAll MarkRead
             , Center.onRetry Reload
-            , Center.settings ctx.settings
+            , Center.settings settings
             ]
             { label = label
             , ids = Ids.int
-            , items = Remote.map (List.map (toNotification ctx)) model.items
+            , items = Remote.map (.items >> List.map (toNotification lang)) model.inbox
             }
         ]
 
 
 openById : Int -> Model -> Msg
 openById id model =
-    case Remote.toMaybe model.items |> Maybe.andThen (List.filter (\i -> i.id == id) >> List.head) of
-        Just item ->
-            Open item
+    case Remote.toMaybe model.inbox |> Maybe.andThen (.items >> List.filter (\notice -> notice.id == id) >> List.head) of
+        Just notice ->
+            Open notice
 
         Nothing ->
-            MarkRead id
+            MarkRead [ id ]
 
 
-toNotification : Context -> Item -> Center.Notification Int
-toNotification ctx item =
-    let
-        lang =
-            Ui.lang ctx
-    in
+toNotification : Locale -> Notification -> Center.Notification Int
+toNotification lang notice =
     Center.notification
-        { id = item.id
-        , title = Copy.title lang item.kind item.params
-        , body = Copy.body lang item.kind item.params
-        , at = item.createdAt
-        , unread = not item.read
+        { id = notice.id
+        , title = Copy.title lang notice.kind notice.params
+        , body = Copy.body lang notice.kind notice.params
+        , at = notice.at
+        , unread = notice.unread
         }
 
 

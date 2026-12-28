@@ -13,7 +13,7 @@ The server refuses both too. A job change needs `employment.change`, a pay chang
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Employee exposing (Detail, Records)
 import Context exposing (Context)
 import Copy.Employee as C
@@ -21,8 +21,8 @@ import Copy.Labels as Labels
 import Copy.Leave as L
 import Html exposing (Html)
 import Json.Decode as D
-import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -31,15 +31,18 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Ui
 
 
+{-| `askKeys` are the keys of the open dialog, anew at each opening: a last day that is set again can be
+undone again, and only "try again" in the dialog is the same write. `keys` is what they are taken from.
+-}
 type alias Model =
-    { dialog : ConfirmDialog.State, target : Maybe Target, writes : Api.Writes }
+    { dialog : ConfirmDialog.State, target : Maybe Target, keys : KlarApi.Keys, askKeys : KlarApi.Keys }
 
 
 {-| What the open question is about.
@@ -58,7 +61,7 @@ type Msg
     | DialogMsg ConfirmDialog.Msg
     | Confirm Int
     | Close
-    | Done (Result Failure ())
+    | Done (KlarApi.Reply ())
 
 
 {-| `Changed` carries the text that says what happened.
@@ -69,9 +72,9 @@ type Out
     | Expired
 
 
-init : Model
-init =
-    { dialog = ConfirmDialog.init "scheduled-dialog", target = Nothing, writes = Api.noWrites }
+init : Context -> Model
+init ctx =
+    { dialog = ConfirmDialog.init "scheduled-dialog", target = Nothing, keys = Context.keys ctx "scheduled", askKeys = Context.keys ctx "scheduled" }
 
 
 {-| "Undo the last day" from another button or menu, which gets the focus back.
@@ -88,8 +91,11 @@ update ctx msg model =
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open opener model.dialog
+
+                ( keys, askKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | dialog = dialog, target = Just target }, Cmd.map DialogMsg cmd, Stay )
+            ( { model | dialog = dialog, target = Just target, keys = keys, askKeys = askKeys }, Cmd.map DialogMsg cmd, Stay )
 
         DialogMsg inner ->
             let
@@ -120,21 +126,21 @@ update ctx msg model =
                                             "/termination"
                                    )
 
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed ("scheduled" ++ path) (E.object []) model.writes
+                        ( askKeys, cmd ) =
+                            Api.write (Ui.lang ctx) { method = "DELETE", url = path, body = Nothing } (D.succeed ()) Done model.askKeys
                     in
-                    ( { model | writes = writes, dialog = ConfirmDialog.setBusy model.dialog }
-                    , Api.send (Ui.lang ctx) "DELETE" path key (E.object []) (D.succeed ()) Done
-                    , Stay
-                    )
+                    ( { model | askKeys = askKeys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, Stay )
 
                 Nothing ->
                     ( model, Cmd.none, Stay )
 
-        Done result ->
+        Done reply ->
             let
+                ( askKeys, result ) =
+                    KlarApi.settle reply model.askKeys
+
                 settled =
-                    { model | writes = Api.settleWrite result model.writes }
+                    { model | askKeys = askKeys }
             in
             case result of
                 Ok () ->
@@ -154,7 +160,7 @@ update ctx msg model =
                            )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
+                    ( { settled | dialog = ConfirmDialog.setFailed failure model.dialog }
                     , Cmd.none
                     , if Ui.expired result then
                         Expired

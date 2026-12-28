@@ -4,7 +4,7 @@
   var stored = null;
   try { stored = window.localStorage.getItem(key); } catch (e) { stored = null; }
   var app = Elm.Main.init({
-    flags: { seed: crypto.randomUUID(), language: navigator.language, preferences: stored }
+    flags: { seed: window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2), language: navigator.language, preferences: stored }
   });
   // The page's own language follows the chosen one, for a screen reader that reads the html element.
   function setLang(text) {
@@ -13,7 +13,7 @@
       if (code === 'nb' || code === 'en') document.documentElement.lang = code;
     } catch (e) { /* not a preferences text */ }
   }
-  if (stored) setLang(stored);
+  setLang(stored || JSON.stringify({ locale: /^(nb|nn|no)/i.test(navigator.language) ? 'nb' : 'en' }));
   if (app.ports && app.ports.savePreferences) {
     app.ports.savePreferences.subscribe(function (text) {
       setLang(text);

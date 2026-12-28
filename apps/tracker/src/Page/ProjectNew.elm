@@ -14,7 +14,7 @@ as a diagram in the creator's language), members and lead, and a review step. Th
 `advance` has no ticket, so the page keeps its own `FormLayout.Status`.
 -}
 
-import Api exposing (Failure, ProjectDetail)
+import Api exposing (ProjectDetail)
 import Api.Workflow as Flow exposing (Template)
 import Context exposing (Context)
 import Copy
@@ -24,6 +24,7 @@ import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
@@ -46,6 +47,7 @@ import Klar.TextInput as TextInput
 import Klar.Transfer as Transfer
 import Klar.Validate as Validate
 import Page.Projects.Event as Event exposing (Event)
+import Transport
 import Url
 import Workflow
 
@@ -106,19 +108,19 @@ type alias Model =
     , users : Remote (List (Select.Option Int))
     , templates : Remote (List Template)
     , status : FormLayout.Status
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotUsers (Result Failure (List Api.User))
-    | GotTemplates (Result Failure (List Template))
+    = GotUsers (Result Remote.Problem (List Api.User))
+    | GotTemplates (Result Remote.Problem (List Template))
     | FormMsg Form.Msg
-    | KeyAnswered String (Result Failure Bool)
+    | KeyAnswered String (Result Remote.Problem Bool)
     | Next
     | Previous
     | GoTo Step
-    | Replied (Result Failure ProjectDetail)
+    | Replied (KlarApi.Reply ProjectDetail)
     | Reload
 
 
@@ -134,7 +136,7 @@ init ctx draft =
         , users = Remote.NotAsked
         , templates = Remote.NotAsked
         , status = FormLayout.Idle
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = KlarApi.keys (ctx.keySeed ++ "new-project")
         }
 
 
@@ -196,14 +198,10 @@ load ctx model =
     ( { model | users = Remote.refresh model.users, templates = Remote.refresh model.templates }
     , Cmd.batch
         [ Api.get "users" Api.usersDecoder GotUsers
-        , Api.sendIn (languageOf ctx) { method = "GET", path = "workflow-templates", body = Nothing, key = Nothing } Flow.templatesDecoder GotTemplates
+        , -- The templates and the statuses made from them are named in the language on the screen.
+          Transport.send (Settings.locale ctx.settings) (KlarApi.get (Api.basePath ++ "workflow-templates") Flow.templatesDecoder) GotTemplates
         ]
     )
-
-
-languageOf : Context -> String
-languageOf ctx =
-    Locale.toCode (Settings.locale ctx.settings)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
@@ -220,14 +218,14 @@ update ctx msg model =
             ( { model
                 | users =
                     Remote.settle model.users
-                        (result |> Result.map (List.filter .active >> List.map (\u -> Select.option u.id u.name)) |> Result.mapError Api.failureProblem)
+                        (result |> Result.map (List.filter .active >> List.map (\u -> Select.option u.id u.name)))
               }
             , Cmd.none
             , expired result
             )
 
         GotTemplates result ->
-            ( { model | templates = Remote.settle model.templates (Result.mapError Api.failureProblem result) }, Cmd.none, expired result )
+            ( { model | templates = Remote.settle model.templates result }, Cmd.none, expired result )
 
         FormMsg inner ->
             let
@@ -286,40 +284,32 @@ update ctx msg model =
 
                     Just values ->
                         let
-                            body =
-                                encode values
-
-                            ( key, keys ) =
-                                Api.keyFor body model.keys
+                            ( keys, request ) =
+                                KlarApi.write { method = "POST", url = Api.basePath ++ "projects", body = Just (encode values) } Api.projectDetailDecoder model.keys
                         in
                         ( { model | form = next.state, keys = keys, status = FormLayout.Submitting }
                         , Cmd.batch
                             [ Cmd.map FormMsg next.cmd
-                            , Api.sendIn (languageOf ctx) { method = "POST", path = "projects", body = Just body, key = Just key } Api.projectDetailDecoder Replied
+                            , Transport.send (Settings.locale ctx.settings) request Replied
                             ]
                         , Nothing
                         )
 
-        Replied (Ok detail) ->
-            ( { model | status = FormLayout.Idle, form = Form.markClean model.form, keys = Api.keyDone model.keys }, Cmd.none, Just (Event.Saved detail) )
+        Replied reply ->
+            case Api.settle reply model of
+                ( settled, Ok detail ) ->
+                    ( { settled | status = FormLayout.Idle, form = Form.markClean settled.form }, Cmd.none, Just (Event.Saved detail) )
 
-        Replied (Err failure) ->
-            if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-                let
-                    ( state, cmd ) =
-                        Form.rejected (List.map problemOf (Dict.toList failure.fields)) form model.form
-                in
-                ( { model | form = state, status = FormLayout.Idle }, Cmd.map FormMsg cmd, Nothing )
+                ( settled, Err problem ) ->
+                    if Dict.isEmpty (KlarApi.fields problem) then
+                        ( { settled | status = FormLayout.Failed problem }, Cmd.none, expired (Err problem) )
 
-            else
-                ( { model | status = FormLayout.Failed (Api.failureProblem failure) }
-                , Cmd.none
-                , if failure.status == 401 then
-                    Just Event.Expired
-
-                  else
-                    Nothing
-                )
+                    else
+                        let
+                            ( state, cmd ) =
+                                Form.rejected (List.map problemOf (Dict.toList (KlarApi.fields problem))) form settled.form
+                        in
+                        ( { settled | form = state, status = FormLayout.Idle }, Cmd.map FormMsg cmd, Nothing )
 
 
 problemOf : ( String, String ) -> Form.Problem Step
@@ -351,11 +341,11 @@ problemOf ( field, message ) =
             at (Form.domId fields.members) Members
 
 
-expired : Result Failure a -> Maybe Event
+expired : Result Remote.Problem a -> Maybe Event
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Event.Expired
 
             else

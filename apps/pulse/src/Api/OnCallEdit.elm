@@ -22,7 +22,9 @@ import Api
 import Api.OnCall exposing (Person)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 
 
@@ -112,7 +114,7 @@ scheduleDecoder =
         |> andMap (D.field "warnings" (D.list (D.map2 Gap (D.field "startsAt" Api.moment) (D.field "endsAt" Api.moment))))
 
 
-fetchSchedule : Locale -> Int -> (Result Api.Failure ScheduleDetail -> msg) -> Cmd msg
+fetchSchedule : Locale -> Int -> (Result Remote.Problem ScheduleDetail -> msg) -> Cmd msg
 fetchSchedule l id toMsg =
     Api.get l ("/schedules/" ++ String.fromInt id) scheduleDecoder toMsg
 
@@ -124,8 +126,8 @@ nullable encode value =
 
 {-| Creates the schedule, or replaces the one with this id.
 -}
-saveSchedule : Locale -> String -> Maybe Int -> ScheduleDraft -> (Result Api.Failure ScheduleDetail -> msg) -> Cmd msg
-saveSchedule l key editing d toMsg =
+saveSchedule : Locale -> Maybe Int -> ScheduleDraft -> (KlarApi.Reply ScheduleDetail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+saveSchedule l editing d toMsg =
     let
         layer x =
             E.object
@@ -140,7 +142,6 @@ saveSchedule l key editing d toMsg =
                 ]
     in
     send l
-        key
         "/schedules"
         editing
         (E.object
@@ -156,14 +157,14 @@ saveSchedule l key editing d toMsg =
         toMsg
 
 
-send : Locale -> String -> String -> Maybe Int -> E.Value -> D.Decoder a -> (Result Api.Failure a -> msg) -> Cmd msg
-send l key path editing body decoder toMsg =
+send : Locale -> String -> Maybe Int -> E.Value -> D.Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+send l path editing body decoder toMsg =
     case editing of
         Just id ->
-            Api.send l "PUT" (path ++ "/" ++ String.fromInt id) key (Just body) decoder toMsg
+            Api.send l "PUT" (path ++ "/" ++ String.fromInt id) (Just body) decoder toMsg
 
         Nothing ->
-            Api.send l "POST" path key (Just body) decoder toMsg
+            Api.send l "POST" path (Just body) decoder toMsg
 
 
 
@@ -211,13 +212,13 @@ policyDecoder =
         )
 
 
-fetchPolicy : Locale -> Int -> (Result Api.Failure PolicyDetail -> msg) -> Cmd msg
+fetchPolicy : Locale -> Int -> (Result Remote.Problem PolicyDetail -> msg) -> Cmd msg
 fetchPolicy l id toMsg =
     Api.get l ("/policies/" ++ String.fromInt id) policyDecoder toMsg
 
 
-savePolicy : Locale -> String -> Maybe Int -> PolicyDraft -> (Result Api.Failure PolicyDetail -> msg) -> Cmd msg
-savePolicy l key editing d toMsg =
+savePolicy : Locale -> Maybe Int -> PolicyDraft -> (KlarApi.Reply PolicyDetail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+savePolicy l editing d toMsg =
     let
         level x =
             E.object
@@ -236,7 +237,6 @@ savePolicy l key editing d toMsg =
                 ]
     in
     send l
-        key
         "/policies"
         editing
         (E.object

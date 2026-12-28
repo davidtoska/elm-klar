@@ -4,10 +4,11 @@ module Api.Allocation exposing (Claim, Lane, Options, Place, claimDecoder, optio
 order wants and holds of it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 
 
 {-| `free` is 0 for a warehouse that is only a destination.
@@ -75,16 +76,13 @@ claimDecoder =
 
 {-| One business action; the key is the command id and the Idempotency-Key.
 -}
-send : (String -> String) -> { key : String, kind : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, kind : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope (command.kind ++ "/" ++ command.id ++ "/commands"))
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg

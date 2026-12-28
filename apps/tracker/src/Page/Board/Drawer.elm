@@ -15,13 +15,14 @@ last three comments each in a `ShowMore` cut at 4 lines (plan screen 13). The dr
 one long text would push the rest out of sight; "Open issue" leads to the full page.
 -}
 
-import Api exposing (Comment, Failure, IssueDetail)
+import Api exposing (Comment, IssueDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Board as T
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
@@ -55,8 +56,8 @@ type alias Model =
 
 type Msg
     = DrawerMsg Drawer.Msg
-    | DetailReply Int (Result Failure IssueDetail)
-    | CommentsReply Int (Result Failure (Api.Page Comment))
+    | DetailReply Int (Result Remote.Problem IssueDetail)
+    | CommentsReply Int (Result Remote.Problem (Api.Page Comment))
     | DescriptionMsg ShowMore.Msg
     | CommentMsg Int ShowMore.Msg
     | OpenFull String
@@ -131,11 +132,11 @@ lastThree items =
     List.drop (List.length items - 3) items
 
 
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -163,7 +164,7 @@ update msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }
+                ( { model | detail = Remote.settle model.detail result }
                 , Cmd.map DescriptionMsg (ShowMore.measure model.description)
                 , expiredOf result
                 )
@@ -196,8 +197,8 @@ update msg model =
                             , Nothing
                             )
 
-                    Err _ ->
-                        ( { model | comments = Remote.settle model.comments (Result.mapError Api.failureProblem result |> Result.map (always [])) }
+                    Err problem ->
+                        ( { model | comments = Remote.settle model.comments (Err problem) }
                         , Cmd.none
                         , expiredOf result
                         )

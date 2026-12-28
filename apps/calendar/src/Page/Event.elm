@@ -42,7 +42,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.PageHeader as PageHeader
 import Klar.Recurrence as Recurrence
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Tabs as Tabs
 import Klar.Text as Text
@@ -81,21 +81,21 @@ type alias Model =
 
 
 type Msg
-    = Got Target (Result Api.Failure Detail)
+    = Got Target (Result Problem Detail)
     | TabsMsg (Tabs.Msg Tab)
     | GuestsMsg VirtualList.Msg
     | ReplyMsg Reply.Msg
     | Retry
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { target = Nothing
     , detail = Remote.NotAsked
     , tabs = Tabs.init "event-tabs" DetailsTab
     , guests = VirtualList.init "event-guests"
     , guestRows = Array.empty
-    , reply = Reply.init ""
+    , reply = Reply.init seed
     }
 
 
@@ -109,7 +109,7 @@ enter target model =
         , tabs = Tabs.setActive DetailsTab model.tabs
         , guests = VirtualList.reset model.guests
         , guestRows = Array.empty
-        , reply = Reply.init ""
+        , reply = Reply.again "" model.reply
       }
     , EventDetail.get target (Got target)
     )
@@ -121,12 +121,12 @@ update ctx msg model =
         Got target result ->
             if model.target == Just target then
                 ( { model
-                    | detail = Remote.settle model.detail (Result.mapError Api.toProblem result)
+                    | detail = Remote.settle model.detail result
                     , reply =
                         -- Read again after an answer: what is typed or chosen stays.
                         case Remote.toMaybe model.detail of
                             Nothing ->
-                                Reply.init (result |> Result.map .comment |> Result.withDefault "")
+                                Reply.again (result |> Result.map .comment |> Result.withDefault "") model.reply
 
                             Just _ ->
                                 model.reply
@@ -171,12 +171,7 @@ update ctx msg model =
                     ( next
                     , Cmd.none
                     , [ Notify Theme.Danger
-                            (if failure.message == "" then
-                                ReplyCopy.answerFailed (Context.locale ctx)
-
-                             else
-                                failure.message
-                            )
+                            (Api.serverText failure |> Maybe.withDefault (ReplyCopy.answerFailed (Context.locale ctx)))
                       ]
                     )
 

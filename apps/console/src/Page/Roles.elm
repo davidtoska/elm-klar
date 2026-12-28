@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
@@ -35,6 +36,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.Roles.Draft as Draft exposing (Draft)
 import Route
+import Transport
 import Ui
 
 
@@ -62,22 +64,22 @@ type alias Model =
     , newBase : Select.State Int
     , newErrors : Dict String String
     , newBusy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Matrix)
+    = Got Int (Result Remote.Problem Matrix)
     | Retry
     | MatrixMsg PermissionMatrix.Msg
     | CellsChanged (List (PermissionMatrix.Change Role String))
     | Save
     | Discard
-    | Impacted (Result Api.Failure Impact)
+    | Impacted (Result Remote.Problem Impact)
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | Cancel
-    | Saved (Result Api.Failure Matrix)
+    | Saved (KlarApi.Reply Matrix)
     | OpenNew
     | NewMsg Modal.Msg
     | CloseNew
@@ -85,7 +87,7 @@ type Msg
     | DescriptionInput String
     | BaseMsg (Select.Msg Int)
     | CreateRole
-    | Created (Result Api.Failure Role)
+    | Created (KlarApi.Reply Role)
 
 
 init : Model
@@ -105,7 +107,7 @@ init =
     , newBase = Select.init "new-role-base"
     , newErrors = Dict.empty
     , newBusy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -121,15 +123,7 @@ path tenantId =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context tenantId =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId ++ "/matrix"
-        , key = ""
-        , body = Nothing
-        , decoder = Roles.matrixDecoder
-        , toMsg = Got tenantId
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path tenantId ++ "/matrix") Roles.matrixDecoder) (Got tenantId)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -140,7 +134,7 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys }
+                { init | tenantId = tenantId, keys = KlarApi.keys "" }
     in
     ( { base
         | matrix = Remote.refresh base.matrix
@@ -156,18 +150,18 @@ enter context tenantId model =
     )
 
 
-failed : Api.Failure -> List Out
+failed : Remote.Problem -> List Out
 failed failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
         []
 
 
-refused : Api.Failure -> Model -> Model
-refused failure model =
-    { model | alert = Just ( Theme.Danger, failure.message ) }
+refused : Locale -> Remote.Problem -> Model -> Model
+refused locale failure model =
+    { model | alert = Just ( Theme.Danger, Api.message locale failure ) }
 
 
 {-| The matrix as it is on the server now, with the changes that are still changes on top. When none is left, or a role is gone, the page says so.
@@ -323,11 +317,11 @@ update context msg model =
                         ( received locale matrix model, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | matrix = Remote.settle model.matrix (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | matrix = Remote.settle model.matrix (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | matrix = Remote.refresh model.matrix }, fetch context model.tenantId, [] )
@@ -361,15 +355,7 @@ update context msg model =
 
                     else
                         ( { model | asking = True, alert = Nothing }
-                        , Api.request
-                            { locale = locale
-                            , method = "POST"
-                            , path = path model.tenantId ++ "/matrix/impact"
-                            , key = ""
-                            , body = Just (Roles.encodeChanges rows)
-                            , decoder = Roles.impactDecoder
-                            , toMsg = Impacted
-                            }
+                        , Transport.send locale (KlarApi.query (path model.tenantId ++ "/matrix/impact") (Roles.encodeChanges rows) Roles.impactDecoder) Impacted
                         , []
                         )
 
@@ -389,8 +375,8 @@ update context msg model =
                     )
 
                 ( Err failure, _ ) ->
-                    ( refused failure { model | asking = False }
-                    , if failure.status == 404 then
+                    ( refused locale failure { model | asking = False }
+                    , if Remote.kind failure == Remote.notFound then
                         fetch context model.tenantId
 
                       else
@@ -423,29 +409,27 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                Context.write context
+                                    { method = "PUT", url = path model.tenantId ++ "/matrix", body = Just (Roles.encodeChanges rows) }
+                                    Roles.matrixDecoder
+                                    model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                        , Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = path model.tenantId ++ "/matrix"
-                            , key = key
-                            , body = Just (Roles.encodeChanges rows)
-                            , decoder = Roles.matrixDecoder
-                            , toMsg = Saved
-                            }
+                        , Transport.send locale request Saved
                         , []
                         )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Saved result ->
+        Saved reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok matrix ->
@@ -461,12 +445,12 @@ update context msg model =
                             Api.changedMeanwhile Roles.matrixDecoder failure
 
                         ( closed, cmd, _ ) =
-                            closeDialog (Maybe.map (received locale) latest |> Maybe.withDefault identity |> (\show -> show (refused failure settled)))
+                            closeDialog (Maybe.map (received locale) latest |> Maybe.withDefault identity |> (\show -> show (refused locale failure settled)))
                     in
                     ( closed
                     , Cmd.batch
                         [ cmd
-                        , if latest == Nothing && (failure.status == 409 || failure.status == 404) then
+                        , if latest == Nothing && List.member (Remote.kind failure) [ Remote.conflict, Remote.notFound ] then
                             fetch context model.tenantId
 
                           else
@@ -480,7 +464,7 @@ update context msg model =
                 ( dialog, cmd ) =
                     Modal.open "roles-new" model.newDialog
             in
-            ( { model | newDialog = dialog, newName = "", newDescription = "", newErrors = Dict.empty, newBusy = False, newBase = defaultBase model }
+            ( { model | newDialog = dialog, newName = "", newDescription = "", newErrors = Dict.empty, newBusy = False, newBase = defaultBase model, keys = KlarApi.keys "" }
             , Cmd.map NewMsg cmd
             , []
             )
@@ -518,33 +502,34 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = path model.tenantId
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "name", Encode.string model.newName )
+                                        , ( "description", Encode.string model.newDescription )
+                                        , ( "baseRoleId", Encode.int (Maybe.withDefault 0 (Select.value model.newBase)) )
+                                        ]
+                                    )
+                            }
+                            (Decode.field "role" Roles.roleDecoder)
+                            model.keys
                 in
                 ( { model | newBusy = True, keys = keys, newErrors = Dict.empty }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = path model.tenantId
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "name", Encode.string model.newName )
-                                , ( "description", Encode.string model.newDescription )
-                                , ( "baseRoleId", Encode.int (Maybe.withDefault 0 (Select.value model.newBase)) )
-                                ]
-                            )
-                    , decoder = Decode.field "role" Roles.roleDecoder
-                    , toMsg = Created
-                    }
+                , Transport.send locale request Created
                 , []
                 )
 
-        Created result ->
+        Created reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, newBusy = False }
+                    { model | keys = keys, newBusy = False }
             in
             case result of
                 Ok role ->
@@ -558,10 +543,10 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | newErrors = failure.fields }
+                    ( { settled | newErrors = KlarApi.fields failure }
                     , Cmd.none
-                    , if failure.status == 422 then
-                        Context.refused [ ( "name", "new-role-name" ), ( "description", "new-role-description" ), ( "baseRoleId", "new-role-base" ) ] failure
+                    , if Remote.kind failure == Remote.validation then
+                        Context.refused locale [ ( "name", "new-role-name" ), ( "description", "new-role-description" ), ( "baseRoleId", "new-role-base" ) ] failure
 
                       else
                         failed failure

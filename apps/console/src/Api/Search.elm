@@ -4,10 +4,12 @@ module Api.Search exposing (Answer, Hit, decoder, hitHref, request)
 only what the caller may read. The palette and the Search page both ask through here.
 -}
 
-import Api
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Route
+import Transport
 import Url
 
 
@@ -80,14 +82,6 @@ hitHref hit =
             Route.href (Route.Tenant hit.id)
 
 
-request : Locale -> String -> (Result Api.Failure Answer -> msg) -> Cmd msg
-request locale text toMsg =
-    Api.request
-        { locale = locale
-        , method = "GET"
-        , path = "/api/search?q=" ++ Url.percentEncode text
-        , key = ""
-        , body = Nothing
-        , decoder = decoder
-        , toMsg = toMsg
-        }
+request : Locale -> String -> (Result Remote.Problem Answer -> msg) -> Cmd msg
+request locale text =
+    Transport.send locale (KlarApi.get ("/api/search?q=" ++ Url.percentEncode text) decoder)

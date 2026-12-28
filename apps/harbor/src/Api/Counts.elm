@@ -4,10 +4,11 @@ module Api.Counts exposing (Count, CountRow, Line, Posted, decoder, enter, row)
 `variance` and `value` are missing while the server keeps the count blind for the reader.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Event, Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 
 
 {-| `value` is minor units of NOK. `by` is the name of the person who counted the line.
@@ -52,21 +53,18 @@ type alias Count =
     }
 
 
-enter : (String -> String) -> { key : String, id : String, revision : Int, lines : List ( String, Maybe Int ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+enter : (String -> String) -> { key : String, id : String, revision : Int, lines : List ( String, Maybe Int ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 enter scope command toMsg =
     let
         line ( batch, counted ) =
             E.object [ ( "batch", E.string batch ), ( "counted", Maybe.map E.int counted |> Maybe.withDefault E.null ) ]
     in
-    Api.command command.key
+    Api.repeatable command.key
         (scope ("counts/" ++ command.id ++ "/commands"))
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string "enter" )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list line command.lines)) ) ] )
-            ]
-        )
+        [ ( "action", E.string "enter" )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list line command.lines)) ) ] )
+        ]
         Api.Records.outcomeDecoder
         toMsg
 

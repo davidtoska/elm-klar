@@ -5,13 +5,11 @@ each kind, from `GET /api/search`. The text is in the address (`/search?q=nygaar
 link, Back and a reload bring the same search back.
 -}
 
-import Api exposing (Failure)
 import Api.Employee exposing (Employee)
 import Api.Home as Home exposing (SearchResult)
 import Context exposing (Context, Out(..))
 import Copy.Leave as C
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -37,7 +35,7 @@ type alias Model =
 
 type Msg
     = InputMsg SearchInput.Msg
-    | Got String (Result Failure SearchResult)
+    | Got String (Result Remote.Problem SearchResult)
     | Retry
 
 
@@ -109,7 +107,7 @@ update ctx msg model =
 
         Got text result ->
             if text == model.asked then
-                ( { model | result = Ui.settle model.result result }, Cmd.none, onlyIf (Ui.expired result) SessionEnded )
+                ( { model | result = Remote.settle model.result result }, Cmd.none, onlyIf (Ui.expired result) SessionEnded )
 
             else
                 ( model, Cmd.none, [] )

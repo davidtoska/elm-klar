@@ -7,7 +7,7 @@ the server refuses below the vehicle's. A scheduled order that hits a published 
 exceptions it opened. Cancelling asks first, since a cancelled work order cannot be opened again.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.WorkOrders as WorkOrders exposing (Detail)
 import Context exposing (Context)
 import Copy.WorkOrders as Words
@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -53,16 +54,14 @@ type alias Model =
     , to : DatePicker.State
     , saving : Bool
     , asking : Bool
-    , problem : Maybe Failure
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , problem : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     , flash : Maybe String
     }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
+    = GotDetail (Result Remote.Problem Detail)
     | RetryDetail
     | LinesMsg Table.Msg
     | OdometerMsg NumberInput.Msg
@@ -80,7 +79,7 @@ type Msg
     | DrawerMsg Drawer.Msg
     | FromMsg DatePicker.Msg
     | ToMsg DatePicker.Msg
-    | Acted (Result Failure Detail)
+    | Acted (KlarApi.Reply Detail)
 
 
 open : String -> Maybe String -> Int -> ( Model, Cmd Msg )
@@ -97,9 +96,7 @@ open seed flash id =
       , saving = False
       , asking = False
       , problem = Nothing
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       , flash = flash
       }
     , load id
@@ -111,18 +108,14 @@ load id =
     Api.get ("/api/work-orders/" ++ String.fromInt id) WorkOrders.detailDecoder GotDetail
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotDetail (Err f) ->
             Just f
 
-        Acted (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+        Acted reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -132,7 +125,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none )
 
         RetryDetail ->
             ( { model | detail = Remote.refresh model.detail }, load model.id )
@@ -218,7 +211,7 @@ update ctx msg model =
                                 DatePicker.value >> Maybe.map Date.toIso >> Maybe.withDefault ""
 
                             ( next, cmd ) =
-                                send model d [ ( "status", E.string "scheduled" ), ( "fromOn", E.string (iso model.from) ), ( "toOn", E.string (iso model.to) ) ]
+                                send ctx model d [ ( "status", E.string "scheduled" ), ( "fromOn", E.string (iso model.from) ), ( "toOn", E.string (iso model.to) ) ]
                         in
                         ( { next | saving = True }, cmd )
 
@@ -231,7 +224,7 @@ update ctx msg model =
                     if model.asking then
                         case NumberInput.value model.odometer of
                             Just km ->
-                                send model d [ ( "status", E.string "done" ), ( "odometerKm", E.int (round km) ) ]
+                                send ctx model d [ ( "status", E.string "done" ), ( "odometerKm", E.int (round km) ) ]
 
                             Nothing ->
                                 ( { model | odometer = NumberInput.setValue (Just (toFloat d.vehicleKm)) model.odometer }, Cmd.none )
@@ -245,7 +238,7 @@ update ctx msg model =
         Act status ->
             case Remote.toMaybe model.detail of
                 Just d ->
-                    send
+                    send ctx
                         (if status == "cancelled" then
                             { model | dialog = ConfirmDialog.setBusy model.dialog }
 
@@ -258,58 +251,64 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
-        Acted (Ok d) ->
-            let
-                ( drawer, closing ) =
-                    Drawer.close model.drawer
+        Acted reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok d ) ->
+                    acted ctx d { model | keys = keys }
 
-                ( dialog, dialogCmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model
-                | detail = Remote.Loaded d
-                , drawer = drawer
-                , dialog = dialog
-                , saving = False
-                , asking = False
-                , problem = Nothing
-                , attempt = Nothing
-                , flash =
-                    if List.isEmpty d.opened then
-                        Nothing
+                ( keys, Err f ) ->
+                    let
+                        answered =
+                            { model | saving = False, keys = keys }
+                    in
+                    if ConfirmDialog.isOpen model.dialog then
+                        ( { answered | dialog = ConfirmDialog.setFailed f model.dialog }, Cmd.none )
 
                     else
-                        Just (Words.opened ctx.locale d.opened)
-              }
-            , Cmd.batch
-                [ Cmd.map DrawerMsg closing
-                , Cmd.map DialogMsg dialogCmd
+                        ( { answered | problem = Just f }
+                        , if model.asking && Dict.member "odometerKm" (KlarApi.fields f) then
+                            Klar.focus odometerId Focused
 
-                -- the button of a step that is taken is gone
-                , if Maybe.map .actions (Remote.toMaybe model.detail) == Just d.actions then
-                    Cmd.none
+                          else
+                            Refused.focus [ ( "fromOn", "workorder-from" ), ( "toOn", "workorder-to" ) ] Focused f
+                        )
 
-                  else
-                    Klar.focus "workorder-detail" Focused
-                ]
-            )
 
-        Acted (Err f) ->
-            let
-                answered =
-                    { model | saving = False, attempt = Ui.attemptAnswered (Just f) model.attempt }
-            in
-            if ConfirmDialog.isOpen model.dialog then
-                ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog }, Cmd.none )
+acted : Context -> Detail -> Model -> ( Model, Cmd Msg )
+acted ctx d model =
+    let
+        ( drawer, closing ) =
+            Drawer.close model.drawer
+
+        ( dialog, dialogCmd ) =
+            ConfirmDialog.close model.dialog
+    in
+    ( { model
+        | detail = Remote.Loaded d
+        , drawer = drawer
+        , dialog = dialog
+        , saving = False
+        , asking = False
+        , problem = Nothing
+        , flash =
+            if List.isEmpty d.opened then
+                Nothing
 
             else
-                ( { answered | problem = Just f }
-                , if model.asking && Dict.member "odometerKm" f.fields then
-                    Klar.focus odometerId Focused
+                Just (Words.opened ctx.locale d.opened)
+      }
+    , Cmd.batch
+        [ Cmd.map DrawerMsg closing
+        , Cmd.map DialogMsg dialogCmd
 
-                  else
-                    Refused.focus [ ( "fromOn", "workorder-from" ), ( "toOn", "workorder-to" ) ] Focused f
-                )
+        -- the button of a step that is taken is gone
+        , if Maybe.map .actions (Remote.toMaybe model.detail) == Just d.actions then
+            Cmd.none
+
+          else
+            Klar.focus "workorder-detail" Focused
+        ]
+    )
 
 
 closeSchedule : Model -> ( Model, Cmd Msg )
@@ -336,18 +335,17 @@ odometerId =
     "workorder-odometer"
 
 
-send : Model -> Detail -> List ( String, E.Value ) -> ( Model, Cmd Msg )
-send model d extra =
-    let
-        body =
-            E.object (( "version", E.int d.row.version ) :: extra)
-
-        ( key, attempt ) =
-            Ui.attemptKey (model.seed ++ "-wo-status-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-    in
-    ( { model | counter = model.counter + 1, attempt = attempt, problem = Nothing }
-    , Api.send "POST" ("/api/work-orders/" ++ String.fromInt model.id ++ "/status") (Just key) (Just body) WorkOrders.detailDecoder Acted
-    )
+send : Context -> Model -> Detail -> List ( String, E.Value ) -> ( Model, Cmd Msg )
+send ctx model d extra =
+    Api.write ctx.locale
+        { method = "POST"
+        , url = "/api/work-orders/" ++ String.fromInt model.id ++ "/status"
+        , body = Just (E.object (( "version", E.int d.row.version ) :: extra))
+        }
+        WorkOrders.detailDecoder
+        Acted
+        model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys, problem = Nothing })
 
 
 view : Context -> List String -> Model -> Html Msg
@@ -398,7 +396,7 @@ view ctx permissions model =
                     [ Html.text "" ]
             , case model.problem of
                 Just f ->
-                    if model.asking && Dict.member "odometerKm" f.fields then
+                    if model.asking && Dict.member "odometerKm" (KlarApi.fields f) then
                         [ Html.text "" ]
 
                     else
@@ -413,7 +411,7 @@ view ctx permissions model =
                         , NumberInput.suffixText "km"
                         , NumberInput.min 0
                         , NumberInput.decimals 0
-                        , NumberInput.errorMaybe (model.problem |> Maybe.andThen (\f -> Dict.get "odometerKm" f.fields))
+                        , NumberInput.errorMaybe (model.problem |> Maybe.andThen (\f -> Dict.get "odometerKm" (KlarApi.fields f)))
                         , NumberInput.settings ctx.settings
                         ]
                         model.odometer
@@ -472,12 +470,12 @@ overlays ctx model =
             Words.word ctx.locale
 
         fieldError name =
-            model.problem |> Maybe.andThen (\f -> Dict.get name f.fields)
+            model.problem |> Maybe.andThen (\f -> Dict.get name (KlarApi.fields f))
 
         general =
             case model.problem of
                 Just f ->
-                    if Dict.isEmpty f.fields then
+                    if Dict.isEmpty (KlarApi.fields f) then
                         [ Ui.failureAlert ctx.settings f ]
 
                     else

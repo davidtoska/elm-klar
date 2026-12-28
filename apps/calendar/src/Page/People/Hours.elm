@@ -1,28 +1,29 @@
-module Page.People.Hours exposing (Model, Msg, Result_(..), fill, init, isDirty, refused, stored, update, view)
+module Page.People.Hours exposing (Model, Msg, Result_(..), again, fill, init, isDirty, left, refused, stored, update, view)
 
 {-| A person's own working hours: rows of weekday, from and to. The rows are the form's; the version
 they were read at goes with the save, so that hours changed in another window are not overwritten.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.People as People exposing (Detail)
-import Api.Write as Write
-import Context exposing (Context)
+import Context exposing (Context, Out)
 import Copy.People as Copy
 import Html exposing (Html)
-import Json.Decode as Decode exposing (Decoder)
+import Json.Decode exposing (Decoder)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Problem)
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Left as Left
 import Page.People.HourRows as HourRows
-import WriteKey
 
 
 type alias Fields =
@@ -44,14 +45,14 @@ type alias Model =
     { form : Form.State ()
     , version : Int
     , elsewhere : Bool
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure Detail)
+    | Saved Submission.Ticket (KlarApi.Reply Detail)
     | ShowSaved
     | Told
 
@@ -65,9 +66,18 @@ type Result_
     | ReadAgain
 
 
+{-| The settings and the page of a person hold one each, and each gives a seed of its own.
+-}
 init : String -> Model
-init person =
-    { form = Form.init form, version = 0, elsewhere = False, keys = WriteKey.init ("hours-" ++ person) }
+init seed =
+    { form = Form.init form, version = 0, elsewhere = False, keys = KlarApi.keys (seed ++ "-hours") }
+
+
+{-| The hours of another person: nothing in the form yet; the keys of the writes go on.
+-}
+again : Model -> Model
+again model =
+    { model | form = Form.init form, version = 0, elsewhere = False }
 
 
 isDirty : Model -> Bool
@@ -99,26 +109,26 @@ load detail model =
 the page has `told` it in an alert with a way on ("Save again ..."), since no field is wrong; else the
 words of the server, without a field.
 -}
-refused : Bool -> Locale.Locale -> Failure -> Submission.Error
+refused : Bool -> Locale.Locale -> Problem -> Submission.Error
 refused told l failure =
-    if failure.status /= 409 then
-        Api.toSubmission failure
+    if Remote.kind failure /= Remote.conflict then
+        KlarApi.submissionError failure
 
     else if told then
         Submission.Rejected []
 
     else
-        Submission.Rejected [ { field = "", message = Api.message l (Api.toProblem failure) } ]
+        Submission.Rejected [ { field = "", message = Api.message l failure } ]
 
 
 {-| The record as it is stored now, when a save was refused because somebody else changed it.
 -}
-stored : Decoder a -> Result Failure b -> Maybe a
+stored : Decoder a -> Result Problem b -> Maybe a
 stored decoder result =
     case result of
         Err failure ->
-            if failure.status == 409 then
-                Decode.decodeString decoder failure.current |> Result.toMaybe
+            if Remote.kind failure == Remote.conflict then
+                Remote.extension "current" decoder failure
 
             else
                 Nothing
@@ -149,33 +159,36 @@ update ctx saved msg model =
                 Just request ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now (Saved request.ticket) (People.saveHours ctx.user.email model.version (List.map HourRows.hourOf request.values.hours)) model.keys
+                            Api.write (People.saveHours ctx.user.email model.version (List.map HourRows.hourOf request.values.hours)) (Saved request.ticket) model.keys
                     in
                     ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Quiet )
 
                 Nothing ->
                     ( next, Cmd.map FormMsg attempt.cmd, Quiet )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (refused True l)) form model.form
 
                 next =
-                    { model | form = state }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok detail ->
-                    ( { next | version = detail.version, elsewhere = False, keys = WriteKey.confirm model.keys }, Cmd.map FormMsg cmd, Changed detail )
+                    ( { next | version = detail.version, elsewhere = False }, Cmd.map FormMsg cmd, Changed detail )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         ( { next | elsewhere = True }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "hours-elsewhere" Told ], ReadAgain )
 
                     else
                         ( next
                         , Cmd.map FormMsg cmd
-                        , if failure.status == 401 then
+                        , if KlarApi.sessionEnded failure then
                             Lost
 
                           else
@@ -194,6 +207,18 @@ update ctx saved msg model =
 
         Told ->
             ( model, Cmd.none, Quiet )
+
+
+{-| The answer to a save of hours whose page was left before it came.
+-}
+left : Locale -> Msg -> List Out
+left l msg =
+    case msg of
+        Saved _ reply ->
+            KlarApi.settle reply (KlarApi.keys "") |> Tuple.second |> Left.answered l (\_ -> Copy.saved l)
+
+        _ ->
+            []
 
 
 view : Context -> Model -> Html Msg

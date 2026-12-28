@@ -1,13 +1,11 @@
-module Page.Releases.Form exposing (Fields, Values, body, clashes, fields, fill, form, problem, rebase, view)
+module Page.Releases.Form exposing (Fields, Values, body, clashes, fields, fill, form, rebase, view)
 
 {-| The declared form of a release, for a new one and for an edit.
 -}
 
-import Api exposing (Failure)
 import Api.Releases exposing (Release)
 import Copy
 import Copy.Releases as T
-import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Button as Button
@@ -110,17 +108,6 @@ body v =
     , ( "targetDate", E.string (Maybe.map Date.toIso v.targetDate |> Maybe.withDefault "") )
     , ( "notes", E.string (Maybe.withDefault "" v.notes) )
     ]
-
-
-{-| What a failed save says to the form: messages on their fields, or the failure with its retry.
--}
-problem : Failure -> Submission.Error
-problem failure =
-    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
-
-    else
-        Submission.Failed (Api.failureProblem failure)
 
 
 {-| The form; `extra` stands under the notes (the button that drafts them).

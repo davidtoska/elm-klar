@@ -61,7 +61,7 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    Bulk rule (S17, 16 Dec 2026): bulk is no longer all or nothing. An issue that cannot take the
    change is skipped and reported (`skipped: [{reason, count, sampleKeys}]`); the rest change in
    one transaction. Body `{ target: { ids } | { matching, except }, set, dryRun }`; a top-level
-   `ids` or `patch` is 422. At most 5 000 issues (422 `tooMany`). `POST /api/issues/bulk/preview`
+   `ids` or `patch` is 422. At most 5 000 issues (422 `tooMany`, with the number in `matches`). `POST /api/issues/bulk/preview`
    is the query form (writes nothing); `POST /api/bulk/{id}/undo` restores the issues whose changed
    fields nobody touched since. Delete is soft (`deleted_at`); `POST /api/issues/{id}/restore`.
 4. Issue detail: fields, parent epic and children, attachments (E5: at most 10 of 2 MB, `UploadQueue` and download links), comments (Markdown), activity history  [built, S12
@@ -114,7 +114,7 @@ into `Copy.elm`, `Copy/Project.elm` and `Copy/Sprint.elm`.
 
 ## Data model
 
-- `workspaces`, `users` (role of five, title, colour, version, deactivated_at, password hash), `preferences` (one JSON object), `meta` (migration 5)
+- `workspaces`, `users` (role of five, title, colour, version, deactivated_at, password hash), `meta` (migration 5)
 - `projects` (key such as `WEB`, lead, counter for issue numbers)
 - `workflow_statuses` per project (key, name, category todo/doing/done, position)
 - `sprints` (project, state planned/active/closed, start, end, capacity in points)
@@ -126,6 +126,7 @@ into `Copy.elm`, `Copy/Project.elm` and `Copy/Sprint.elm`.
 - `saved_views` (a name and a stored filter, personal or shared)
 - `klar_audit` (klar-go: every write, with the request method and path in `detail`; copied from `audit_log` by migration 11)
 - `klar_idempotency` and `klar_sessions` (klar-go; copied from `idempotency` and `sessions` by migration 11)
+- `klar_preferences` (klar-go: one JSON object per user; copied from `preferences` by migration 16)
 
 Domain rules: an issue number is unique per project; a parent must be an epic of the same
 project; an epic has no parent and cannot be closed while a child is open; a sprint must be
@@ -137,7 +138,7 @@ estimate is 0 to 100 points; status must exist in the project's workflow.
 JSON under `/api` (14 Dec 2026: was `/api/v1`). Cookie session (`tracker_session`, HttpOnly,
 SameSite Strict, 12 hours, expired rows deleted at sign-in); a write with an `Origin` that is not this server is 403, and a body that is not JSON is 415. Every POST, PUT and DELETE (except sign-in and
 sign-out) needs `Idempotency-Key`; a repeat returns the stored response with
-`Idempotent-Replay: true` (the demo switch `POST /api/demo-session`, only with `--demo`, takes no key), the same key with another body is a 422. Lists take `page`,
+`Idempotent-Replay: true` (the demo switch `POST /api/demo-session`, only with `--demo`, takes no key), the same key with another body is a 422. A write with a new key that asks for what is so already changes nothing: no audit row, no new version. Lists take `page`,
 `pageSize`, `sort`, `dir` and filters, and answer `{items, total, page, pageSize}`.
 Errors are `{code, message, fields}` with camelCase codes and a message per field name (422
 `validation`, 409 `conflict` with the current record, 403 `forbidden`, 404 `notFound`). Lists answer

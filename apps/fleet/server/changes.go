@@ -3,14 +3,19 @@ package main
 import "strconv"
 
 // changes is GET /api/changes?since=<audit id> (COMMON 1.17): the newest audit id, the entities
-// that changed after `since`, and the server's clock. One indexed read; the client asks every
-// ten seconds and refreshes the pages that show a named entity.
+// that changed after `since`, the server's clock, and how many of the caller's notifications are
+// unread and which is the newest. The client asks every ten seconds, refreshes the pages that show a
+// named entity, and asks for the inbox when it shows anything else than these two numbers.
 func (s *Server) changes(c *Ctx) (any, error) {
 	var latest int64
 	if err := c.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM klar_audit").Scan(&latest); err != nil {
 		return nil, err
 	}
-	out := map[string]any{"latest": latest, "now": c.now().UnixMilli()}
+	unread, newest, err := c.Unread()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"latest": latest, "now": c.now().UnixMilli(), "unread": unread, "newestNotification": newest}
 	entities := []string{}
 	out["entities"] = entities
 	raw := c.Param("since")
@@ -38,11 +43,6 @@ func (s *Server) changes(c *Ctx) (any, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	if fresh, err := newNotifications(c.db, c.u.ID, since); err != nil {
-		return nil, err
-	} else if fresh {
-		entities = append(entities, "notification")
 	}
 	out["entities"] = entities
 	return out, nil

@@ -12,9 +12,9 @@ import Context exposing (Context, Out(..))
 import Copy.Errors as Copy
 import Copy.Incidents as Incidents
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -24,6 +24,7 @@ import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -50,20 +51,20 @@ type alias Model =
     , split : SplitButton.State
     , viewer : JsonViewer.State
     , busy : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Detail)
-    | GotPeople (Result Api.Failure (List (Select.Option Int)))
+    = Got (Result Remote.Problem Detail)
+    | GotPeople (Result Remote.Problem (List (Select.Option Int)))
     | Retry
     | RetryPeople
     | SplitMsg SplitButton.Msg
     | Decide String Bool
-    | Decided String String (Result Api.Failure Detail)
+    | Decided String String (KlarApi.Reply Detail)
     | AssigneeMsg (Select.Msg Int)
-    | Assigned (Result Api.Failure Detail)
+    | Assigned (KlarApi.Reply Detail)
     | ViewerMsg JsonViewer.Msg
     | Focused
 
@@ -81,7 +82,7 @@ init ctx id =
       , split = SplitButton.init "error-decide"
       , viewer = JsonViewer.init "error-event" |> JsonViewer.expandAll
       , busy = False
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , Cmd.batch
         [ Errors.get l id Got
@@ -120,16 +121,13 @@ update ctx msg model =
     let
         l =
             Settings.locale ctx.settings
-
-        key =
-            ctx.keySeed ++ "-error-" ++ String.fromInt model.counter
     in
     case msg of
         Got (Ok detail) ->
             ( show detail model, Cmd.none, [] )
 
         Got (Err failure) ->
-            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, Teams.ended failure )
+            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, Teams.ended failure )
 
         GotPeople result ->
             Api.settle model.people result
@@ -160,25 +158,17 @@ update ctx msg model =
                         ( model, Cmd.none, [] )
 
                     else
-                        ( { model | busy = True, counter = model.counter + 1 }
-                        , Errors.patch l key d.row [ ( "status", E.string status ), ( "inNextDeploy", E.bool inNext ) ] (Decided d.row.status status)
-                        , []
-                        )
+                        let
+                            ( keys, cmd ) =
+                                Errors.patch l d.row [ ( "status", E.string status ), ( "inNextDeploy", E.bool inNext ) ] (Decided d.row.status status) model.keys
+                        in
+                        ( { model | busy = True, keys = keys }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Decided before status (Ok detail) ->
-            ( show detail { model | counter = model.counter + 1 }
-              -- a choice in the menu takes the arrow of the button with it: only Reopen is left
-            , Klar.focus "error-decide-main" Focused
-            , [ Undoable (Copy.done l status 1)
-                    { key = key ++ "-undo", path = "/errors/bulk", body = E.object [ ( "status", E.string before ), ( "ids", E.list E.int [ model.id ] ) ] }
-              ]
-            )
-
-        Decided _ _ (Err failure) ->
-            refused ctx failure model
+        Decided before status reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> decided ctx l before status result { model | keys = keys })
 
         AssigneeMsg inner ->
             let
@@ -197,22 +187,17 @@ update ctx msg model =
                         ( next, Cmd.map AssigneeMsg cmd, [] )
 
                     else
-                        ( { next | busy = True, counter = model.counter + 1 }
-                        , Cmd.batch [ Cmd.map AssigneeMsg cmd, Errors.patch l key d.row [ ( "assigneeId", E.int (Maybe.withDefault 0 now) ) ] Assigned ]
-                        , []
-                        )
+                        let
+                            ( keys, sent ) =
+                                Errors.patch l d.row [ ( "assigneeId", E.int (Maybe.withDefault 0 now) ) ] Assigned model.keys
+                        in
+                        ( { next | busy = True, keys = keys }, Cmd.batch [ Cmd.map AssigneeMsg cmd, sent ], [] )
 
                 Nothing ->
                     ( next, Cmd.map AssigneeMsg cmd, [] )
 
-        Assigned (Ok detail) ->
-            ( show detail model
-            , Cmd.none
-            , [ Notify Theme.Success (Maybe.map (Tuple.second >> Copy.assigned l) detail.row.assignee |> Maybe.withDefault (Copy.unassigned l)) ]
-            )
-
-        Assigned (Err failure) ->
-            refused ctx failure model
+        Assigned reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> assigned ctx l result { model | keys = keys })
 
         Focused ->
             ( model, Cmd.none, [] )
@@ -221,16 +206,45 @@ update ctx msg model =
             JsonViewer.update inner model.viewer |> (\( viewer, cmd ) -> ( { model | viewer = viewer }, Cmd.map ViewerMsg cmd, [] ))
 
 
+assigned : Context -> Locale -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, List Out )
+assigned ctx l result model =
+    case result of
+        Ok detail ->
+            ( show detail model
+            , Cmd.none
+            , [ Notify Theme.Success (Maybe.map (Tuple.second >> Copy.assigned l) detail.row.assignee |> Maybe.withDefault (Copy.unassigned l)) ]
+            )
+
+        Err failure ->
+            refused ctx failure model
+
+
+decided : Context -> Locale -> String -> String -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, List Out )
+decided ctx l before status result model =
+    case result of
+        Ok detail ->
+            ( show detail model
+              -- a choice in the menu takes the arrow of the button with it: only Reopen is left
+            , Klar.focus "error-decide-main" Focused
+            , [ Undoable (Copy.done l status 1)
+                    { path = "/errors/bulk", body = E.object [ ( "status", E.string before ), ( "ids", E.list E.int [ model.id ] ) ] }
+              ]
+            )
+
+        Err failure ->
+            refused ctx failure model
+
+
 {-| After a conflict the group is shown as the other person left it, so a second press decides about that.
 -}
-refused : Context -> Api.Failure -> Model -> ( Model, Cmd Msg, List Out )
+refused : Context -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
 refused ctx failure model =
-    case Maybe.andThen (D.decodeValue Errors.detailDecoder >> Result.toMaybe) failure.current of
+    case Remote.extension "current" Errors.detailDecoder failure of
         Just detail ->
             ( show detail model, Cmd.none, [ Notify Theme.Warning (Copy.changed (Settings.locale ctx.settings)) ] )
 
         Nothing ->
-            ( { model | busy = False }, Cmd.none, Teams.ended failure ++ [ Notify Theme.Danger failure.message ] )
+            ( { model | busy = False }, Cmd.none, Teams.ended failure ++ [ Notify Theme.Danger (Api.explain (Settings.locale ctx.settings) failure) ] )
 
 
 

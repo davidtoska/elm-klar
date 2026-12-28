@@ -6,7 +6,6 @@ module Page.Features exposing (Model, Msg, enter, init, overlays, update, view)
 environment with the variation, the reason and the bucket, and "Add override" on each row.
 -}
 
-import Api
 import Api.FlagExtras as Extras exposing (Feature, StaffRow)
 import Context exposing (Context, Out(..))
 import Copy.FlagExtras as Texts
@@ -14,7 +13,7 @@ import Copy.Flags as Flags
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Klar.Badge as Badge
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -27,9 +26,9 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Transport
 import Ui
 import Url.Builder
 
@@ -48,13 +47,13 @@ type alias Model =
     , variation : Select.State String
     , comment : String
     , problem : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotFeatures (Result Api.Failure (List Feature))
-    | GotRows String (Result Api.Failure (List StaffRow))
+    = GotFeatures (Result Remote.Problem (List Feature))
+    | GotRows String (Result Remote.Problem (List StaffRow))
     | EnvMsg (Select.Msg String)
     | IncludedMsg Table.Msg
     | MissingMsg Table.Msg
@@ -65,7 +64,7 @@ type Msg
     | Confirm
     | Cancel
     | DialogMsg ConfirmDialog.Msg
-    | Pinned (Result Api.Failure ())
+    | Pinned (KlarApi.Reply ())
     | Retry
 
 
@@ -84,7 +83,7 @@ init =
     , variation = Select.init "features-override-variation"
     , comment = ""
     , problem = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -101,7 +100,7 @@ enter context staff tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, staff = staff, keys = Api.initKeys }
+                { init | tenantId = tenantId, staff = staff, keys = KlarApi.keys "" }
     in
     ( { base | features = Remote.refresh base.features, rows = Remote.refresh base.rows }, fetch context base, [] )
 
@@ -113,31 +112,19 @@ fetch context model =
             Settings.locale context.settings
     in
     if model.staff then
-        Api.request
-            { locale = locale
-            , method = "GET"
-            , path = Url.Builder.absolute [ "api", "flags", "evaluate-all" ] [ Url.Builder.int "tenant" model.tenantId, Url.Builder.string "env" (envName model) ]
-            , key = ""
-            , body = Nothing
-            , decoder = Extras.staffRowsDecoder
-            , toMsg = GotRows (envName model)
-            }
+        Transport.send locale
+            (KlarApi.get (Url.Builder.absolute [ "api", "flags", "evaluate-all" ] [ Url.Builder.int "tenant" model.tenantId, Url.Builder.string "env" (envName model) ]) Extras.staffRowsDecoder)
+            (GotRows (envName model))
 
     else
-        Api.request
-            { locale = locale
-            , method = "GET"
-            , path = Url.Builder.absolute [ "api", "tenants", String.fromInt model.tenantId, "features" ] []
-            , key = ""
-            , body = Nothing
-            , decoder = Extras.featuresDecoder
-            , toMsg = GotFeatures
-            }
+        Transport.send locale
+            (KlarApi.get (Url.Builder.absolute [ "api", "tenants", String.fromInt model.tenantId, "features" ] []) Extras.featuresDecoder)
+            GotFeatures
 
 
-ended : Api.Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -155,7 +142,7 @@ update context msg model =
             ( { model | features = Remote.Loaded features }, Cmd.none, [] )
 
         GotFeatures (Err failure) ->
-            ( { model | features = Remote.settle model.features (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | features = Remote.settle model.features (Err failure) }, Cmd.none, ended failure )
 
         GotRows env (Ok rows) ->
             if env /= envName model then
@@ -165,7 +152,7 @@ update context msg model =
                 ( { model | rows = Remote.Loaded rows }, Cmd.none, [] )
 
         GotRows _ (Err failure) ->
-            ( { model | rows = Remote.settle model.rows (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | rows = Remote.settle model.rows (Err failure) }, Cmd.none, ended failure )
 
         Retry ->
             ( { model | features = Remote.refresh model.features, rows = Remote.refresh model.rows }, fetch context model, [] )
@@ -256,29 +243,30 @@ update context msg model =
                 case Select.value model.variation of
                     Just variation ->
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                Context.writeAnew context
+                                    { method = "PUT"
+                                    , url = Url.Builder.absolute [ "api", "flags", model.flag, "environments", envName model, "overrides", String.fromInt model.tenantId ] []
+                                    , body = Just (Encode.object [ ( "variation", Encode.string variation ), ( "note", Encode.string "" ), ( "comment", Encode.string (String.trim model.comment) ) ])
+                                    }
+                                    (Decode.succeed ())
+                                    model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                        , Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = Url.Builder.absolute [ "api", "flags", model.flag, "environments", envName model, "overrides", String.fromInt model.tenantId ] []
-                            , key = key
-                            , body = Just (Encode.object [ ( "variation", Encode.string variation ), ( "note", Encode.string "" ), ( "comment", Encode.string (String.trim model.comment) ) ])
-                            , decoder = Decode.succeed ()
-                            , toMsg = Pinned
-                            }
+                        , Transport.send locale request Pinned
                         , []
                         )
 
                     Nothing ->
                         ( { model | problem = True }, Cmd.none, [] )
 
-        Pinned result ->
+        Pinned reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok () ->
@@ -292,7 +280,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, ended failure )
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }, Cmd.none, ended failure )
 
 
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Postmortems, the write side (plan 3.2): draft -> in_review -> published, or back to draft when a
@@ -24,12 +26,17 @@ func (c *Ctx) auditPostmortem(action string, p *postmortemRow, verb string, deta
 	return c.Audit(action, "postmortem", fmtID(p.ID), c.User.Name+" "+verb+" the postmortem of "+incidentLabel(p.Number), detail)
 }
 
-func (c *Ctx) notifyPostmortem(userID int64, p *postmortemRow, kind, title, body string) error {
+// notifyPostmortem tells a person about a postmortem, unless they did it themselves.
+func (c *Ctx) notifyPostmortem(userID int64, p *postmortemRow, kind string, params map[string]any) error {
 	if userID == c.User.ID {
 		return nil
 	}
-	_, err := c.DB.Exec(`INSERT INTO notifications(user_id,kind,title,body,entity,entity_id,at) VALUES(?,?,?,?,'postmortem',?,?)`, userID, kind, title, body, fmtID(p.ID), stamp(c.Now()))
-	return err
+	return klar.Notify(c.DB, c.Now(), klar.Notification{Kind: kind, Params: params, Entity: "postmortem", EntityID: p.ID}, userID)
+}
+
+// noticeParams names the postmortem in a notice: the incident, as people call it, and the title.
+func (p *postmortemRow) noticeParams() map[string]any {
+	return map[string]any{"incident": incidentLabel(p.Number), "postmortem": p.Title}
 }
 
 // createPostmortem is POST /incidents/:number/postmortem: one per incident, and only when it is resolved.
@@ -200,6 +207,7 @@ func (s *Server) requestReview(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var b struct {
+		seen
 		ReviewerIDs []int64 `json:"reviewerIds"`
 	}
 	if err = c.Decode(&b); err != nil {
@@ -225,7 +233,7 @@ func (s *Server) requestReview(c *Ctx) (any, error) {
 		if _, err = c.DB.Exec(`INSERT INTO postmortem_reviews(postmortem_id,user_id,decision,comment,at) VALUES(?,?,'pending','',?)`, id, user, stamp(c.Now())); err != nil {
 			return nil, err
 		}
-		if err = c.notifyPostmortem(user, &p, "postmortem.review", c.Say("Review requested: ", "Gjennomgang ønskes: ")+incidentLabel(p.Number), p.Title); err != nil {
+		if err = c.notifyPostmortem(user, &p, "postmortem.review", p.noticeParams()); err != nil {
 			return nil, err
 		}
 	}
@@ -260,6 +268,7 @@ func (s *Server) reviewPostmortem(c *Ctx) (any, error) {
 		}
 	}
 	var b struct {
+		seen
 		Decision string `json:"decision"`
 		Comment  string `json:"comment"`
 	}
@@ -285,9 +294,7 @@ func (s *Server) reviewPostmortem(c *Ctx) (any, error) {
 ON CONFLICT(postmortem_id,user_id) DO UPDATE SET decision=excluded.decision,comment=excluded.comment,at=excluded.at`, id, c.User.ID, decision, b.Comment, now); err != nil {
 		return nil, err
 	}
-	title := c.Say("Approved: ", "Godkjent: ")
 	if b.Decision == "reject" {
-		title = c.Say("Changes asked for: ", "Endringer ønskes: ")
 		if _, err = c.DB.Exec(`INSERT INTO postmortem_comments(postmortem_id,author_id,body_md,at) VALUES(?,?,?,?)`, id, c.User.ID, b.Comment, now); err != nil {
 			return nil, err
 		}
@@ -295,7 +302,9 @@ ON CONFLICT(postmortem_id,user_id) DO UPDATE SET decision=excluded.decision,comm
 			return nil, err
 		}
 	}
-	if err = c.notifyPostmortem(p.authorID, &p, "postmortem.reviewed", title+incidentLabel(p.Number), c.User.Name+": "+p.Title); err != nil {
+	params := p.noticeParams()
+	params["by"], params["decision"] = c.User.Name, decision
+	if err = c.notifyPostmortem(p.authorID, &p, "postmortem.reviewed", params); err != nil {
 		return nil, err
 	}
 	if err = c.auditPostmortem("postmortem.review", &p, decision, map[string]any{"decision": decision}); err != nil {
@@ -328,12 +337,12 @@ func (s *Server) publishPostmortem(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE postmortems SET status='published',published_at=?,version=version+1 WHERE id=?`, stamp(c.Now()), id); err != nil {
 		return nil, err
 	}
-	if err = c.notifyPostmortem(d.authorID, &d.postmortemRow, "postmortem.published", c.Say("Published: ", "Publisert: ")+incidentLabel(d.Number), d.Title); err != nil {
+	if err = c.notifyPostmortem(d.authorID, &d.postmortemRow, "postmortem.published", d.noticeParams()); err != nil {
 		return nil, err
 	}
 	for _, item := range d.ActionItems {
 		if item.Status == "open" {
-			if err = c.notifyPostmortem(item.Owner.ID, &d.postmortemRow, "actionItem.assigned", c.Say("Action item for you, due ", "Tiltak til deg, frist ")+item.Due, item.Title); err != nil {
+			if err = c.notifyPostmortem(item.Owner.ID, &d.postmortemRow, "actionItem.assigned", map[string]any{"item": item.Title, "due": item.Due}); err != nil {
 				return nil, err
 			}
 		}
@@ -380,7 +389,8 @@ func (s *Server) addPostmortemComment(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`INSERT INTO postmortem_comments(postmortem_id,parent_id,author_id,body_md,at) VALUES(?,?,?,?,?)`, id, b.ParentID, c.User.ID, b.Body, stamp(c.Now())); err != nil {
 		return nil, err
 	}
-	if err = c.notifyPostmortem(p.authorID, &p, "postmortem.comment", c.Say("Comment on ", "Kommentar til ")+incidentLabel(p.Number), c.User.Name+": "+firstLine(b.Body)); err != nil {
+	if err = c.notifyPostmortem(p.authorID, &p, "postmortem.comment",
+		map[string]any{"incident": incidentLabel(p.Number), "by": c.User.Name, "text": firstLine(b.Body)}); err != nil {
 		return nil, err
 	}
 	if err = c.auditPostmortem("postmortem.comment", &p, "commented on", nil); err != nil {
@@ -405,7 +415,8 @@ func (s *Server) resolvePostmortemComment(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var postmortem int64
-	if err = c.DB.QueryRow(`SELECT postmortem_id FROM postmortem_comments WHERE id=? AND parent_id IS NULL`, id).Scan(&postmortem); err != nil {
+	var was bool
+	if err = c.DB.QueryRow(`SELECT postmortem_id,resolved FROM postmortem_comments WHERE id=? AND parent_id IS NULL`, id).Scan(&postmortem, &was); err != nil {
 		return nil, c.NotFound()
 	}
 	b := struct {
@@ -420,6 +431,10 @@ func (s *Server) resolvePostmortemComment(c *Ctx) (any, error) {
 	}
 	if p.Status == "published" {
 		return nil, c.postmortemRefusal(postmortem, "published", "A published postmortem is read-only.", "En publisert etteranalyse kan bare leses.")
+	}
+	if was == b.Resolved { // pressed again after a lost answer: nothing more to do, or to tell in the log
+		c.NoAudit()
+		return c.postmortemDetailOf(postmortem)
 	}
 	if _, err = c.DB.Exec(`UPDATE postmortem_comments SET resolved=? WHERE id=?`, b.Resolved, id); err != nil {
 		return nil, err

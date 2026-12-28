@@ -6,18 +6,19 @@ import klar "github.com/davidtoska/elm-klar/klar-go"
 // (any method but GET) takes an Idempotency-Key and writes its audit row in one transaction.
 func (s *Server) routes() {
 	a := s.app
+	// What klar-go keeps for each person. The views everybody has are constants of the client (SharedViews.elm).
+	a.ServePreferences(nil)
+	a.ServeViews("incidents", "logs", "deploys")
+	a.ServeNotifications()
 	if s.clk != nil && s.clk.mode == "frozen" {
 		a.Route("POST /api/simulator/step", "simulator.inject", handle(s.simulatorStep))
 	}
-	a.Route("PUT /api/preferences", signedIn, handle(s.putPreferences))
 	a.Route("PUT /api/profile", signedIn, handle(s.putProfile))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, handle(s.demoUsers))
 		a.Query("POST /api/demo-session", signedIn, handle(s.demoSwitch))
 	}
 	a.Route("GET /api/search", signedIn, handle(s.search))
-	a.Route("GET /api/saved-views/{list}", signedIn, handle(s.getSavedViews))
-	a.Route("PUT /api/saved-views/{list}", signedIn, handle(s.putSavedViews))
 	a.Route("GET /api/users", "service.read", handle(s.listUsers))
 	a.Route("GET /api/teams", "service.read", handle(s.listTeams))
 	a.Route("GET /api/audit", "audit.read", handle(s.listAudit))
@@ -48,9 +49,6 @@ func (s *Server) routes() {
 	a.Route("GET /api/overview/tiles/{name}", "service.read", handle(s.getTile))
 	a.Route("GET /api/overview/incidents", "incident.read", handle(s.getOverviewIncidents))
 	a.Route("GET /api/overview/me", signedIn, handle(s.getOverviewMe))
-	a.Route("GET /api/notifications", signedIn, handle(s.listNotifications))
-	a.Route("POST /api/notifications/read", signedIn, handle(s.readNotifications))
-	a.Route("POST /api/notifications/{id}/dismiss", signedIn, handle(s.dismissNotification))
 	a.Route("GET /api/overview/deploys", "service.read", handle(s.getOverviewDeploys))
 	a.Route("GET /api/logs", "logs.read", handle(s.listLogs))
 	a.Route("GET /api/logs/patterns", "logs.read", handle(s.logPatterns))

@@ -1,8 +1,8 @@
-module Api.Tenants exposing (BulkTarget(..), Overview, Tenant, TrailRow, bulkBody, bulkDecoder, countries, encodeViews, extendBody, extendDecoder, listParams, overviewDecoder, plans, regions, savedViewsDecoder, sharedView, statuses, tenantDecoder)
+module Api.Tenants exposing (BulkTarget(..), Overview, Tenant, TrailRow, bulkBody, bulkDecoder, countries, extendBody, extendDecoder, listParams, overviewDecoder, plans, regions, sharedView, statuses, tenantDecoder)
 
 {-| The Tenants list: the row, its decoder, the closed sets the filters offer, and the mapping
-from the filter bar's rule to the server's one-parameter-per-filter query (COMMON 1.12); the
-saved views (`/api/saved-views/tenants`) and the body of a bulk action (`/api/tenants/bulk`).
+from the filter bar's rule to the server's one-parameter-per-filter query (COMMON 1.12); a view
+everybody has, and the body of a bulk action (`/api/tenants/bulk`).
 -}
 
 import Api.Json as Json
@@ -21,28 +21,7 @@ import Url
 -- SAVED VIEWS
 
 
-{-| The person's own views (as `SavedViews.encode` wrote them), then the shared views of the
-list, which come as a key, a name and the server's list query and are shared and locked.
-`nameOf key name` gives a shared view its name in the person's language.
--}
-savedViewsDecoder : (String -> String -> String) -> Decoder (List SavedView)
-savedViewsDecoder nameOf =
-    Decode.map2 (++)
-        (Decode.field "own" (Decode.list SavedViews.decoder)
-            |> Decode.map (List.map (\v -> { v | isShared = False, isLocked = False }))
-        )
-        (Decode.field "shared"
-            (Decode.list
-                (Decode.map3 (\key name query -> sharedView (nameOf key name) key query)
-                    (Decode.field "key" Decode.string)
-                    (Decode.field "name" Decode.string)
-                    (Decode.field "query" Decode.string)
-                )
-            )
-        )
-
-
-{-| A shared view from the server's query (`status=trial&sort=created&dir=desc`): every
+{-| A view everybody has, shared and locked, from the server's query (`status=trial&sort=created&dir=desc`): every
 parameter but `sort` and `dir` is a condition "is" (a comma means "is any of").
 -}
 sharedView : String -> String -> String -> SavedView
@@ -91,13 +70,6 @@ sharedView name key query =
         |> SavedViews.withKey key
         |> SavedViews.asShared
         |> SavedViews.asLocked
-
-
-{-| The body of a PUT: only the person's own views; the shared ones are the server's.
--}
-encodeViews : List SavedView -> Encode.Value
-encodeViews views =
-    Encode.object [ ( "own", Encode.list SavedViews.encode (List.filter (not << .isShared) views) ) ]
 
 
 

@@ -5,7 +5,7 @@ line part (`Page.Lines`: grid, error summary, totals), the availability summary 
 lines. Copied from `Page.Order`: it asks for its own detail to read the typed `view` block.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Detail)
 import Availability
 import Command
@@ -67,7 +67,7 @@ type alias Model =
 
 
 type Msg
-    = Loaded (Result Failure ( Detail, QuoteView ))
+    = Loaded (Result Remote.Problem ( Detail, QuoteView ))
     | LinesMsg Lines.Msg
     | TabsMsg (Tabs.Msg String)
     | RevisionsMsg Revisions.Msg
@@ -76,7 +76,7 @@ type Msg
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
     | Review Action
 
 
@@ -129,11 +129,11 @@ update ctx scope msg model =
             )
 
         Loaded (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | quote = Remote.settle model.quote (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                ( { model | quote = Remote.settle model.quote (Err failure) }, Cmd.none, Stay )
 
         TabsMsg inner ->
             Tabs.update inner model.tabs |> (\( tabs, cmd ) -> ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, Stay ))

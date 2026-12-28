@@ -6,7 +6,6 @@ so one block can fail while the others draw. A number is a link to the list that
 it, and every chart has a table with the same numbers beside it.
 -}
 
-import Api exposing (Failure)
 import Api.Home as Home exposing (Activity, Company, Flow, MyBlock, Slice, TeamRow)
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -62,13 +61,13 @@ type Part
 
 
 type Msg
-    = GotMy (Result Failure MyBlock)
-    | GotTeam (Result Failure (List TeamRow))
-    | GotCompany (Result Failure Company)
-    | GotHeadcount (Result Failure (List ( String, Int )))
-    | GotFlow (Result Failure (List Flow))
-    | GotDepartments (Result Failure (List Slice))
-    | GotActivity (Result Failure (List Activity))
+    = GotMy (Result Remote.Problem MyBlock)
+    | GotTeam (Result Remote.Problem (List TeamRow))
+    | GotCompany (Result Remote.Problem Company)
+    | GotHeadcount (Result Remote.Problem (List ( String, Int )))
+    | GotFlow (Result Remote.Problem (List Flow))
+    | GotDepartments (Result Remote.Problem (List Slice))
+    | GotActivity (Result Remote.Problem (List Activity))
     | Retry Part
     | Refresh
     | TeamTableMsg Table.Msg
@@ -221,25 +220,25 @@ update ctx msg model =
     in
     case msg of
         GotMy result ->
-            settled { model | my = Ui.settle model.my result } result
+            settled { model | my = Remote.settle model.my result } result
 
         GotTeam result ->
-            settled { model | team = Ui.settle model.team result } result
+            settled { model | team = Remote.settle model.team result } result
 
         GotCompany result ->
-            settled { model | company = Ui.settle model.company result } result
+            settled { model | company = Remote.settle model.company result } result
 
         GotHeadcount result ->
-            settled { model | headcount = Ui.settle model.headcount result } result
+            settled { model | headcount = Remote.settle model.headcount result } result
 
         GotFlow result ->
-            settled { model | flow = Ui.settle model.flow result } result
+            settled { model | flow = Remote.settle model.flow result } result
 
         GotDepartments result ->
-            settled { model | departments = Ui.settle model.departments result } result
+            settled { model | departments = Remote.settle model.departments result } result
 
         GotActivity result ->
-            settled { model | activity = Ui.settle model.activity result } result
+            settled { model | activity = Remote.settle model.activity result } result
 
         Retry part ->
             ( setRefreshing part model, load ctx part, False )

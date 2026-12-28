@@ -5,7 +5,6 @@ of the record, newest first, with who sent them, when, how many read them and wh
 record's guardians did. Asked once, when the tab is first opened.
 -}
 
-import Api
 import Api.Messages as Messages exposing (TabItem)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -29,7 +28,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure (List TabItem))
+    = Got (Result Remote.Problem (List TabItem))
     | Reload
     | TableMsg Table.Msg
 

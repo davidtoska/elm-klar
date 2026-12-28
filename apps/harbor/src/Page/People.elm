@@ -5,7 +5,7 @@ dialog for every change (`Page.PersonForm`), and the read-only matrix of what ea
 which the server builds from the table it checks requests against.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin exposing (Matrix, Options, Person)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -44,7 +44,7 @@ import Klar.Transfer as Transfer
 import Narrowed
 import Page.PersonForm as PersonForm exposing (Mode(..), Values)
 import Route
-import Url.Builder
+import Wish exposing (Wish)
 
 
 type Tab
@@ -67,19 +67,19 @@ type alias Model =
     , modal : Modal.State
     , confirm : ConfirmDialog.State
     , pending : Maybe { ticket : Submission.Ticket, values : Values }
-    , sequence : Int
+    , wish : Wish
     }
 
 
 type Msg
     = TabsMsg (Tabs.Msg Tab)
     | ListMsg (ServerList.Msg Person)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Person))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Person))
     | SetStatus String
     | RoleMsg (Select.Msg String)
     | ClearFilters
-    | GotOptions (Result Failure Options)
-    | GotMatrix (Result Failure Matrix)
+    | GotOptions (Result Remote.Problem Options)
+    | GotMatrix (Result Remote.Problem Matrix)
     | RetryMatrix
     | MatrixMsg PermissionMatrix.Msg
     | Opened Mode String (Maybe Person)
@@ -89,13 +89,13 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | Cancelled
     | Save
-    | Saved (Result Failure Outcome)
+    | Saved (Result Remote.Problem Outcome)
 
 
 type Out
     = Stay
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -118,7 +118,7 @@ init =
     , modal = Modal.init "person-dialog"
     , confirm = ConfirmDialog.init "person-confirm"
     , pending = Nothing
-    , sequence = 0
+    , wish = Wish.first
     }
 
 
@@ -173,7 +173,7 @@ update ctx scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    ended failure (follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list))
+                    ended failure (follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list))
 
                 Ok answer ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -220,6 +220,7 @@ update ctx scope msg model =
                         , form = PersonForm.fill mode who
                         , warehouses = Transfer.setValues Ids.string (who |> Maybe.map (.warehouses >> List.map .id) |> Maybe.withDefault []) (Transfer.clear model.warehouses)
                         , pending = Nothing
+                        , wish = Wish.next model.wish
                     }
             in
             if confirms mode then
@@ -264,16 +265,22 @@ save ctx scope model =
     let
         attempt =
             Form.submit ctx.locale (PersonForm.form model.mode) model.form
+
+        id =
+            model.who |> Maybe.map .id |> Maybe.withDefault ""
+
+        ( wish, press ) =
+            Wish.begin id (revision model) model.wish
     in
     case ( model.pending, attempt.request ) of
         ( Nothing, Just request ) ->
-            ( { model | form = attempt.state, pending = Just request, confirm = busyWhen (confirms model.mode) model.confirm }
+            ( { model | form = attempt.state, pending = Just request, wish = wish, confirm = busyWhen (confirms model.mode) model.confirm }
             , Cmd.batch
                 [ Cmd.map FormMsg attempt.cmd
                 , Admin.send scope
-                    { key = ctx.keySeed ++ "-people-" ++ String.fromInt model.sequence
-                    , id = model.who |> Maybe.map .id |> Maybe.withDefault ""
-                    , revision = revision model
+                    { key = ctx.keySeed ++ "-people-" ++ press.number
+                    , id = id
+                    , revision = press.revision
                     , action = PersonForm.command model.mode
                     , fields = PersonForm.serverFields model.mode (Transfer.values model.warehouses) request.values
                     }
@@ -316,7 +323,7 @@ revision model =
                 |> .revision
 
 
-saved : Context -> (String -> String) -> Result Failure Outcome -> Model -> ( Model, Cmd Msg, Out )
+saved : Context -> (String -> String) -> Result Remote.Problem Outcome -> Model -> ( Model, Cmd Msg, Out )
 saved ctx scope result model =
     case ( model.pending, result ) of
         ( Nothing, _ ) ->
@@ -328,7 +335,7 @@ saved ctx scope result model =
                     Form.finish request.ticket (Ok (T.saved ctx.locale)) (PersonForm.form model.mode) model.form
 
                 ( done, closeCmd, _ ) =
-                    closed { model | form = form, pending = Nothing, sequence = model.sequence + 1 }
+                    closed { model | form = form, pending = Nothing, wish = Wish.next model.wish }
 
                 ( next, cmd, out ) =
                     follow scope done (ServerList.refresh done.list)
@@ -346,22 +353,15 @@ saved ctx scope result model =
                         , pending = Nothing
                         , confirm =
                             if confirms model.mode then
-                                ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm
+                                ConfirmDialog.setFailed failure model.confirm
 
                             else
                                 model.confirm
-
-                        -- A lost answer keeps the key, so Save again sends the same command.
-                        , sequence =
-                            if failure.status == 0 then
-                                model.sequence
-
-                            else
-                                model.sequence + 1
+                        , wish = Wish.settle (Err failure) model.wish
                     }
 
                 ( shown, cmd, out ) =
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         follow scope next (ServerList.refresh next.list)
 
                     else
@@ -382,11 +382,11 @@ closed model =
     ( { model | modal = modal, confirm = confirm }, Cmd.batch [ Cmd.map ModalMsg modalCmd, Cmd.map ConfirmMsg confirmCmd ], Stay )
 
 
-ended : Failure -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
+ended : Remote.Problem -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
 ended failure ( model, cmd, out ) =
     ( model
     , cmd
-    , if failure.status == 401 then
+    , if Api.endsSession failure then
         SignedOut failure
 
       else
@@ -394,14 +394,14 @@ ended failure ( model, cmd, out ) =
     )
 
 
-settled : (Remote a -> Model) -> Remote a -> Result Failure a -> ( Model, Cmd Msg, Out )
+settled : (Remote a -> Model) -> Remote a -> Result Remote.Problem a -> ( Model, Cmd Msg, Out )
 settled put current result =
     case result of
         Ok value ->
             ( put (Remote.Loaded value), Cmd.none, Stay )
 
         Err failure ->
-            ended failure ( put (Remote.settle current (Err (Api.failureProblem failure))), Cmd.none, Stay )
+            ended failure ( put (Remote.settle current (Err failure)), Cmd.none, Stay )
 
 
 set : String -> String -> ServerList.State String Person -> ServerList.Step String Person
@@ -418,7 +418,7 @@ follow scope model step =
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) Admin.peopleDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (Api.listUrl "memberships" request)) Admin.peopleDecoder (Answered request)) step.requests
         )
     , if List.isEmpty step.requests then
         Stay
@@ -440,18 +440,6 @@ present value =
 param : String -> List ( String, String ) -> String
 param name params =
     params |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    Api.listUrl "memberships" request.query
-        ++ (case Narrowed.parameters request.params of
-                [] ->
-                    ""
-
-                own ->
-                    "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
-           )
 
 
 view : Context -> Model -> Html Msg

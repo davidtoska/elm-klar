@@ -62,10 +62,16 @@ func readNotificationsRoute(c *Ctx) (any, error) {
 		args = append(args, id)
 	}
 	// Somebody else's id changes nothing and is not told apart from one already read.
-	if _, err := c.tx.Exec("UPDATE notifications SET seen=1 WHERE recipient=? AND id IN ("+placeholders(len(in.IDs))+")", args...); err != nil {
+	done, err := c.tx.Exec("UPDATE notifications SET seen=1 WHERE recipient=? AND seen=0 AND id IN ("+placeholders(len(in.IDs))+")", args...)
+	if err != nil {
 		return nil, err
 	}
+	if n, err := done.RowsAffected(); err != nil {
+		return nil, err
+	} else if n == 0 {
+		c.unchanged()
+	}
 	unread := 0
-	err := c.tx.QueryRow("SELECT COUNT(*) FROM notifications WHERE recipient=? AND seen=0", c.user.Email).Scan(&unread)
+	err = c.tx.QueryRow("SELECT COUNT(*) FROM notifications WHERE recipient=? AND seen=0", c.user.Email).Scan(&unread)
 	return object{"unread": unread}, err
 }

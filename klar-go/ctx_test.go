@@ -80,10 +80,9 @@ func TestWrap(t *testing.T) {
 
 func TestLanguage(t *testing.T) {
 	h := newHarness(t)
-	choice := map[string]string{"Carl": "nb", "Vera": "de"}
-	h.reopen(func(cfg *Config[*user]) {
-		cfg.Language = func(c *Ctx[*user]) string { return choice[c.User.Name] }
-	})
+	h.reopen(func(*Config[*user]) {}) // without the routes of the harness
+	h.app.ServePreferences(nil)
+	h.exec(`INSERT INTO klar_preferences(user_id,json) VALUES(2,'{"locale":"nb"}'),(3,'{"locale":"de"}')`)
 	h.app.Route("GET /api/hello", SignedIn, func(c *Ctx[*user]) (any, error) { return c.Say("Hello", "Hei"), nil })
 	h.app.Route("GET /api/open", Anyone, func(c *Ctx[*user]) (any, error) { return c.Say("Hello", "Hei"), nil })
 	h.app.Route("GET /api/admin", "order.delete", func(c *Ctx[*user]) (any, error) { return nil, nil })
@@ -109,7 +108,7 @@ func TestLanguage(t *testing.T) {
 	check(h.call("GET", "/api/admin", "", "Accept-Language", "en"), 403, "nb", "Rollen din")
 	check(h.call("GET", "/api/broken", "", "Accept-Language", "en"), 500, "nb", "Tjeneren")
 	check(h.call("GET", "/api/health", "", "Accept-Language", "en"), 200, "en", "orders") // Public reads no session
-	// "" and an unknown language leave it to the header.
+	// No choice and an unknown language leave it to the header.
 	check(h.call("POST", "/api/switch", `{}`, "Accept-Language", "en"), 200, "en", "Hello")
 	h.cookie = nil
 	h.signIn("vera@example.com")

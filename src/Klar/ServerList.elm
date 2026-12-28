@@ -341,7 +341,7 @@ A link to the list as the user sees it (`#/orders?view=Open&search=fjord&page=3`
 Back and Forward that bring the list back: write the address after every step that asks,
 and read it when the address changes.
 
-    -- in `follow`, when the step has a request
+    -- in `follow`, when the step has a request and the list's page is the one that is open
     Nav.replaceUrl key ("#/orders?" ++ ServerList.toQueryString step.state)
 
     -- every address that comes (a link, Back, your own replaceUrl): the part after the `?`
@@ -638,30 +638,33 @@ the `requests` to send now (empty when nothing changed that the server must answ
 most one in a list with pages, a block each in a list that scrolls), and the saved
 `views` to store (`Nothing` while the list is as it was).
 
-`save` holds only the user's own views: a locked view (`SavedViews.asLocked`, a shared
-view someone else owns) is left out, since it comes from your server and is not the
-user's to write. It is `Just` when the user's own views changed or the default moved
-(also from one locked view to another, when the views in `save` are the same).
+`save` holds all the views, the locked ones (`SavedViews.asLocked`) too, so it also says
+which view is the default when that is a locked one. It is `Just` when the user's own views
+changed or the default moved (also from one locked view to another). It is given once: when
+storing it fails, send `savedViews` of the list again. Where it goes:
 
-**The default is stored apart from `save`** when you have locked views: a locked default
-is not in `save` (its own views all say `isDefault = False`). With every `Just` save,
-store the name of the default per user too, read from the list:
+  - **A klar-go server**: `Api.saveViews "orders" save keys` of [Klar.Api](Klar-Api), as it is.
 
-    defaultName : Maybe String
-    defaultName =
-        ServerList.savedViews model.orders
-            |> List.filter .isDefault
-            |> List.head
-            |> Maybe.map .name
+  - **A backend that keeps each view by its key**:
+    `SavedViews.changes (ServerList.savedViews model.orders) save`, the views before and the
+    ones to save. A locked view gives no change.
 
-and when the views come back, mark that view default (`SavedViews.asDefault`, and
-`isDefault = False` on the others) before `setViews`.
+  - **A backend of your own that keeps the list as one setting**: leave out the locked views,
+    which are not the user's to write, and store the name of the default beside them:
+
+        own : List SavedView
+        own =
+            List.filter (\saved -> not saved.isLocked) save
+
+        defaultName : Maybe String
+        defaultName =
+            save |> List.filter .isDefault |> List.head |> Maybe.map .name
+
+    When the views come back, mark that view default (`SavedViews.asDefault`, and
+    `isDefault = False` on the others) before `setViews`.
 
 An application has one place that turns a `Step` into a command. Send the requests even
-when the step came from `init`: they are the first page. A backend that keeps the list as
-one setting stores `save` as it is (with the default's name, as above); one that keeps each view by its key sends
-`SavedViews.changes (ServerList.savedViews model.orders) views` (the views before, and
-the ones to save; a locked view missing from `save` is not `Deleted`).
+when the step came from `init`: they are the first page.
 
 -}
 type alias Step id row =
@@ -1326,7 +1329,7 @@ settle before after cmd =
                 moreBlocks next cmd
     in
     let
-        -- only the user's own views: a locked view comes from the server
+        -- what the user can change: the own views, and which view is the default
         own inner =
             List.filter (not << .isLocked) (SavedViews.views inner.views)
 
@@ -1334,7 +1337,7 @@ settle before after cmd =
             SavedViews.defaultView inner.views |> Maybe.map .name
     in
     if own next /= own before || defaultName next /= defaultName before then
-        { step | save = Just (own next) }
+        { step | save = Just (SavedViews.views next.views) }
 
     else
         step
@@ -1987,7 +1990,9 @@ list was made. When the views arrive for the first time, a view named before the
 (by `applyView`, or the `view` of an address given to `fromQueryString`) is applied; else
 the default view is, if the user has not filtered or paged the list yet. A later list
 (the echo of a store, another tab) only replaces the views, so the filters that are on
-the screen stay.
+the screen stay. It replaces all of them: an answer from before the user's last change takes
+that change away, and the next `save` stores the list without it ([Klar.Api](Klar-Api) shows
+how to leave such an answer out).
 -}
 setViews : List SavedView -> State id row -> Step id row
 setViews views (State before) =

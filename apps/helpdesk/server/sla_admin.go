@@ -192,6 +192,9 @@ func orderSlaPlans(c *Ctx) (any, error) {
 	if !byID[in.IDs[len(in.IDs)-1]].matchesAll() {
 		return nil, c.Invalid("ids", "The last plan must be active and apply to every ticket.", "Den siste avtalen må være aktiv og gjelde alle saker.")
 	}
+	if slices.EqualFunc(in.IDs, plans, func(id int, p SlaPlan) bool { return p.ID == id }) {
+		return c.asItIs(listSlaPlans(c))
+	}
 	for i, id := range in.IDs {
 		if _, err = c.DB.Exec(`UPDATE sla_plans SET position=? WHERE id=?`, i+1, id); err != nil {
 			return nil, err
@@ -391,6 +394,9 @@ func recalculateSLA(c *Ctx) (any, error) {
 		if after[id] != clock {
 			moved++
 		}
+	}
+	if moved == 0 {
+		return c.asItIs(map[string]any{"active": len(ids), "changed": 0}, nil)
 	}
 	if err = c.Audit("sla.recalculate", "sla_plan", 0, fmt.Sprintf("Recalculated %d active tickets, %d got new due times", len(ids), moved), nil); err != nil {
 		return nil, err

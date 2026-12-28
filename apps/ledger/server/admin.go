@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -247,6 +248,13 @@ func updateUser(c *Ctx) (any, error) {
 	return loadUserRow(c.db, id)
 }
 
+// asItIs answers a press that finds things as it wants them: pressed again after its answer was lost, or after
+// a colleague did it. Nothing is changed, and nothing is told in the log.
+func (c *Ctx) asItIs(out any, err error) (any, error) {
+	c.NoAudit()
+	return out, err
+}
+
 func setUserActive(active bool) handler {
 	return func(c *Ctx) (any, error) {
 		id, err := c.id()
@@ -257,11 +265,14 @@ func setUserActive(active bool) handler {
 		if err != nil {
 			return nil, err
 		}
+		if cur.Active == active {
+			return c.asItIs(cur, nil)
+		}
 		if !active {
 			if id == c.user.ID {
 				return nil, fail(409, "self", "You cannot deactivate your own account.")
 			}
-			if roleHas(cur.Role, "user.manage") && cur.Active {
+			if roleHas(cur.Role, "user.manage") {
 				if n, err := activeAdmins(c.db, id); err != nil {
 					return nil, err
 				} else if n == 0 {
@@ -335,6 +346,9 @@ func putProfile(c *Ctx) (any, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
 		return nil, fieldErrors{"name": "Enter a name."}.err()
+	}
+	if in.Name == c.user.Name {
+		return c.asItIs(c.srv.sessionBody(c))
 	}
 	if _, err := c.db.Exec(`UPDATE users SET name=? WHERE id=?`, in.Name, c.user.ID); err != nil {
 		return nil, err
@@ -417,6 +431,20 @@ func currentRoles() rolesOut {
 	return rolesOut{Roles: roles, Permissions: items, Version: hex.EncodeToString(digest.Sum(nil))[:16]}
 }
 
+// rolesOf is a set of roles in a fixed order.
+func rolesOf(roles []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(roles)))
+}
+
+func heldBy(m rolesOut, permission string) []string {
+	for _, p := range m.Permissions {
+		if p.Permission == permission {
+			return rolesOf(p.Roles)
+		}
+	}
+	return nil
+}
+
 // putRoles replaces the matrix. The admin keeps every permission; unknown roles and permissions
 // are refused, and so is a save made from a matrix that someone else has changed since; the cache is
 // reloaded before the answer.
@@ -451,7 +479,18 @@ func putRoles(c *Ctx) (any, error) {
 	if len(seen) != len(permissions) {
 		return nil, fail(422, "incomplete", "Send every permission.")
 	}
-	if cur := currentRoles(); in.Version != cur.Version {
+	// The matrix may already say what is asked for: the answer to the first press was lost, or two agree. The
+	// version is a digest of the matrix and comes back when a change is taken back, so it cannot tell one press
+	// from the next; the page sends each with a key of its own, and a second run is answered as the first.
+	cur := currentRoles()
+	same := true
+	for _, p := range in.Permissions {
+		same = same && slices.Equal(rolesOf(p.Roles), heldBy(cur, p.Permission))
+	}
+	if same {
+		return c.asItIs(cur, nil)
+	}
+	if in.Version != cur.Version {
 		p := fail(409, "conflict", "Someone else changed the roles. Review their changes before saving.").(*Problem)
 		p.Current = cur
 		return nil, p

@@ -9,13 +9,13 @@ a draft (the sequence editor, the order form) and the driver's run sheet are not
 import Api
 import Api.Exceptions as ApiExceptions
 import CustomerPages
-import Klar.Remote as Remote
 import Lists
 import Live
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
+import Reset
 import Route exposing (Route)
 import RoutePages
 import Types exposing (Model, Msg(..))
@@ -34,22 +34,13 @@ step inner model =
         ( live, cmd, out ) =
             Live.update inner model.live
 
-        next =
-            case out.failure of
-                Just failure ->
-                    { model | live = live, session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }
-
-                Nothing ->
-                    { model | live = live }
+        ( notices, ask ) =
+            Notices.syncLive live.news model.notices
     in
-    ( next
+    ( { model | live = live, notices = notices } |> Reset.expireOnMaybe out.failure
     , Cmd.batch
         [ Cmd.map LiveMsg cmd
-        , if List.member "notification" out.entities then
-            Cmd.map NoticesMsg (Tuple.second (Notices.load model.notices))
-
-          else
-            Cmd.none
+        , Cmd.map NoticesMsg ask
         , -- a recorded stop opens and closes exceptions
           if List.member "exception" out.entities || List.member "stop" out.entities then
             loadCount

@@ -2,21 +2,16 @@ module ApiTest exposing (suite)
 
 import Api
 import Api.Session
-import Dict
 import Expect
 import Flags
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Klar.Form.Submission as Submission
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Test exposing (Test, describe, test)
-
-
-failure : Int -> Api.Failure
-failure status =
-    { status = status, code = "x", message = "", fields = Dict.fromList [ ( "name", "Name is required" ) ], body = Encode.null }
 
 
 sessionText : String
@@ -24,78 +19,44 @@ sessionText =
     """{"user":{"id":3,"email":"anna@ledger.example","name":"Anna Berg","role":"accountant"},"permissions":["ledger.read","customer.read"],"demo":true,"preferences":{"locale":"nb","mode":"dark","density":"compact"}}"""
 
 
+refusal : Int -> String -> Maybe Remote.Problem
+refusal status body =
+    case KlarApi.read (Decode.succeed ()) (KlarApi.Answered status body) of
+        Ok () ->
+            Nothing
+
+        Err problem ->
+            Just problem
+
+
 suite : Test
 suite =
     describe "Api"
-        [ describe "idempotency keys"
-            [ test "a key is taken once and kept until the write is answered" <|
-                \_ ->
-                    let
-                        ( first, keys ) =
-                            Api.takeKey (Api.initKeys "abc")
-
-                        ( again, _ ) =
-                            Api.takeKey keys
-                    in
-                    Expect.equal ( "ledger-abc-0", "ledger-abc-0" ) ( first, again )
-            , test "an answer from the server settles the key, so the next write has a new one" <|
-                \_ ->
-                    let
-                        ( _, keys ) =
-                            Api.takeKey (Api.initKeys "abc")
-
-                        ( next, _ ) =
-                            keys |> Api.settleKey (Err (failure 422)) |> Api.takeKey
-                    in
-                    next |> Expect.equal "ledger-abc-1"
-            , test "a lost answer keeps the key, so the retry is the same write" <|
-                \_ ->
-                    let
-                        ( _, keys ) =
-                            Api.takeKey (Api.initKeys "abc")
-
-                        ( retry, _ ) =
-                            keys |> Api.settleKey (Err (failure 0)) |> Api.takeKey
-                    in
-                    retry |> Expect.equal "ledger-abc-0"
-            , test "a success settles the key" <|
-                \_ ->
-                    (Api.initKeys "abc" |> Api.takeKey |> Tuple.second |> Api.settleKey (Ok ())).pending
-                        |> Expect.equal Nothing
-            ]
-        , describe "failures"
+        [ describe "failures"
             [ test "a refused check says the reasons, not that some fields need attention" <|
                 \_ ->
-                    """{"code":"validation","message":"Some fields need attention.","fields":{"date":"The period 2026-10 is closed.","due":"The period 2026-10 is closed.","lines":"Add a line."}}"""
-                        |> Api.failureFrom 422
-                        |> .message
-                        |> Expect.equal "The period 2026-10 is closed. Add a line."
+                    refusal 422 """{"code":"validation","message":"Some fields need attention.","fields":{"date":"The period 2026-10 is closed.","due":"The period 2026-10 is closed.","lines":"Add a line."}}"""
+                        |> Maybe.map (Api.explain Locale.en)
+                        |> Expect.equal (Just "The period 2026-10 is closed. Add a line.")
             , test "any other refusal keeps the sentence of the server" <|
                 \_ ->
-                    """{"code":"notYours","message":"A sales user edits only their own drafts."}"""
-                        |> Api.failureFrom 403
-                        |> .message
-                        |> Expect.equal "A sales user edits only their own drafts."
-            , test "a 422 becomes the field messages of the form" <|
+                    refusal 403 """{"code":"notYours","message":"A sales user edits only their own drafts."}"""
+                        |> Maybe.map (Api.explain Locale.en)
+                        |> Expect.equal (Just "A sales user edits only their own drafts.")
+            , test "a refusal without a sentence is still told, and never by its code" <|
                 \_ ->
-                    case Api.submissionError (failure 422) of
-                        Submission.Rejected [ { field, message } ] ->
-                            Expect.equal ( "name", "Name is required" ) ( field, message )
-
-                        _ ->
-                            Expect.fail "expected one rejected field"
-            , test "any other status is a failed submission, not field messages" <|
-                \_ ->
-                    case Api.submissionError (failure 500) of
-                        Submission.Failed _ ->
-                            Expect.pass
-
-                        _ ->
-                            Expect.fail "expected a failed submission"
+                    refusal 500 """{"code":"internal"}"""
+                        |> Maybe.map (Api.explain Locale.nb)
+                        |> Expect.all
+                            [ Expect.notEqual (Just "")
+                            , Expect.notEqual Nothing
+                            , Maybe.map (String.contains "internal") >> Expect.equal (Just False)
+                            ]
             , test "a field message is found by name" <|
                 \_ ->
-                    ( Api.fieldMessage "name" (failure 422), Api.fieldMessage "email" (failure 422) )
-                        |> Expect.equal ( Just "Name is required", Nothing )
+                    refusal 422 """{"code":"validation","message":"","fields":{"name":"Name is required"}}"""
+                        |> Maybe.map (\problem -> ( Api.fieldMessage "name" problem, Api.fieldMessage "email" problem ))
+                        |> Expect.equal (Just ( Just "Name is required", Nothing ))
             ]
         , describe "session"
             [ test "the session decodes the user, the permissions and the preferences" <|
@@ -142,6 +103,22 @@ suite =
                     Flags.decode (Encode.object [ ( "language", Encode.string "nb" ), ( "preferences", Encode.null ) ])
                         |> (\flags -> Locale.toCode (Settings.locale flags.settings))
                         |> Expect.equal "nb"
+            , test "what somebody has not chosen is the browser's, not what the person before chose" <|
+                \_ ->
+                    let
+                        flags =
+                            Flags.decode
+                                (Encode.object
+                                    [ ( "language", Encode.string "en-GB" )
+                                    , ( "preferences", Encode.string """{"locale":"nb","mode":"dark","density":"compact"}""" )
+                                    ]
+                                )
+
+                        unchosen =
+                            Flags.unchosen flags.browser flags.settings
+                    in
+                    ( Locale.toCode (Settings.locale unchosen), Settings.mode unchosen, Settings.density unchosen == Settings.density Settings.default )
+                        |> Expect.equal ( "en", Theme.Light, True )
             , test "malformed flags fall back to the defaults" <|
                 \_ ->
                     Flags.decode (Encode.string "nonsense")

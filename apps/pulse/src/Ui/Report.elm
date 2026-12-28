@@ -17,13 +17,14 @@ the address (`?from=2026-11-14&to=2026-12-13`), a refusal of the server shown at
 of the same range, and the tile.
 -}
 
-import Api
 import Context exposing (Out(..))
 import Copy.Reports as Copy
 import Dict
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 
@@ -218,11 +219,11 @@ tile settings id label content =
 
 {-| What the server said about the range (a 422 names `from`), to show at the picker.
 -}
-problemOf : Api.Failure -> Maybe String
+problemOf : Remote.Problem -> Maybe String
 problemOf failure =
-    case Dict.get "from" failure.fields of
+    case Dict.get "from" (KlarApi.fields failure) of
         Just message ->
             Just message
 
         Nothing ->
-            Dict.get "to" failure.fields
+            Dict.get "to" (KlarApi.fields failure)

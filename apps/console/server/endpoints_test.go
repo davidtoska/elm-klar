@@ -105,12 +105,12 @@ func TestEndpointRules(t *testing.T) {
 	if r := kari.send("PUT", hookPath(ts, fmt.Sprintf("/%d", id)), put); r.code != 409 || r.obj(t)["code"] != "conflict" {
 		t.Errorf("stale put: %d %s", r.code, r.body)
 	}
-	// disable, enable, and the refusal of a repeat
+	// disable, a repeat that changes nothing, enable
 	if r := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/disable", id)), nil); r.code != 200 || r.obj(t)["status"] != "disabled" || r.obj(t)["disabledReason"] != "manual" {
 		t.Errorf("disable: %d %s", r.code, r.body)
 	}
-	if r := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/disable", id)), nil); r.code != 409 {
-		t.Errorf("disable twice: %d", r.code)
+	if r := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/disable", id)), nil); r.code != 200 || r.obj(t)["status"] != "disabled" {
+		t.Errorf("disable twice: %d %s", r.code, r.body)
 	}
 	if r := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/enable", id)), nil); r.code != 200 || r.obj(t)["status"] != "enabled" {
 		t.Errorf("enable: %d %s", r.code, r.body)
@@ -329,7 +329,7 @@ func TestEndpointAutoDisable(t *testing.T) {
 	if n := ts.one(`SELECT COUNT(*) FROM audit_full WHERE action='webhook.autoDisable' AND entity_id=? AND actor_kind='system' AND at > ?`, id, stamp(testNow)); n != 1 {
 		t.Errorf("%d audit rows", n)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM notifications WHERE kind=? AND entity_id=?`, kindEndpointDisable, id); n == 0 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_notifications WHERE kind=? AND entity_id=?`, kindEndpointDisable, id); n == 0 {
 		t.Error("no notification")
 	}
 	kari := ts.as("kari@nordlys.example")

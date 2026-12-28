@@ -202,7 +202,12 @@ func TestWorkplaceRolesAndBootstrap(t *testing.T) {
 	body := object{"email": "cleo@example.com", "role": "manager", "department": "Engineering", "previousRole": "employee", "previousDepartment": "Finance"}
 	h.call("POST", "/api/workplace/employees", cleo, body, 403)
 	h.call("POST", "/api/workplace/employees", ada, body, 200)
-	h.call("POST", "/api/workplace/employees", ada, body, 409)
+	// The same save again, which the page sends when the first answer was lost: it is so already, and the trail has one
+	// row. A save of something else that was made from the old role is refused.
+	trail := h.count("SELECT COUNT(*) FROM work_audit")
+	h.call("POST", "/api/workplace/employees", ada, body, 200)
+	check(t, h.count("SELECT COUNT(*) FROM work_audit") == trail, "a role that is so already is not logged again")
+	h.call("POST", "/api/workplace/employees", ada, object{"email": "cleo@example.com", "role": "auditor", "department": "Engineering", "previousRole": "employee", "previousDepartment": "Finance"}, 409)
 	h.call("POST", "/api/workplace/tasks", cleo, workBody(), 200)
 	body["email"] = "ada@example.com"
 	h.call("POST", "/api/workplace/employees", ada, body, 400)

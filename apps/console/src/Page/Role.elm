@@ -1,4 +1,4 @@
-module Page.Role exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
+module Page.Role exposing (Model, Msg, enter, init, isDirty, optionsUrl, overlays, update, view)
 
 {-| One role: rename it, change its description and base, see who holds it, give it to more
 members through the "Add members" drawer (a `MultiSelect` with `serverSearch`, saved through
@@ -18,6 +18,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -36,7 +37,9 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
+import Url.Builder
 
 
 type alias Model =
@@ -55,32 +58,32 @@ type alias Model =
     , pick : MultiSelect.State Int
     , found : Remote (List (Select.Option Int))
     , adding : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int Int (Result Api.Failure Role)
-    | MembersGot Int (Result Api.Failure (List Member))
+    = Got Int Int (Result Remote.Problem Role)
+    | MembersGot Int (Result Remote.Problem (List Member))
     | Retry
     | NameInput String
     | DescriptionInput String
     | BaseMsg (Select.Msg Int)
     | SaveRole
-    | RoleSaved (Result Api.Failure Role)
+    | RoleSaved (KlarApi.Reply Role)
     | ConflictMsg Conflict.Msg
     | AskDelete
     | DialogMsg ConfirmDialog.Msg
     | ConfirmDelete
     | CancelDelete
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
     | OpenAdd
     | DrawerMsg Drawer.Msg
     | CloseAdd
     | PickMsg (MultiSelect.Msg Int)
-    | Found String (Result Api.Failure (List Roles.Option))
+    | Found String (Result Remote.Problem (List Roles.Option))
     | AddSave
-    | Added (Result Api.Failure Int)
+    | Added (KlarApi.Reply Int)
 
 
 init : Model
@@ -100,7 +103,7 @@ init =
     , pick = MultiSelect.init "role-add-members"
     , found = Remote.NotAsked
     , adding = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -122,41 +125,30 @@ path tenantId =
 
 fetchRole : Context -> Int -> Int -> Cmd Msg
 fetchRole context tenantId id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId ++ "/roles/" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = Decode.field "role" Roles.roleDecoder
-        , toMsg = Got tenantId id
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get (path tenantId ++ "/roles/" ++ String.fromInt id) (Decode.field "role" Roles.roleDecoder))
+        (Got tenantId id)
 
 
 fetchMembers : Context -> Int -> Int -> Cmd Msg
 fetchMembers context tenantId id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId ++ "/members?pageSize=100&sort=name&role=" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = Decode.field "items" (Decode.list MembersApi.memberDecoder)
-        , toMsg = MembersGot id
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get (path tenantId ++ "/members?pageSize=100&sort=name&role=" ++ String.fromInt id) (Decode.field "items" (Decode.list MembersApi.memberDecoder)))
+        (MembersGot id)
+
+
+{-| The members who do not have the role and whose name or address holds what was typed.
+-}
+optionsUrl : Int -> Int -> String -> String
+optionsUrl tenantId roleId query =
+    path tenantId ++ "/members/options" ++ Url.Builder.toQuery [ Url.Builder.int "notRole" roleId, Url.Builder.string "q" query ]
 
 
 search : Context -> Model -> String -> Cmd Msg
 search context model query =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path model.tenantId ++ "/members/options?notRole=" ++ String.fromInt model.id ++ "&q=" ++ query
-        , key = ""
-        , body = Nothing
-        , decoder = Roles.optionsDecoder
-        , toMsg = Found query
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get (optionsUrl model.tenantId model.id query) Roles.optionsDecoder)
+        (Found query)
 
 
 enter : Context -> Int -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -167,7 +159,7 @@ enter context tenantId id model =
                 model
 
             else
-                { init | tenantId = tenantId, id = id, keys = Api.initKeys }
+                { init | tenantId = tenantId, id = id, keys = KlarApi.keys "" }
 
         -- the page starts from what is saved
         opened =
@@ -220,13 +212,13 @@ baseName locale base =
         |> Maybe.withDefault "-"
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -252,11 +244,11 @@ update context msg model =
                                 ( withRole role model, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | role = Remote.settle model.role (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | role = Remote.settle model.role (Err failure) }, Cmd.none, [] )
 
         MembersGot id result ->
             if id /= model.id then
@@ -268,7 +260,7 @@ update context msg model =
                         ( { model | members = Remote.Loaded members }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | members = Remote.settle model.members (Err (Api.toProblem failure)) }, Cmd.none, failed failure |> List.filter (\o -> o == SessionEnded) )
+                        ( { model | members = Remote.settle model.members (Err failure) }, Cmd.none, failed locale failure |> List.filter (\o -> o == SessionEnded) )
 
         Retry ->
             ( { model | role = Remote.refresh model.role, members = Remote.refresh model.members }
@@ -297,37 +289,38 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                Context.write context
+                                    { method = "PUT"
+                                    , url = path model.tenantId ++ "/roles/" ++ String.fromInt model.id
+                                    , body =
+                                        Just
+                                            (Roles.encodeRole
+                                                { version = role.version
+                                                , name = model.name
+                                                , description = model.description
+                                                , baseRoleId = Maybe.withDefault 0 (Select.value model.base)
+                                                }
+                                            )
+                                    }
+                                    (Decode.field "role" Roles.roleDecoder)
+                                    model.keys
                         in
                         ( { model | busy = True, keys = keys, errors = Dict.empty }
-                        , Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = path model.tenantId ++ "/roles/" ++ String.fromInt model.id
-                            , key = key
-                            , body =
-                                Just
-                                    (Roles.encodeRole
-                                        { version = role.version
-                                        , name = model.name
-                                        , description = model.description
-                                        , baseRoleId = Maybe.withDefault 0 (Select.value model.base)
-                                        }
-                                    )
-                            , decoder = Decode.field "role" Roles.roleDecoder
-                            , toMsg = RoleSaved
-                            }
+                        , Transport.send locale request RoleSaved
                         , []
                         )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        RoleSaved result ->
+        RoleSaved reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Ok role ->
@@ -340,16 +333,16 @@ update context msg model =
                                 update context SaveRole { settled | role = Remote.Loaded latest }
 
                             else
-                                ( { settled | conflict = Conflict.open before latest failure.message settled.conflict }, Cmd.none, [ FocusOn "role-conflict" ] )
+                                ( { settled | conflict = Conflict.open before latest (Api.message locale failure) settled.conflict }, Cmd.none, [ FocusOn "role-conflict" ] )
 
                         _ ->
-                            ( { settled | errors = failure.fields }
+                            ( { settled | errors = KlarApi.fields failure }
                             , Cmd.none
-                            , if failure.status == 422 then
-                                Context.refused [ ( "name", "role-name" ), ( "description", "role-description" ), ( "baseRoleId", "role-base" ) ] failure
+                            , if Remote.kind failure == Remote.validation then
+                                Context.refused locale [ ( "name", "role-name" ), ( "description", "role-description" ), ( "baseRoleId", "role-base" ) ] failure
 
                               else
-                                failed failure
+                                failed locale failure
                             )
 
         ConflictMsg inner ->
@@ -401,26 +394,24 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "DELETE", url = path model.tenantId ++ "/roles/" ++ String.fromInt model.id, body = Just (Encode.object []) }
+                            (Decode.succeed ())
+                            model.keys
                 in
                 ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                , Api.request
-                    { locale = locale
-                    , method = "DELETE"
-                    , path = path model.tenantId ++ "/roles/" ++ String.fromInt model.id
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = Decode.succeed ()
-                    , toMsg = Deleted
-                    }
+                , Transport.send locale request Deleted
                 , []
                 )
 
-        Deleted result ->
+        Deleted reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok () ->
@@ -434,9 +425,9 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }
                     , Cmd.none
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else
@@ -495,7 +486,7 @@ update context msg model =
                         ( { model | found = Remote.Loaded shown }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | found = Remote.settle model.found (Err (Api.toProblem failure)) }, Cmd.none, failed failure )
+                        ( { model | found = Remote.settle model.found (Err failure) }, Cmd.none, failed locale failure )
 
         AddSave ->
             let
@@ -507,26 +498,27 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "POST"
+                            , url = path model.tenantId ++ "/members/bulk"
+                            , body = Just (Encode.object [ ( "action", Encode.string "setRole" ), ( "roleId", Encode.int model.id ), ( "ids", Encode.list Encode.int ids ) ])
+                            }
+                            (Decode.field "changed" Decode.int)
+                            model.keys
                 in
                 ( { model | adding = True, keys = keys }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = path model.tenantId ++ "/members/bulk"
-                    , key = key
-                    , body = Just (Encode.object [ ( "action", Encode.string "setRole" ), ( "roleId", Encode.int model.id ), ( "ids", Encode.list Encode.int ids ) ])
-                    , decoder = Decode.field "changed" Decode.int
-                    , toMsg = Added
-                    }
+                , Transport.send locale request Added
                 , []
                 )
 
-        Added result ->
+        Added reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, adding = False }
+                    { model | keys = keys, adding = False }
             in
             case result of
                 Ok changed ->
@@ -540,7 +532,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
 
 overlays : Context -> Model -> List (Overlay Msg)

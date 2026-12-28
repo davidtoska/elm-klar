@@ -5,7 +5,7 @@ after the product form's pattern: one command, a 422 lands on its field, a 409 k
 and compares it with the stored version.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Api.Sourcing as Sourcing exposing (Supplier)
 import Context exposing (Context)
@@ -27,6 +27,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Text as Text
 import Route
+import Wish exposing (Wish)
 
 
 type alias Fields =
@@ -88,24 +89,24 @@ type alias Model =
     , conflict : ConflictResolver.State
     , pending : Maybe { ticket : Submission.Ticket, values : Values }
     , key : String
-    , sequence : Int
+    , wish : Wish
     , revision : Int
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | Loaded (Result Failure Supplier)
+    | Loaded (Result Remote.Problem Supplier)
     | Save
-    | Saved (Result Failure Outcome)
-    | GotLatest (Result Failure Supplier)
+    | Saved (Result Remote.Problem Outcome)
+    | GotLatest (Result Remote.Problem Supplier)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
 
 
 type Exit
     = SavedSupplier String
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 {-| `id` is "" for a new supplier. `key` starts the command ids and is new for every visit.
@@ -124,7 +125,7 @@ init scope key id =
       , conflict = ConflictResolver.init "supplier-conflict"
       , pending = Nothing
       , key = key
-      , sequence = 0
+      , wish = Wish.first
       , revision = 0
       }
     , if id == "" then
@@ -135,7 +136,7 @@ init scope key id =
     )
 
 
-load : (String -> String) -> String -> (Result Failure Supplier -> Msg) -> Cmd Msg
+load : (String -> String) -> String -> (Result Remote.Problem Supplier -> Msg) -> Cmd Msg
 load scope id toMsg =
     Api.get (scope ("suppliers/" ++ id)) Sourcing.supplierDecoder toMsg
 
@@ -155,7 +156,7 @@ update ctx scope msg model =
             ( { model | base = Remote.Loaded supplier, revision = supplier.revision, form = fromSupplier supplier }, Cmd.none, Nothing )
 
         Loaded (Err failure) ->
-            ( { model | base = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unauthenticated failure )
+            ( { model | base = Remote.Failed failure }, Cmd.none, unauthenticated failure )
 
         Save ->
             let
@@ -169,7 +170,7 @@ update ctx scope msg model =
                         [ Cmd.map FormMsg attempt.cmd
                         , Sourcing.send scope
                             "suppliers"
-                            { key = String.join "-" [ model.key, model.id, String.fromInt model.sequence ]
+                            { key = String.join "-" [ model.key, model.id, Wish.number model.wish ]
                             , id = model.id
                             , revision = model.revision
                             , fields = List.map (\part -> ( part.key, part.typed request.values )) parts
@@ -197,21 +198,17 @@ update ctx scope msg model =
                             ( { next | form = Form.markClean state }, Cmd.map FormMsg cmd, Just (SavedSupplier outcome.record) )
 
                         Err failure ->
-                            if failure.status == 0 then
-                                -- A lost answer keeps the command id, so Try again sends the same command.
-                                ( next, Cmd.map FormMsg cmd, Nothing )
-
-                            else if failure.status == 409 && model.id /= "" then
-                                ( { next | sequence = model.sequence + 1, latest = Remote.Loading }, Cmd.batch [ Cmd.map FormMsg cmd, load scope model.id GotLatest ], Nothing )
+                            if Remote.kind failure == Remote.conflict && model.id /= "" then
+                                ( { next | latest = Remote.Loading }, Cmd.batch [ Cmd.map FormMsg cmd, load scope model.id GotLatest ], Nothing )
 
                             else
-                                ( { next | sequence = model.sequence + 1 }, Cmd.map FormMsg cmd, unauthenticated failure )
+                                ( next, Cmd.map FormMsg cmd, unauthenticated failure )
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+            ( { model | latest = Remote.settle model.latest result }, Cmd.none, Nothing )
 
         ConflictMsg inner ->
             ConflictResolver.update inner model.conflict |> (\( c, cmd ) -> ( { model | conflict = c }, Cmd.map ConflictMsg cmd, Nothing ))
@@ -234,9 +231,9 @@ update ctx scope msg model =
                     ( model, Cmd.none, Nothing )
 
 
-unauthenticated : Failure -> Maybe Exit
+unauthenticated : Remote.Problem -> Maybe Exit
 unauthenticated failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just (Unauthenticated failure)
 
     else

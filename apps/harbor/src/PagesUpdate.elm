@@ -4,7 +4,7 @@ module PagesUpdate exposing (afterCommand, again, discuss, pagesMsg, refreshPage
 what a visit loads.
 -}
 
-import Api exposing (Actor, DemoUser, Failure, User)
+import Api exposing (User)
 import Api.Print
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Api.Stock
@@ -71,7 +71,7 @@ pagesMsg inner model =
             { m | pages = change remote m.pages }
 
         settled current result =
-            Remote.settle current (Result.mapError Api.failureProblem result)
+            Remote.settle current result
     in
     case inner of
         HomeReply generation result ->
@@ -190,11 +190,11 @@ pagesMsg inner model =
                 pages =
                     model.pages
             in
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( authenticationFailure failure model, Cmd.none )
 
             else
-                ( { model | pages = { pages | note = Remote.Failed (Api.failureProblem failure) } }, Cmd.none )
+                ( { model | pages = { pages | note = Remote.Failed failure } }, Cmd.none )
 
         DeliveryBoardMsg msg ->
             case currentUser model of

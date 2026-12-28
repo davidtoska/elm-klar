@@ -207,7 +207,7 @@ func TestImportCommitOnce(t *testing.T) {
 	if !strings.Contains(string(list.raw), `"total":2`) {
 		t.Errorf("filtered list: %.300s", list.raw)
 	}
-	if n := scalar(t, app.store.db, fmt.Sprintf("SELECT COUNT(*) FROM notifications WHERE kind='import' AND entity_id=%d", got.Batch.ID)); n != 1 {
+	if n := scalar(t, app.store.db, fmt.Sprintf("SELECT COUNT(*) FROM klar_notifications WHERE kind='import' AND entity_id=%d", got.Batch.ID)); n != 1 {
 		t.Errorf("%d notifications", n)
 	}
 

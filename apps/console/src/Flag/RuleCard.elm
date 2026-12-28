@@ -12,7 +12,6 @@ bar says who is affected before anything is written.
 -}
 
 import Api
-import Api.Flags as Flags
 import Context exposing (Context)
 import Copy.FlagEditor as Texts
 import Copy.Rollouts as RolloutTexts
@@ -22,6 +21,7 @@ import Flag.Editor as Editor exposing (Model, Msg(..))
 import Flag.Words as Words
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -324,7 +324,13 @@ failureView context model =
     case model.failure of
         Just failure ->
             Alert.viewWith [ Alert.tone Theme.Danger, Alert.title (Texts.saveFailed (Settings.locale context.settings)), Alert.id ("flag-" ++ model.env ++ "-failure"), Alert.settings context.settings ]
-                (Text.paragraph failure.message :: List.map Text.paragraph (Dict.values failure.fields))
+                (case Dict.values (KlarApi.fields failure) of
+                    [] ->
+                        [ Text.paragraph (Api.message (Settings.locale context.settings) failure) ]
+
+                    texts ->
+                        List.map Text.paragraph texts
+                )
 
         Nothing ->
             Html.text ""

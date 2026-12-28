@@ -2,14 +2,17 @@ package main
 
 import klar "github.com/davidtoska/elm-klar/klar-go"
 
-// routes registers the application's routes; klar adds health and the session routes.
+// routes registers the application's routes; klar adds health and the session routes, and serves what
+// it keeps for each person: preferences, saved views and notifications.
 func (s *Server) routes() {
 	a, h := s.app, s.handle
+	a.ServePreferences(nil)
+	a.ServeViews("journal", "customers", "suppliers", "bills")
+	a.ServeNotifications()
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, h(demoUserList))
 		a.Query("POST /api/demo-session", klar.SignedIn, h(s.demoSwitch))
 	}
-	a.Route("PUT /api/preferences", klar.SignedIn, h(putPreferences))
 	a.Route("GET /api/meta", klar.SignedIn, h(meta))
 
 	a.Route("GET /api/accounts", "ledger.read", h(listAccounts))
@@ -33,8 +36,6 @@ func (s *Server) routes() {
 	a.Route("GET /api/customers", "customer.read", h(listCustomers))
 	a.Route("GET /api/customers/export.csv", "customer.read", h(exportCustomers))
 	a.Route("GET /api/customers/{id}/statement", "customer.read", h(customerStatement))
-	a.Route("GET /api/views/{list}", klar.SignedIn, h(getViews))
-	a.Route("PUT /api/views/{list}", klar.SignedIn, h(putViews))
 	a.Route("POST /api/customers", "customer.manage", h(createCustomer))
 	a.Route("GET /api/customers/{id}", "customer.read", h(getCustomer))
 	a.Route("PUT /api/customers/{id}", "customer.manage", h(updateCustomer))
@@ -150,8 +151,4 @@ func (s *Server) routes() {
 	s.adminRoutes()
 	a.Route("GET /api/search", klar.SignedIn, h(search))
 	a.Route("GET /api/changes", klar.SignedIn, h(changes))
-	a.Route("GET /api/notifications", klar.SignedIn, h(listNotifications))
-	a.Route("POST /api/notifications/read-all", klar.SignedIn, h(readAllNotifications))
-	a.Route("POST /api/notifications/{id}/read", klar.SignedIn, h(markNotification("read_at")))
-	a.Route("POST /api/notifications/{id}/dismiss", klar.SignedIn, h(markNotification("dismissed_at")))
 }

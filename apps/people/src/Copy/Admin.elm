@@ -1,6 +1,7 @@
 module Copy.Admin exposing
     ( account
     , accountCreated
+    , accountLost
     , active
     , cancel
     , compareLabel
@@ -26,6 +27,7 @@ module Copy.Admin exposing
     , reload
     , resetConfirm
     , resetConsequences
+    , resetLost
     , resetPassword
     , resetTitle
     , restricted
@@ -178,6 +180,20 @@ accountCreated : String -> String -> Locale -> String
 accountCreated name password =
     pick ("Kontoen til " ++ name ++ " er opprettet. " ++ onceNb password)
         ("The account of " ++ name ++ " is created. " ++ onceEn password)
+
+
+{-| The answer with the password was lost, and nobody can see it again.
+-}
+accountLost : Locale -> String
+accountLost =
+    pick "Kontoen ble opprettet første gang du trykket, men svaret med engangspassordet kom ikke fram. Lag et nytt med nøkkelen på raden til kontoen."
+        "The account was created the first time you pressed, but the answer with its one-time password was lost. Make a new one with the key in the row of the account."
+
+
+resetLost : Locale -> String
+resetLost =
+    pick "Et nytt passord ble laget første gang du trykket, men svaret som viste det, kom ikke fram. Trykk en gang til for å lage et nytt."
+        "A new password was made the first time you pressed, but the answer that showed it was lost. Press once more to make another."
 
 
 passwordReset : String -> String -> Locale -> String

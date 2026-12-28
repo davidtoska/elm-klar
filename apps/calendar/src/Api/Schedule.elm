@@ -5,9 +5,10 @@ asked, and their own clock where the working day ends elsewhere. `GET api/sugges
 ranks the times when everybody required can meet.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url
 
 
@@ -78,18 +79,14 @@ type alias Answer =
 
 {-| The hours of one person for the calendar to lay over its own: at most six weeks, `to` not included.
 -}
-overlay : { person : String, from : Date, to : Date, zone : String } -> (Result Failure Answer -> msg) -> Cmd msg
+overlay : { person : String, from : Date, to : Date, zone : String } -> (Result Problem Answer -> msg) -> Cmd msg
 overlay q =
-    Api.call
-        { method = "GET"
-        , path = "api/freebusy?" ++ String.join "&" [ "overlay=1", param "people" q.person, param "from" (Date.toIso q.from ++ "T00:00"), param "to" (Date.toIso q.to ++ "T00:00"), param "zone" q.zone ]
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        ("api/freebusy?" ++ String.join "&" [ "overlay=1", param "people" q.person, param "from" (Date.toIso q.from ++ "T00:00"), param "to" (Date.toIso q.to ++ "T00:00"), param "zone" q.zone ])
         answerDecoder
 
 
-freeBusy : Question -> (Result Failure Answer -> msg) -> Cmd msg
+freeBusy : Question -> (Result Problem Answer -> msg) -> Cmd msg
 freeBusy q =
     let
         ids =
@@ -99,24 +96,20 @@ freeBusy q =
             else
                 [ param "rooms" (String.join "," q.rooms) ]
     in
-    Api.call
-        { method = "GET"
-        , path =
-            "api/freebusy?"
-                ++ String.join "&"
-                    (ids
-                        ++ [ param "people" (String.join "," q.people), param "from" q.from, param "to" q.to, param "zone" q.zone ]
-                        ++ (if q.allDay then
-                                [ "allDay=1" ]
+    Api.get
+        ("api/freebusy?"
+            ++ String.join "&"
+                (ids
+                    ++ [ param "people" (String.join "," q.people), param "from" q.from, param "to" q.to, param "zone" q.zone ]
+                    ++ (if q.allDay then
+                            [ "allDay=1" ]
 
-                            else
-                                []
-                           )
-                        ++ (q.exclude |> Maybe.map (\e -> [ param "exclude" e ]) |> Maybe.withDefault [])
-                    )
-        , key = Nothing
-        , body = Nothing
-        }
+                        else
+                            []
+                       )
+                    ++ (q.exclude |> Maybe.map (\e -> [ param "exclude" e ]) |> Maybe.withDefault [])
+                )
+        )
         answerDecoder
 
 
@@ -256,7 +249,7 @@ type alias Suggestions =
     }
 
 
-suggestions : Search -> (Result Failure Suggestions -> msg) -> Cmd msg
+suggestions : Search -> (Result Problem Suggestions -> msg) -> Cmd msg
 suggestions q =
     let
         roomParams =
@@ -275,24 +268,20 @@ suggestions q =
                     ]
                         |> List.filterMap identity
     in
-    Api.call
-        { method = "GET"
-        , path =
-            "api/suggestions?"
-                ++ String.join "&"
-                    ([ param "people" (String.join "," q.people)
-                     , param "optional" (String.join "," q.optional)
-                     , param "minutes" (String.fromInt q.minutes)
-                     , param "from" (q.from ++ "T00:00")
-                     , param "to" (q.to ++ "T00:00")
-                     , param "zone" q.zone
-                     ]
-                        ++ roomParams
-                        ++ (q.exclude |> Maybe.map (\e -> [ param "exclude" e ]) |> Maybe.withDefault [])
-                    )
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        ("api/suggestions?"
+            ++ String.join "&"
+                ([ param "people" (String.join "," q.people)
+                 , param "optional" (String.join "," q.optional)
+                 , param "minutes" (String.fromInt q.minutes)
+                 , param "from" (q.from ++ "T00:00")
+                 , param "to" (q.to ++ "T00:00")
+                 , param "zone" q.zone
+                 ]
+                    ++ roomParams
+                    ++ (q.exclude |> Maybe.map (\e -> [ param "exclude" e ]) |> Maybe.withDefault [])
+                )
+        )
         (Decode.map4 Suggestions
             (Decode.field "items" (Decode.list suggestionDecoder))
             (Decode.field "perDay" (Decode.keyValuePairs Decode.int))

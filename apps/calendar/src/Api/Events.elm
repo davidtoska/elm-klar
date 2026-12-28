@@ -16,16 +16,15 @@ module Api.Events exposing
 (search, sort, page, the filter bar's rule), this module turns it into an address
 and the answer into rows.
 
-The one place that maps the library's `limit` and `offset` to the server's `pageSize`
-and `page` is `Api.listUrl`; the one place that maps the filter bar's rule to the
-server's parameters is `parameters`, which reads each filter with `Rule.valuesOf`.
+The page, the search and the sort of a list are the parameters of `KlarApi.listParams` (`Api.listUrl`); the one
+place that maps the filter bar's rule to the server's parameters is `parameters`, which reads each filter with
+`Rule.valuesOf`.
 
 -}
 
 import Api
 import Api.Csv as Csv
 import Api.Occurrences as Occurrences exposing (Occurrence)
-import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Remote exposing (Problem)
@@ -87,9 +86,10 @@ parameters fields rule =
 -}
 fetch : List (Rule.Field Row) -> ServerList.Request -> (Result Problem (ServerList.Answer Row) -> msg) -> Cmd msg
 fetch fields request toMsg =
-    Api.call { method = "GET", path = Api.listUrl "events" (parameters fields request.rule) request, key = Nothing, body = Nothing }
+    Api.get
+        (Api.listUrl "events" (parameters fields) request)
         answerDecoder
-        (Result.mapError Api.toProblem >> toMsg)
+        toMsg
 
 
 {-| Every matching row as a CSV text (the server guards a cell that starts with `=`).
@@ -101,18 +101,21 @@ csv fields current toMsg =
 
 {-| The views the person saved (the built-in ones are the page's own).
 -}
-getViews : (Result Api.Failure (List SavedView) -> msg) -> Cmd msg
+getViews : (Result Problem (List SavedView) -> msg) -> Cmd msg
 getViews toMsg =
-    Api.call { method = "GET", path = "api/saved-views/events", key = Nothing, body = Nothing }
+    Api.get
+        "api/saved-views/events"
         (Decode.field "views" (Decode.list SavedViews.decoder))
         toMsg
 
 
-putViews : String -> List SavedView -> (Result Api.Failure () -> msg) -> Cmd msg
-putViews key views toMsg =
-    Api.call { method = "PUT", path = "api/saved-views/events", key = Just key, body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode views ) ]) }
-        (Decode.succeed ())
-        toMsg
+putViews : List SavedView -> Api.Write ()
+putViews views =
+    { method = "PUT"
+    , path = "api/saved-views/events"
+    , body = Encode.object [ ( "views", Encode.list SavedViews.encode views ) ]
+    , decoder = Decode.succeed ()
+    }
 
 
 {-| The address of the CSV: the list's own search, sort and filters, no page.
@@ -124,7 +127,7 @@ csvUrl fields current =
 
 {-| Cancels the occurrences with these row ids, all of them or none; the answer is how many.
 -}
-cancel : List String -> String -> Request Int
+cancel : List String -> String -> Api.Write Int
 cancel rows note =
     let
         item row =

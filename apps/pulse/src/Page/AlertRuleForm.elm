@@ -15,6 +15,7 @@ import Copy.Alerts as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConflictResolver as Conflict
 import Klar.Form as Form
@@ -61,7 +62,7 @@ type alias Model =
     , form : Form.State ()
     , loaded : Remote ()
     , version : Int
-    , counter : Int
+    , keys : KlarApi.Keys
     , base : Maybe Values
     , conflict : Maybe RuleDetail
     , resolver : Conflict.State
@@ -74,14 +75,14 @@ type alias Model =
 
 type Msg
     = FormMsg Form.Msg
-    | GotRule (Result Api.Failure RuleDetail)
-    | GotTotal (Result Api.Failure Int)
+    | GotRule (Result Remote.Problem RuleDetail)
+    | GotTotal (Result Remote.Problem Int)
     | Retry
     | PreviewDue Int
-    | GotPreview Int (Result Api.Failure Preview)
+    | GotPreview Int (Result Remote.Problem Preview)
     | RetryPreview
     | Save
-    | Replied Submission.Ticket (Result Api.Failure RuleDetail)
+    | Replied Submission.Ticket (KlarApi.Reply RuleDetail)
     | Cancel
     | ConflictMsg Conflict.Msg
     | ConflictShown
@@ -134,7 +135,7 @@ init ctx editing query =
             else
                 Remote.Loading
       , version = 0
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       , base = Nothing
       , conflict = Nothing
       , resolver = Conflict.init "rule-conflict"
@@ -247,8 +248,8 @@ askPreview : Context -> Model -> ( Model, Cmd Msg, List Out )
 askPreview ctx model =
     case model.asked of
         Just q ->
-            ( { model | preview = Remote.refresh model.preview, counter = model.counter + 1 }
-            , Alerts.preview (Settings.locale ctx.settings) (ctx.keySeed ++ "-preview-" ++ String.fromInt model.counter) q (GotPreview model.token)
+            ( { model | preview = Remote.refresh model.preview }
+            , Alerts.preview (Settings.locale ctx.settings) q (GotPreview model.token)
             , []
             )
 
@@ -301,7 +302,7 @@ update ctx msg model =
                         |> (\( m, _, outs ) -> askPreview ctx m |> (\( m2, c2, o2 ) -> ( m2, c2, outs ++ o2 )))
 
                 Err failure ->
-                    failed failure ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                    failed failure ( { model | loaded = Remote.Failed failure }, Cmd.none, [] )
 
         GotTotal result ->
             case result of
@@ -309,7 +310,7 @@ update ctx msg model =
                     ( { model | total = Remote.Loaded n }, Cmd.none, [] )
 
                 Err failure ->
-                    failed failure ( { model | total = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                    failed failure ( { model | total = Remote.Failed failure }, Cmd.none, [] )
 
         Retry ->
             case model.mode of
@@ -356,25 +357,25 @@ update ctx msg model =
                 attempt =
                     Form.submit l form model.form
 
-                key =
-                    ctx.keySeed ++ "-rule-" ++ String.fromInt model.counter
+                ( keys, cmd ) =
+                    attempt.request
+                        |> Maybe.map (\request -> send ctx model request.ticket request.values)
+                        |> Maybe.withDefault ( model.keys, Cmd.none )
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Maybe.map (\request -> send ctx model key request.ticket request.values) attempt.request |> Maybe.withDefault Cmd.none
-                ]
-            , []
-            )
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
-        Replied ticket result ->
+        Replied ticket reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok saved ->
                     let
                         ( state, cmd ) =
                             Form.finish ticket (Ok (pick l "Saved." "Lagret.")) form model.form
                     in
-                    ( { model | form = Form.markClean state, version = saved.row.version }
+                    ( { model | form = Form.markClean state, version = saved.row.version, keys = keys }
                     , Cmd.map FormMsg cmd
                     , [ Notify Theme.Success (pick l ("Saved " ++ saved.row.name ++ ".") ("Lagret " ++ saved.row.name ++ ".")), Go (Route.AlertRule saved.row.id) ]
                     )
@@ -382,17 +383,17 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( state, cmd ) =
-                            Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+                            Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
                     in
-                    case ( failure.code, Maybe.andThen (D.decodeValue Alerts.ruleDetailDecoder >> Result.toMaybe) failure.current ) of
+                    case ( KlarApi.code failure, Remote.extension "current" Alerts.ruleDetailDecoder failure ) of
                         ( "conflict", Just theirs ) ->
-                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver }
+                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver, keys = keys }
                             , Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "rule-conflict" ConflictShown ]
                             , []
                             )
 
                         _ ->
-                            failed failure ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+                            failed failure ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, [] )
 
         ConflictMsg inner ->
             let
@@ -439,19 +440,18 @@ compared l ctx model =
             []
 
 
-failed : Api.Failure -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+failed : Remote.Problem -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
 failed failure ( model, cmd, outs ) =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         ( model, cmd, outs ++ [ SessionEnded ] )
 
     else
         ( model, cmd, outs )
 
 
-send : Context -> Model -> String -> Submission.Ticket -> Values -> Cmd Msg
-send ctx model idempotency ticket v =
+send : Context -> Model -> Submission.Ticket -> Values -> ( KlarApi.Keys, Cmd Msg )
+send ctx model ticket v =
     Alerts.saveRule (Settings.locale ctx.settings)
-        idempotency
         (case model.mode of
             Edit id ->
                 Just ( id, model.version )
@@ -474,6 +474,7 @@ send ctx model idempotency ticket v =
         , runbookMd = Maybe.withDefault "" v.runbook
         }
         (Replied ticket)
+        model.keys
 
 
 pick : Locale -> String -> String -> String

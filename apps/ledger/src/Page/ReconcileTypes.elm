@@ -3,7 +3,6 @@ module Page.ReconcileTypes exposing (Done(..), Kind(..), Model, Msg(..), detailI
 {-| The state and the messages of the reconciliation workbench, shared by its update and its view.
 -}
 
-import Api
 import Api.Bank
 import Api.Reconcile as R exposing (Line, Suggestion)
 import Context exposing (Context)
@@ -15,6 +14,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -56,9 +56,11 @@ type alias Model =
     , split : Splitter.State
     , toasts : Toast.State Msg
     , confirm : ConfirmDialog.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , exactKeys : KlarApi.Keys -- of the exact matches: new ones each time the question is asked
+    , openings : KlarApi.Keys
     , busy : Bool
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , last : Maybe Done
     , below : Bool
     , dialog : Dialog.Model
@@ -69,8 +71,8 @@ type alias Model =
 exact matches.
 -}
 type Done
-    = DidMatch Int
-    | DidIgnore Int
+    = DidMatch { id : Int, version : Int }
+    | DidIgnore { id : Int, version : Int }
     | DidBatch Int
 
 
@@ -85,11 +87,11 @@ type Kind
 
 
 type Msg
-    = GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
-    | GotExact (Result Api.Failure R.Exact)
-    | GotLines String Int (Result Api.Failure ( List Line, Int ))
-    | GotSuggestions Int (Result Api.Failure (List Suggestion))
-    | GotDetail Int (Result Api.Failure R.Detail)
+    = GotAccounts (Result Remote.Problem (List Api.Bank.BankAccount))
+    | GotExact (Result Remote.Problem R.Exact)
+    | GotLines String Int (Result Remote.Problem ( List Line, Int ))
+    | GotSuggestions Int (Result Remote.Problem (List Suggestion))
+    | GotDetail Int (Result Remote.Problem R.Detail)
     | StatusChosen String
     | Choose Int
     | LoadMore
@@ -107,12 +109,12 @@ type Msg
     | Placed Bool
     | BackToList
     | CreateRule Int
-    | Acted Kind Int (Result Api.Failure R.Detail)
+    | Acted Kind Int (KlarApi.Reply R.Detail)
     | AskExact
     | ConfirmExact
     | CancelExact
-    | Exacted (Result Api.Failure R.Accepted)
-    | BatchUndone (Result Api.Failure R.Accepted)
+    | Exacted (KlarApi.Reply R.Accepted)
+    | BatchUndone (KlarApi.Reply R.Accepted)
     | SplitMsg Splitter.Msg
     | ToastMsg Toast.Msg
     | ConfirmMsg ConfirmDialog.Msg

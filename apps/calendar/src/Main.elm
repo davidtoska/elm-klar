@@ -24,6 +24,7 @@ import Dialogs
 import Enter
 import Json.Decode as Decode
 import Keys
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.Date as Date
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..))
@@ -113,7 +114,7 @@ main =
 
                       else
                         Sub.none
-                    , if model.page == RoomDisplayPage then
+                    , if model.page == RoomDisplayPage && isSignedIn model then
                         Sub.map RoomDisplayMsg RoomDisplay.subscriptions
 
                       else
@@ -137,7 +138,11 @@ init flags url key =
         ( clock, clockCmd ) =
             Clock.init
     in
-    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Navigation.navPage page)
+    ( { seed = flags.seed
+      , round = 0
+      , mark = { person = 0, signIns = 0, visit = 0 }
+      , person = Nothing
+      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Navigation.navPage page)
       , page = page
       , route = route
       , key = key
@@ -152,57 +157,155 @@ init flags url key =
       , role = ""
       , permissions = []
       , people = []
-      , inbox = Inbox.init
-      , rooms = RoomsBoard.init
-      , roomRequests = RoomRequests.init
-      , team = TeamPage.init
+      , inbox = Inbox.init flags.seed
+      , rooms = RoomsBoard.init flags.seed
+      , roomRequests = RoomRequests.init flags.seed
+      , team = TeamPage.init flags.seed
       , palette = Palette.init
       , search = SearchPage.init
       , dashboard = DashboardPage.init
       , peopleList = PeopleList.init
-      , person = PersonPage.init
+      , personPage = PersonPage.init flags.seed
       , eventMinutes = 30
-      , settingsPage = SettingsPage.init
-      , organization = OrganizationPage.init
-      , users = UsersPage.init
+      , settingsPage = SettingsPage.init flags.seed
+      , organization = OrganizationPage.init flags.seed
+      , users = UsersPage.init flags.seed
       , audit = AuditPage.init
-      , roomList = RoomList.init
-      , room = RoomPage.init
-      , roomEdit = RoomEditPage.init
+      , roomList = RoomList.init flags.seed
+      , room = RoomPage.init flags.seed
+      , roomEdit = RoomEditPage.init flags.seed
       , roomSign = RoomSign.init
-      , roomDisplay = RoomDisplay.init
+      , roomDisplay = RoomDisplay.init flags.seed
       , meetingsReport = MeetingsReport.init
       , roomsReport = RoomsReport.init
-      , calendarsPage = CalendarsPage.init
-      , bookingList = BookingList.init
-      , bookingPage = BookingPage.init
-      , bookingWizard = BookingWizard.init
+      , calendarsPage = CalendarsPage.init flags.seed
+      , bookingList = BookingList.init flags.seed
+      , bookingPage = BookingPage.init flags.seed
+      , bookingWizard = BookingWizard.init flags.seed
       , book = BookPage.init flags.seed
       , bookManage = BookManagePage.init flags.seed
       , address = Url.toString { url | fragment = Nothing }
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
-      , work = Work.init 0
-      , calendar = CalendarState.init route
-      , dialogs = Dialogs.init
-      , away = Away.init 0
-      , notices = Notices.init 0
+      , work = Work.init flags.seed 0
+      , calendar = CalendarState.init flags.seed route
+      , dialogs = Dialogs.init flags.seed
+      , away = Away.init flags.seed
+      , notices = Notices.init flags.seed
       , shortcuts = Shortcut.init
       , import_ = Import.init
-      , events = Events.init
+      , events = Events.init flags.seed
       , eventsQuery = Route.eventsQuery url
-      , eventPage = EventDetailPage.init
-      , eventEdit = EventEditPage.init
+      , eventPage = EventDetailPage.init flags.seed
+      , eventEdit = EventEditPage.init flags.seed
       , guard = LeaveGuard.initAt "leave-dialog" key (Route.parse >> Route.draft) url
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Cmd.map CalendarMsg Calendar.measure, Api.me GotMe, Api.config GotConfig ]
     )
         |> andThen Enter.visitor
+        |> marked
 
 
+{-| Every command is marked with the sign-in (`late`) and the visit to a page (`answered`) it was sent in.
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    step msg model |> marked
+
+
+marked : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+marked ( model, cmd ) =
+    ( model, Cmd.map (From model.mark) cmd )
+
+
+{-| An answer to what was sent before the last sign-in. What another person asked for is neither shown nor saved. The
+same person keeps the page after a session that ended, so the answers still count; only a late "you are not signed in"
+says nothing of the session that began since, and what waited for that answer is asked for again.
+-}
+late : App.Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
+    if (mark.person /= model.mark.person && App.isOfSession msg) || isOfSignIn msg then
+        ( model, Cmd.none )
+
+    else
+        let
+            ( next, cmd ) =
+                answered mark msg model
+        in
+        if isSignedIn model && not (isSignedIn next) then
+            Enter.route False { next | auth = model.auth, signIn = model.signIn }
+                |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+        else
+            ( next, cmd )
+
+
+{-| An answer to what a form asked for. When the person has left that form since, the one on the screen is another:
+it must be neither marked as saved, nor left for the page of what was saved.
+-}
+answered : App.Mark -> Msg -> Model -> ( Model, Cmd Msg )
+answered mark msg model =
+    if mark.visit == model.mark.visit then
+        step msg model
+
+    else
+        let
+            l =
+                Settings.locale model.settings
+        in
+        case msg of
+            EventEditMsg inner ->
+                applyOuts (EventEditPage.left l inner) model
+
+            PersonMsg inner ->
+                applyOuts (PersonPage.left l inner) model
+
+            RoomEditMsg inner ->
+                RoomEditPage.left l inner model.roomEdit |> (\( page, outs ) -> applyOuts outs { model | roomEdit = page })
+
+            BookingWizardMsg inner ->
+                BookingWizard.left l inner model.bookingWizard |> (\( page, outs ) -> applyOuts outs { model | bookingWizard = page })
+
+            _ ->
+                step msg model
+
+
+{-| Another page, or another record in the same form, is opened.
+-}
+opened : Model -> Model
+opened model =
+    let
+        mark =
+            model.mark
+    in
+    { model | mark = { mark | visit = mark.visit + 1 } }
+
+
+{-| The answers that say who is signed in: a late one says who was.
+-}
+isOfSignIn : Msg -> Bool
+isOfSignIn msg =
     case msg of
+        GotMe _ ->
+            True
+
+        SignedOutDone _ ->
+            True
+
+        _ ->
+            False
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
+    case msg of
+        From mark inner ->
+            if mark.signIns == model.mark.signIns && mark.person == model.mark.person then
+                answered mark inner model
+
+            else
+                late mark inner model
+
         ShellMsg m ->
             let
                 ( shell, cmd, address ) =
@@ -249,8 +352,12 @@ update msg model =
             in
             case decision of
                 Just answer ->
-                    -- "Leave": the draft is given up here.
-                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init, settingsPage = SettingsPage.init, organization = OrganizationPage.init, bookingWizard = BookingWizard.init }
+                    -- "Leave": the draft is given up here, and the next one is another wish.
+                    let
+                        ( seed, next ) =
+                            App.freshSeed (opened model)
+                    in
+                    ( { next | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, personPage = PersonPage.init seed, settingsPage = SettingsPage.init seed, organization = OrganizationPage.init seed, roomEdit = RoomEditPage.init seed, bookingWizard = BookingWizard.init seed }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
 
@@ -275,7 +382,7 @@ update msg model =
                         ( calendar, calendarCmd ) =
                             Calendar.tick { today = clock.today, signedIn = isSignedIn model, zoneName = clock.zoneName } first model.calendar
                     in
-                    ( { next | settings = Settings.withNow clock.now model.settings, dialogs = Dialogs.start clock.now model.dialogs, calendar = calendar }
+                    ( { next | settings = Settings.withNow clock.now model.settings, calendar = calendar }
                     , Cmd.batch [ Cmd.map ClockMsg cmd, Cmd.map CalendarMsg calendarCmd, pollNotices model ]
                     )
 
@@ -305,7 +412,7 @@ update msg model =
             ( { model | demoUsers = Result.map .demo result |> Result.withDefault model.demoUsers }, Cmd.none )
 
         WorkMsg inner ->
-            Work.update { now = model.clock.now, active = working model, locale = Settings.locale model.settings } inner model.work
+            Work.update { active = working model, locale = Settings.locale model.settings } inner model.work
                 |> Tuple.mapBoth (\s -> { model | work = s }) (Cmd.map WorkMsg)
 
         GotMe (Ok user) ->
@@ -326,8 +433,18 @@ update msg model =
             -- Busy until signed out: the workplace and connections send nothing more (see `working`).
             ( { model | signingOut = True }, Api.logout SignedOutDone )
 
-        SignedOutDone _ ->
-            ( Session.forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
+        SignedOutDone result ->
+            case result of
+                Ok () ->
+                    signedOut model
+
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
+                        signedOut model
+
+                    else
+                        -- The session is still open on the server, so the page stays.
+                        toast Theme.Danger (Copy.Search.stillSignedIn (Settings.locale model.settings) (Api.message (Settings.locale model.settings) problem)) { model | signingOut = False }
 
         SwitchUser user ->
             if EventEditPage.isDirty model.eventEdit then
@@ -373,7 +490,7 @@ update msg model =
             withContext model (\ctx -> PeopleList.update ctx model.key inner model.peopleList |> lift (\s -> { model | peopleList = s }) PeopleMsg)
 
         PersonMsg inner ->
-            withContext model (\ctx -> PersonPage.update ctx inner model.person |> lift (\s -> Enter.withPerson s model) PersonMsg)
+            withContext model (\ctx -> PersonPage.update ctx inner model.personPage |> lift (\s -> Enter.withPerson s model) PersonMsg)
 
         SettingsMsg inner ->
             withContext model (\ctx -> SettingsPage.update ctx inner model.settingsPage |> lift (\s -> Enter.withSettings s model) SettingsMsg)
@@ -529,7 +646,7 @@ update msg model =
             in
             case fired of
                 Just next ->
-                    update next { model | shortcuts = shortcuts }
+                    step next { model | shortcuts = shortcuts }
 
                 Nothing ->
                     ( { model | shortcuts = shortcuts }, Cmd.none )
@@ -563,22 +680,29 @@ act action model =
             ( model, Nav.pushUrl model.key address )
 
         Palette.OpenAway ->
-            update OpenAway model
+            step OpenAway model
 
         Palette.Display settings ->
             choosePreference settings model
 
         Palette.SwitchUser user ->
-            update (SwitchUser user) model
+            step (SwitchUser user) model
 
 
 {-| The address changed (and no question is open): show its page and enter it.
 -}
 addressChanged : Url -> AppShell.State Page -> Cmd Msg -> Model -> ( Model, Cmd Msg )
-addressChanged url shell shellCmd model =
+addressChanged url shell shellCmd before =
     let
         route =
             Route.parse url
+
+        model =
+            if Route.draft before.route == Route.draft route then
+                before
+
+            else
+                opened before
 
         page =
             Route.page route
@@ -654,6 +778,11 @@ followLink request model =
         |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
 
 
+signedOut : Model -> ( Model, Cmd Msg )
+signedOut model =
+    ( Session.forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
+
+
 toast : Theme.Tone -> String -> Model -> ( Model, Cmd Msg )
 toast tone text model =
     Toast.push [ Toast.tone tone, Toast.message text ] model.toasts
@@ -712,7 +841,12 @@ applyOut out model =
 
         SessionLost ->
             -- The sign-in page replaces the view; the page, its address and the draft stay.
-            ( { model | auth = SignedOut, signIn = SignIn.idle model.signIn }, Cmd.none )
+            -- A second refusal while it is shown changes nothing.
+            if isSignedIn model then
+                ( { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
 
         EntryChanged entry ->
             ( { model | calendar = CalendarState.replaceEntry entry model.calendar }, Cmd.none )
@@ -744,7 +878,7 @@ pollNotices model =
 
 prefConfig : Model -> Preferences.Config Msg
 prefConfig model =
-    { save = savePreferences, now = model.clock.now, signedIn = isSignedIn model, toMsg = SavedPreferences }
+    { save = savePreferences, signedIn = isSignedIn model, toMsg = SavedPreferences }
 
 
 choosePreference : Settings.Settings -> Model -> ( Model, Cmd Msg )

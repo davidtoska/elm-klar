@@ -421,6 +421,7 @@ const bulkErrorLimit = 500
 // back exactly that.
 func (s *Server) bulkErrors(c *Ctx) (any, error) {
 	var b struct {
+		seen
 		IDs     []int64 `json:"ids"`
 		Matches bool    `json:"matching"`
 		Q       string  `json:"q"`

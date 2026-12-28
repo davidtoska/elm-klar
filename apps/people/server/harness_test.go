@@ -23,6 +23,8 @@ import (
 // The tests run against a real server, a real SQLite file and the real seed.
 var testClock = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
+func testNow() time.Time { return testClock }
+
 func init() { klar.PasswordRounds = 1000 } // fast tests; production uses 600 000
 
 const (
@@ -94,6 +96,18 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// preferences is a whole save of what klar-go keeps, as Settings.encodePreferences writes it.
+type preferences struct {
+	Locale  string `json:"locale"`
+	Mode    string `json:"mode"`
+	Density string `json:"density"`
+}
+
+// allNotices are the notices of employees: those in the bell of an account, and those that
+// wait for one.
+const allNotices = `(SELECT u.employee_id,n.kind,n.params,n.entity,n.entity_id,n.read_at FROM klar_notifications n JOIN users u ON u.id=n.user_id
+	UNION ALL SELECT employee_id,kind,params,entity,entity_id,read_at FROM notifications_waiting)`
+
 // client keeps the session cookie by hand, so a test can also inspect it.
 type client struct {
 	t      *testing.T
@@ -116,6 +130,19 @@ func newTestServerDemo(t *testing.T, n int, demo bool) (*Server, *httptest.Serve
 	}
 	s, err := newServer(filepath.Join(t.TempDir(), "people.sqlite"), public, func() time.Time { return testClock }, demo,
 		func(db *sql.DB) error { return seedDemo(db, testClock, seedSize{employees: n}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.app.Close() })
+	ts := httptest.NewServer(s)
+	t.Cleanup(ts.Close)
+	return s, ts
+}
+
+// serverOn serves a database that is there already.
+func serverOn(t *testing.T, path string) (*Server, *httptest.Server) {
+	t.Helper()
+	s, err := newServer(path, "", testNow, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,6 @@ can change it; staff see the state and the reason they cannot. Every change open
 `ConfirmDialog` that says what happens (switching off ends running sessions at once).
 -}
 
-import Api
 import Api.Impersonation as Impersonation exposing (Access, Row)
 import Context exposing (Context, Out(..))
 import Copy
@@ -14,6 +13,7 @@ import Copy.Support as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -27,6 +27,7 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Transport
 import Ui
 
 
@@ -36,18 +37,18 @@ type alias Model =
     , asked : Maybe String
     , dialog : ConfirmDialog.State
     , table : Table.State Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Access)
+    = Got Int (Result Remote.Problem Access)
     | Retry
     | Choose String
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | Cancel
-    | Saved String (Result Api.Failure Access)
+    | Saved String (KlarApi.Reply Access)
     | TableMsg Table.Msg
 
 
@@ -58,7 +59,7 @@ init =
     , asked = Nothing
     , dialog = ConfirmDialog.init "support-access-dialog"
     , table = Table.init "support-sessions-past"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -69,15 +70,7 @@ path tenantId =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context tenantId =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId
-        , key = ""
-        , body = Nothing
-        , decoder = Impersonation.accessDecoder
-        , toMsg = Got tenantId
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path tenantId) Impersonation.accessDecoder) (Got tenantId)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -88,7 +81,7 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys }
+                { init | tenantId = tenantId, keys = KlarApi.keys "" }
     in
     ( { base | access = Remote.refresh base.access }, fetch context tenantId, [] )
 
@@ -110,11 +103,11 @@ update context msg model =
                         ( { model | access = Remote.Loaded access }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | access = Remote.settle model.access (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | access = Remote.settle model.access (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | access = Remote.refresh model.access }, fetch context model.tenantId, [] )
@@ -157,29 +150,27 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                Context.writeAnew context
+                                    { method = "PUT", url = path model.tenantId, body = Just (Encode.object [ ( "until", Encode.string value ) ]) }
+                                    Impersonation.accessDecoder
+                                    model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                        , Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = path model.tenantId
-                            , key = key
-                            , body = Just (Encode.object [ ( "until", Encode.string value ) ])
-                            , decoder = Impersonation.accessDecoder
-                            , toMsg = Saved value
-                            }
+                        , Transport.send locale request (Saved value)
                         , []
                         )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Saved value result ->
+        Saved value reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok access ->
@@ -190,9 +181,9 @@ update context msg model =
                     ( closed, cmd, [ Notify Theme.Success (Texts.accessChanged locale value) ] )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }
                     , Cmd.none
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else

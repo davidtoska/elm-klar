@@ -5,7 +5,7 @@ module Page.PolicyForm exposing (Model, Msg, check, failed, focusWrong, init, is
 when the person has stopped changing the rule and it is complete.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Policies as Policies exposing (Policies, Policy)
 import Context exposing (Context)
 import Copy.Admin
@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
@@ -51,7 +52,7 @@ type Msg
     | QuorumChosen String
     | RulesMsg RuleBuilder.Msg
     | CountDue Int
-    | CountCame Int (Result Failure ( Int, Int ))
+    | CountCame Int (Result Remote.Problem ( Int, Int ))
     | RetryCount
     | NoOp
 
@@ -142,7 +143,7 @@ update ctx scope policies msg model =
 
         CountCame asked result ->
             ( if asked == model.asked then
-                { model | count = Remote.settle model.count (Result.mapError Api.failureProblem result) }
+                { model | count = Remote.settle model.count result }
 
               else
                 model
@@ -231,13 +232,13 @@ wrong is key message =
         Nothing
 
 
-failed : Locale -> Failure -> Model -> Model
+failed : Locale -> Remote.Problem -> Model -> Model
 failed locale failure model =
-    if Dict.isEmpty failure.fields then
+    if Dict.isEmpty (KlarApi.fields failure) then
         { model | errors = Dict.singleton "" (Api.message locale failure) }
 
     else
-        { model | errors = failure.fields }
+        { model | errors = KlarApi.fields failure }
 
 
 view : Context -> Policies -> Model -> Html Msg

@@ -1,4 +1,4 @@
-module Page.Audit exposing (Model, Msg, actions, enter, entities, init, overlays, update, view)
+module Page.Audit exposing (Model, Msg, actions, enter, entities, init, overlays, toldChange, update, view)
 
 {-| Screen 29, the audit log: what was done, by whom and when, newest first. The filters (entity,
 action, user and a date range) are the chips of a filter bar and are also kept in the address, so a
@@ -8,12 +8,12 @@ entry and the fields it changed.
 
 import Api
 import Api.Admin exposing (AuditRow, User)
-import Api.Json
 import Api.Views
 import Context exposing (Context)
 import Copy.Admin as Words
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Diff as Diff
@@ -45,22 +45,23 @@ type alias Model =
     , open : Maybe AuditRow
     , reverting : Bool
     , outcome : Maybe (Result String Int)
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg AuditRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer AuditRow))
-    | GotUsers (Result Api.Failure (ServerList.Answer User))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer AuditRow))
+    | GotUsers (Result Remote.Problem (ServerList.Answer User))
     | OpenRow AuditRow
     | Close
     | DrawerMsg Drawer.Msg
     | Revert Int
-    | Reverted (Result Api.Failure Int)
+    | Reverted (KlarApi.Reply Int)
 
 
-init : Model
-init =
+init : String -> Model
+init nonce =
     { list = (ServerList.init "audit" []).state
     , asked = False
     , users = []
@@ -69,17 +70,18 @@ init =
     , open = Nothing
     , reverting = False
     , outcome = Nothing
+    , keys = KlarApi.keys nonce
     }
 
 
 entities : List String
 entities =
-    [ "student", "guardian", "staff", "course", "section", "lesson", "meeting", "room", "term", "user", "school", "attendance", "staff_absence", "application", "intake", "calendar_event", "message", "absence_notice", "report_card", "invoice", "fee_item", "report", "saved_views" ]
+    [ "student", "guardian", "staff", "course", "section", "lesson", "meeting", "room", "term", "user", "school", "attendance", "staff_absence", "application", "intake", "calendar_event", "message", "absence_notice", "report_card", "invoice", "fee_item", "report", "preferences", "savedViews", "saved_views" ]
 
 
 actions : List String
 actions =
-    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "enrolment.promote", "lesson.create", "lesson.update", "meeting.create", "meeting.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "followup.contacted", "followup.resolved", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.approve", "gradebook.return", "gradebook.finals", "reportcard.comment", "reportcard.publish", "reportcard.reissue", "attendance.revert", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "message.create", "message.update", "message.send", "note.create", "application.create", "application.import", "application.update", "application.move", "application.reorder", "application.documents", "intake.update", "invoice.create", "invoice.update", "invoice.issue", "invoice.void", "invoice.remind", "invoice.credit", "billing.run", "payment.create", "payment.reverse", "feeItem.update", "calendar.create", "calendar.update", "calendar.delete", "absence.create", "absence.update", "absence.delete", "export.csv", "auth.login", "auth.logout", "auth.failed", "auth.switch", "preferences.update", "views.save" ]
+    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "enrolment.promote", "lesson.create", "lesson.update", "meeting.create", "meeting.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "followup.contacted", "followup.resolved", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.approve", "gradebook.return", "gradebook.finals", "reportcard.comment", "reportcard.publish", "reportcard.reissue", "attendance.revert", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "message.create", "message.update", "message.send", "note.create", "application.create", "application.import", "application.update", "application.move", "application.reorder", "application.documents", "intake.update", "invoice.create", "invoice.update", "invoice.issue", "invoice.void", "invoice.remind", "invoice.credit", "billing.run", "payment.create", "payment.reverse", "feeItem.update", "calendar.create", "calendar.update", "calendar.delete", "absence.create", "absence.update", "absence.delete", "export.csv", "auth.login", "auth.logout", "auth.failed", "auth.switch", "preferences.update", "savedViews.update", "views.save" ]
 
 
 {-| The fields of the filter bar: what the server can filter on, one condition each.
@@ -169,7 +171,7 @@ ruleOf query =
 
 loadUsers : Context -> Cmd Msg
 loadUsers context =
-    Ui.get context.settings "/api/users?pageSize=100" (Api.Json.answer Api.Admin.userDecoder) GotUsers
+    Ui.get context.settings "/api/users?pageSize=100" (KlarApi.pageDecoder Api.Admin.userDecoder) GotUsers
 
 
 enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
@@ -252,28 +254,30 @@ update context msg model =
             ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
 
         Revert batch ->
-            ( { model | reverting = True, outcome = Nothing }
-            , Api.Views.revertExcuse ("audit-" ++ context.keySeed) (Context.language context.settings) batch Reverted
-            , NoEffect
-            )
-
-        Reverted result ->
             let
+                ( keys, sending ) =
+                    Api.Views.revertExcuse (Context.language context.settings) batch Reverted model.keys
+            in
+            ( { model | reverting = True, outcome = Nothing, keys = keys }, sending, NoEffect )
+
+        Reverted reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                outcome =
+                    Result.mapError (Api.reason (Settings.locale context.settings)) result
+
                 ( next, cmd, effect ) =
-                    follow context { model | reverting = False, outcome = Just (Result.mapError .message result) } (ServerList.refresh model.list)
+                    follow context { model | reverting = False, outcome = Just outcome, keys = keys } (ServerList.refresh model.list)
             in
             ( next
             , cmd
-            , case result of
-                Err failure ->
-                    if failure.status == 401 then
-                        Unauthorized
+            , if Ui.ended result == Unauthorized then
+                Unauthorized
 
-                    else
-                        effect
-
-                Ok _ ->
-                    effect
+              else
+                effect
             )
 
         DrawerMsg inner ->
@@ -407,6 +411,32 @@ isOk result =
             False
 
 
+{-| A changed field in words, with its values as the rest of the pages write them.
+-}
+toldChange : Settings.Settings -> String -> { field : String, from : String, to : String } -> { label : String, from : String, to : String }
+toldChange settings entity change =
+    let
+        locale =
+            Settings.locale settings
+
+        plain _ =
+            { label = Words.fieldName locale change.field
+            , from = Ui.changed settings change.field change.from
+            , to = Ui.changed settings change.field change.to
+            }
+    in
+    if entity == "preferences" then
+        case Words.preference locale change of
+            Just told ->
+                told
+
+            Nothing ->
+                plain ()
+
+    else
+        plain ()
+
+
 overlays : Context -> Model -> List (Overlay Msg)
 overlays context model =
     let
@@ -415,6 +445,13 @@ overlays context model =
 
         locale =
             Settings.locale settings
+
+        written value =
+            if value == "" then
+                Nothing
+
+            else
+                Just value
 
         entry row =
             AuditLog.entry { id = row.id, actor = row.user, action = row.summary, at = row.at }
@@ -426,21 +463,12 @@ overlays context model =
                             AuditLog.withDiff
                                 (Diff.fields
                                     (List.map
-                                        (\c ->
-                                            { label = Words.fieldName locale c.field
-                                            , before =
-                                                if c.from == "" then
-                                                    Nothing
-
-                                                else
-                                                    Just (Ui.changed settings c.field c.from)
-                                            , after =
-                                                if c.to == "" then
-                                                    Nothing
-
-                                                else
-                                                    Just (Ui.changed settings c.field c.to)
-                                            }
+                                        (\change ->
+                                            let
+                                                told =
+                                                    toldChange settings row.entity change
+                                            in
+                                            { label = told.label, before = written told.from, after = written told.to }
                                         )
                                         row.changes
                                     )

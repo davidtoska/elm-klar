@@ -1,4 +1,4 @@
-module Page.Kb exposing (Msg, State, init, isDirty, keepDraft, openArticle, openEdit, openHistory, openList, overlays, resized, update, view, viewArticle, viewEdit, viewHistory)
+module Page.Kb exposing (Msg, State, init, isDirty, isForm, keepDraft, openArticle, openEdit, openHistory, openList, overlays, resized, update, view, viewArticle, viewEdit, viewHistory)
 
 {-| The knowledge base (screen 13): a `Splitter` with the category `Tree` (counts, filter
 box) beside the article list of the selected category, and a search over title, keywords
@@ -19,6 +19,7 @@ import Html exposing (Html)
 import Html.Keyed as Keyed
 import Klar
 import Klar.Accordion as Accordion
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -67,8 +68,8 @@ type alias State =
 
 
 type Msg
-    = GotCategories (Result Api.Failure (List Kb.Category))
-    | GotList Int String Int (Result Api.Failure (Api.Page Kb.Article))
+    = GotCategories (Result Remote.Problem (List Kb.Category))
+    | GotList Int String Int (Result Remote.Problem (Api.Page Kb.Article))
     | TreeMsg Tree.Msg
     | SplitMsg Splitter.Msg
     | Resized
@@ -78,7 +79,7 @@ type Msg
     | InputMsg SearchInput.Msg
     | GoToPage Int
     | Retry
-    | GotWaiting (Result Api.Failure (Api.Page Kb.Article))
+    | GotWaiting (Result Remote.Problem (Api.Page Kb.Article))
     | OpenCategory String (Maybe Kb.Category)
     | CategoryMsg Page.KbCategory.Msg
     | EditMsg Page.ArticleEdit.Msg
@@ -86,8 +87,24 @@ type Msg
     | ArticleMsg Page.Article.Msg
 
 
-init : Locale -> State
-init l =
+{-| Whether a message is of the editor, which begins anew at every address.
+-}
+isForm : Msg -> Bool
+isForm msg =
+    case msg of
+        EditMsg _ ->
+            True
+
+        _ ->
+            False
+
+
+init : KlarApi.Keys -> Locale -> State
+init keys l =
+    let
+        ( _, part ) =
+            Api.parts keys
+    in
     { categories = Remote.NotAsked
     , tree = Tree.init "kb-tree"
     , split = Splitter.init "kb-split" [ Splitter.percent 30, Splitter.percent 70 ]
@@ -99,10 +116,10 @@ init l =
     , page = 1
     , list = Remote.NotAsked
     , waiting = Nothing
-    , article = Page.Article.init
-    , edit = Page.ArticleEdit.init l
-    , history = Page.ArticleHistory.init
-    , category = Page.KbCategory.init l
+    , article = Page.Article.init (part "article")
+    , edit = Page.ArticleEdit.init (part "edit") l
+    , history = Page.ArticleHistory.init (part "versions")
+    , category = Page.KbCategory.init (part "category") l
     }
 
 
@@ -113,11 +130,11 @@ isDirty state =
 
 {-| A fresh knowledge base that keeps the article someone was writing when the session ended.
 -}
-keepDraft : Locale -> State -> State
-keepDraft l old =
+keepDraft : KlarApi.Keys -> Locale -> State -> State
+keepDraft keys l old =
     let
         fresh =
-            init l
+            init keys l
     in
     { fresh | edit = old.edit }
 
@@ -242,7 +259,7 @@ update context msg state =
             ( { state | categories = Remote.Loaded list, tree = Tree.expandAll (nodes l list) state.tree }, measure, Nothing )
 
         GotCategories (Err error) ->
-            ( { state | categories = Remote.settle state.categories (Err error.problem) }, Cmd.none, expired error )
+            ( { state | categories = Remote.settle state.categories (Err error) }, Cmd.none, expired error )
 
         GotList category text page result ->
             if category /= Maybe.withDefault 0 state.selected || text /= state.text || page /= state.page then
@@ -254,7 +271,7 @@ update context msg state =
                         ( { state | list = Remote.settle state.list (Ok answer) }, Cmd.none, Nothing )
 
                     Err error ->
-                        ( { state | list = Remote.settle state.list (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | list = Remote.settle state.list (Err error) }, Cmd.none, expired error )
 
         TreeMsg inner ->
             let
@@ -395,9 +412,9 @@ update context msg state =
                     )
 
 
-expired : Api.Failure -> Maybe Out
+expired : Remote.Problem -> Maybe Out
 expired error =
-    if Api.expired error then
+    if KlarApi.sessionEnded error then
         Just SessionEnded
 
     else

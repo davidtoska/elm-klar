@@ -63,7 +63,7 @@ import Page.Views
 import Palette
 import Route exposing (Route(..))
 import Route.Sla
-import Types exposing (Model, Msg(..), Session(..), seed)
+import Types exposing (Model, Msg(..), Session(..))
 
 
 locale : Model -> Locale
@@ -635,4 +635,4 @@ allowedPage model user =
 -}
 context : Model -> Api.User -> Context
 context model user =
-    Context.fromUser model.settings (seed model) user
+    Context.fromUser model.settings user

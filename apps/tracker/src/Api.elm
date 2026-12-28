@@ -2,10 +2,8 @@ module Api exposing
     ( Activity
     , Comment
     , DemoUser
-    , Failure
     , Issue
     , IssueDetail
-    , KeyBook
     , Label
     , Link
     , Page
@@ -17,55 +15,51 @@ module Api exposing
     , Status
     , Transition
     , User
+    , Write
     , activityPageDecoder
     , andMap
     , basePath
+    , behind
     , can
     , commentDecoder
     , commentPageDecoder
     , demoUsersDecoder
-    , failureProblem
     , get
-    , getIn
-    , isAnswered
     , isMissing
     , issueDecoder
     , issueDetailDecoder
     , issuePageDecoder
-    , keyDone
-    , keyFor
     , linkDecoder
     , momentDecoder
-    , newKeyBook
+    , newKeys
     , pageDecoder
     , pointsOf
     , projectDecoder
     , projectDetailDecoder
     , projectsDecoder
-    , send
-    , sendIn
+    , query
     , sessionDecoder
+    , settle
     , sprintDecoder
     , sprintPageDecoder
-    , toProblem
-    , toSubmission
     , upload
     , userDecoder
     , usersDecoder
+    , write
+    , writeAnew
     )
 
-{-| The HTTP boundary: JSON decoders for the Go API and the one place where transport
-failures become `Remote.Problem`s. Writes carry an `Idempotency-Key`.
+{-| The JSON decoders for the Go API, and short names for its requests: `Klar.Api` makes them and reads the
+answers, `Transport` sends them. A failure is a `Remote.Problem`; a write carries an `Idempotency-Key`.
 -}
 
-import Dict exposing (Dict)
 import File exposing (File)
-import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
-import Klar.Form.Submission as Submission
+import Klar.Api as KlarApi
 import Klar.Remote as Remote exposing (Remote)
 import Time
+import Transport
 
 
 type alias User =
@@ -246,10 +240,6 @@ type alias Sprint =
 
 type alias Page a =
     { items : List a, total : Int, page : Int, pageSize : Int }
-
-
-type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String, details : List String, body : D.Value }
 
 
 userDecoder : Decoder User
@@ -536,245 +526,75 @@ basePath =
     "/api/"
 
 
-get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-get path decoder toMsg =
-    send { method = "GET", path = path, body = Nothing, key = Nothing } decoder toMsg
+get : String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+get path decoder =
+    Transport.sendPlain (KlarApi.get (basePath ++ path) decoder)
 
 
-getIn : String -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-getIn language path decoder toMsg =
-    sendIn language { method = "GET", path = path, body = Nothing, key = Nothing } decoder toMsg
-
-
-{-| One request. `key` is the Idempotency-Key of a write; the same key repeats the same write.
+{-| A question that needs a body: `POST` without a key.
 -}
-send : { method : String, path : String, body : Maybe E.Value, key : Maybe String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send =
-    sendIn ""
+query : String -> E.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+query path body decoder toMsg =
+    Transport.sendPlain (KlarApi.query (basePath ++ path) body decoder) toMsg
 
 
-{-| Like `send`, with the `Accept-Language` of the settings' locale code ("en" or "nb"): the
-server writes its messages in that language. An empty code leaves the header to the browser; the
-server then uses the language the signed-in person has stored, whatever the browser says.
+{-| A write of a page: it takes its `Idempotency-Key` from the keys of the page's model.
 -}
-sendIn : String -> { method : String, path : String, body : Maybe E.Value, key : Maybe String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-sendIn language request decoder toMsg =
-    Http.request
-        { method = request.method
-        , headers =
-            List.filterMap identity
-                [ Maybe.map (Http.header "Idempotency-Key") request.key
-                , if String.isEmpty language then
-                    Nothing
-
-                  else
-                    Just (Http.header "Accept-Language" language)
-                ]
-        , url = basePath ++ request.path
-        , body =
-            case ( request.body, request.method ) of
-                ( Just value, _ ) ->
-                    Http.jsonBody value
-
-                ( Nothing, "POST" ) ->
-                    -- The server answers 415 to a POST without a JSON content type: send an empty object.
-                    Http.jsonBody (E.object [])
-
-                ( Nothing, "PUT" ) ->
-                    Http.jsonBody (E.object [])
-
-                ( Nothing, "PATCH" ) ->
-                    Http.jsonBody (E.object [])
-
-                ( Nothing, _ ) ->
-                    Http.emptyBody
-        , expect =
-            expectAnswer decoder toMsg
-        , timeout = Just 30000
-        , tracker = Nothing
-        }
+type alias Write model msg =
+    { model | keys : KlarApi.Keys } -> ( { model | keys : KlarApi.Keys }, Cmd msg )
 
 
-{-| One file as the part `file` of a multipart body, tracked for progress and cancel. A retry gives the
-same key, so the server stores the file once.
+{-| A write that adds something, or that carries the version its own change raises: the same write sent
+again after a lost answer keeps its key.
 -}
-upload : { path : String, file : File, key : String, tracker : String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-upload config decoder toMsg =
-    Http.request
-        { method = "POST"
-        , headers = [ Http.header "Idempotency-Key" config.key ]
-        , url = basePath ++ config.path
-        , body = Http.multipartBody [ Http.filePart "file" config.file ]
-        , expect = expectAnswer decoder toMsg
-        , timeout = Just 120000
-        , tracker = Just config.tracker
-        }
+write : { method : String, path : String, body : Maybe E.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> Write model msg
+write what decoder toMsg model =
+    KlarApi.write { method = what.method, url = basePath ++ what.path, body = what.body } decoder model.keys
+        |> Tuple.mapBoth (\keys -> { model | keys = keys }) (\request -> Transport.sendPlain request toMsg)
 
 
-expectAnswer : Decoder a -> (Result Failure a -> msg) -> Http.Expect msg
-expectAnswer decoder toMsg =
-    Http.expectStringResponse toMsg
-        (\response ->
-            case response of
-                Http.GoodStatus_ _ raw ->
-                    -- A 204 has no body: read it as null.
-                    D.decodeString decoder
-                        (if String.trim raw == "" then
-                            "null"
-
-                         else
-                            raw
-                        )
-                        |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [] E.null)
-
-                Http.BadStatus_ metadata raw ->
-                    D.decodeString failureDecoder raw
-                        |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty [] E.null)
-                        |> (\failure -> Err { failure | status = metadata.statusCode })
-
-                Http.Timeout_ ->
-                    Err (Failure 0 "timeout" "The reply timed out." Dict.empty [] E.null)
-
-                Http.NetworkError_ ->
-                    Err (Failure 0 "network" "The connection was interrupted." Dict.empty [] E.null)
-
-                Http.BadUrl_ _ ->
-                    Err (Failure 0 "url" "The request address was invalid." Dict.empty [] E.null)
-        )
-
-
-failureDecoder : Decoder Failure
-failureDecoder =
-    D.map5 (Failure 0)
-        (D.field "code" D.string)
-        (D.field "message" D.string)
-        (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
-        (D.oneOf [ D.field "failures" (D.list failureLine), D.succeed [] ])
-        D.value
-
-
-{-| One refused issue of a bulk edit: "WEB-12: status: not in the workflow".
+{-| A write that says how something shall be and may be done twice: a new key at every press.
 -}
-failureLine : Decoder String
-failureLine =
-    D.map2 (\key fields -> key ++ ": " ++ String.join " " (Dict.values fields))
-        (D.field "key" D.string)
-        (D.field "fields" (D.dict D.string))
+writeAnew : { method : String, path : String, body : Maybe E.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> Write model msg
+writeAnew what decoder toMsg model =
+    KlarApi.writeAnew { method = what.method, url = basePath ++ what.path, body = what.body } decoder model.keys
+        |> Tuple.mapBoth (\keys -> { model | keys = keys }) (\request -> Transport.sendPlain request toMsg)
 
 
-{-| Idempotency-Keys of one page. The same body keeps its key, so a retry after a failure
-repeats the same write; another body gets a fresh key; keyDone forgets the key after a success
-so that a later identical write is a new write. The prefix is unique per key book: a page that holds
-two (the sprint page and its plan) adds a word of its own to the `keySeed` of each, or the first key
-of one is refused as the first key of the other.
+{-| The answer to a write, and the model with the keys that go on.
 -}
-type alias KeyBook =
-    { prefix : String, count : Int, last : Maybe ( String, String ) }
+settle : KlarApi.Reply a -> { model | keys : KlarApi.Keys } -> ( { model | keys : KlarApi.Keys }, Result Remote.Problem a )
+settle reply model =
+    KlarApi.settle reply model.keys |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
 
-newKeyBook : String -> KeyBook
-newKeyBook prefix =
-    { prefix = prefix, count = 0, last = Nothing }
+{-| A write of the page behind a dialog, or the answer to it, with the keys of `forms`: `newKeys` leaves
+them alone, so a write whose answer was lost is still the same write after a dialog was opened.
+
+    Api.behind (Api.write what decoder toMsg) model
+
+    Api.behind (Api.settle reply) model
+
+-}
+behind : ({ keys : KlarApi.Keys } -> ( { keys : KlarApi.Keys }, a )) -> { model | forms : KlarApi.Keys } -> ( { model | forms : KlarApi.Keys }, a )
+behind act model =
+    act { keys = model.forms } |> Tuple.mapFirst (\behindIt -> { model | forms = behindIt.keys })
 
 
-keyFor : E.Value -> KeyBook -> ( String, KeyBook )
-keyFor value book =
+{-| Keys that no write has had, for a form that is opened again: what is saved there is a new wish, also
+when it reads as the one before. `forms` gives them their names, and keeps the keys of the page behind.
+-}
+newKeys : { model | keys : KlarApi.Keys, forms : KlarApi.Keys } -> { model | keys : KlarApi.Keys, forms : KlarApi.Keys }
+newKeys model =
     let
-        body =
-            E.encode 0 value
+        ( forms, opened ) =
+            KlarApi.newKeys model.forms
     in
-    case book.last of
-        Just ( previous, key ) ->
-            if previous == body then
-                ( key, book )
-
-            else
-                fresh body book
-
-        Nothing ->
-            fresh body book
+    { model | keys = opened, forms = forms }
 
 
-fresh : String -> KeyBook -> ( String, KeyBook )
-fresh body book =
-    let
-        key =
-            book.prefix ++ String.fromInt book.count
-    in
-    ( key, { book | count = book.count + 1, last = Just ( body, key ) } )
-
-
-keyDone : KeyBook -> KeyBook
-keyDone book =
-    { book | last = Nothing }
-
-
-{-| A 422 puts its messages on the fields; everything else is a problem of the save.
+{-| One file as the part `file` of a multipart body, tracked for progress and cancel.
 -}
-toSubmission : Failure -> Submission.Error
-toSubmission failure =
-    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
-
-    else
-        Submission.Failed (toProblem failure)
-
-
-failureProblem : Failure -> Remote.Problem
-failureProblem =
-    toProblem
-
-
-{-| Whether the server said why, in the reader's language. Without an answer that can be read the sentence of
-the failure is the client's own and in English: `Copy.Failure.message` says it in both languages.
--}
-isAnswered : Failure -> Bool
-isAnswered failure =
-    failure.status /= 0 && failure.code /= "server"
-
-
-toProblem : Failure -> Remote.Problem
-toProblem failure =
-    Remote.problem
-        (case failure.status of
-            401 ->
-                Remote.unauthorized
-
-            403 ->
-                Remote.forbidden
-
-            404 ->
-                Remote.notFound
-
-            409 ->
-                Remote.conflict
-
-            422 ->
-                Remote.validation
-
-            429 ->
-                Remote.tooManyRequests
-
-            0 ->
-                case failure.code of
-                    "timeout" ->
-                        Remote.timeout
-
-                    "network" ->
-                        Remote.network
-
-                    _ ->
-                        Remote.unknown
-
-            _ ->
-                Remote.server
-        )
-        |> Remote.withCode failure.code
-        |> (if isAnswered failure then
-                Remote.withDetail failure.message
-
-            else
-                -- The component says it, in its own language.
-                identity
-           )
-        |> Remote.withBody failure.body
+upload : { path : String, file : File, key : String, tracker : String } -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+upload config =
+    Transport.upload { url = basePath ++ config.path, file = config.file, key = config.key, tracker = config.tracker }

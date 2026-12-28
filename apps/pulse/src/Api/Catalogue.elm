@@ -7,7 +7,6 @@ module Api.Catalogue exposing
     , ServiceDetail
     , ServiceRow
     , TeamRef
-    , answerDecoder
     , deployDecoder
     , pickerUrl
     , serviceDecoder
@@ -20,7 +19,6 @@ hosts and trail, and its deploys.
 
 import Api
 import Json.Decode as D
-import Klar.ServerList as ServerList
 import Time
 import Url
 
@@ -87,13 +85,6 @@ type alias Deploy =
     , note : String
     , rolledBackBy : String
     }
-
-
-answerDecoder : D.Decoder row -> D.Decoder (ServerList.Answer row)
-answerDecoder row =
-    D.map2 (\rows total -> { rows = rows, total = total })
-        (D.field "items" (D.list row))
-        (D.field "total" (D.map Just D.int))
 
 
 serviceRowDecoder : D.Decoder ServiceRow

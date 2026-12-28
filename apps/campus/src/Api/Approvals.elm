@@ -31,6 +31,7 @@ type alias IvStudent =
 
 type alias Approval =
     { id : Int
+    , version : Int
     , name : String
     , teachers : String
     , students : Int
@@ -73,6 +74,7 @@ approvalDecoder : Decoder Approval
 approvalDecoder =
     Decode.succeed Approval
         |> req "id" Decode.int
+        |> req "version" Decode.int
         |> req "name" Decode.string
         |> req "teachers" Decode.string
         |> req "students" Decode.int

@@ -3,8 +3,9 @@ module Api.Search exposing (Hit, decoder, find, path)
 {-| `GET /api/search?q=`: orders, customers, routes, drivers and vehicles the person may read.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as D exposing (Decoder)
+import Klar.Remote as Remote
 import Route exposing (Route)
 import Url.Builder
 
@@ -13,7 +14,7 @@ type alias Hit =
     { kind : String, id : Int, title : String, hint : String, variant : String, status : String }
 
 
-find : String -> (Result Failure (List Hit) -> msg) -> Cmd msg
+find : String -> (Result Remote.Problem (List Hit) -> msg) -> Cmd msg
 find text toMsg =
     Api.get (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" text ]) decoder toMsg
 

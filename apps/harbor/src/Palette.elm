@@ -4,7 +4,7 @@ module Palette exposing (Do(..), Env, Model, Msg, Out(..), button, here, init, o
 Everything offered here is built from the person's own permissions, as the navigation is.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Search exposing (Group, Hit)
 import Context exposing (Context)
 import Copy
@@ -38,8 +38,8 @@ type Msg
     | Help
     | PaletteMsg CommandPalette.Msg
     | HelpMsg ShortcutHelp.Msg
-    | Hits String (Result Failure (List Group))
-    | Seen (Result Failure (List Group))
+    | Hits String (Result Remote.Problem (List Group))
+    | Seen (Result Remote.Problem (List Group))
     | Retry
     | Go String
     | Run Do
@@ -60,7 +60,7 @@ type Out
     = Stay
     | Follow String
     | Perform Do
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 {-| `href`: the page of a record for this person. `canLeave`: nothing unsaved is open.
@@ -144,11 +144,11 @@ update scope msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if Api.endsSession failure then
                             ( { model | palette = Tuple.first (CommandPalette.close model.palette) }, Cmd.none, SignedOut failure )
 
                         else
-                            ( { model | hits = Remote.Failed (Api.failureProblem failure) }, Cmd.none, Stay )
+                            ( { model | hits = Remote.Failed failure }, Cmd.none, Stay )
 
                     Ok groups ->
                         ( { model | hits = Remote.Loaded groups }, Cmd.none, Stay )

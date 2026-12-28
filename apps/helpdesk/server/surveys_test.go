@@ -57,7 +57,10 @@ func TestSurveyLink(t *testing.T) {
 		t.Fatalf("an open ticket: %d %s", status, body)
 	}
 	token := strings.TrimPrefix(path, "/survey/")
-	if n := count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='ticket.surveyLink' AND entity_id=?`, id); n != 2 {
+	if n := count(t, e, `SELECT COUNT(*) FROM klar_idempotency WHERE instr(body,?)>0`, token); n != 0 {
+		t.Fatal("the stored answers hold the token")
+	}
+	if n := count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='ticket.surveyLink' AND entity_id=?`, id); n != 1 { // the second request made nothing
 		t.Fatalf("%d audit rows", n)
 	}
 	if n := count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE instr(summary||detail,?)>0`, token); n != 0 {

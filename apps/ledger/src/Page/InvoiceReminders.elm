@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -65,8 +66,8 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , cancelling : Maybe Int
     , releasing : Bool
-    , failure : Maybe Api.Failure
-    , keys : Api.Keys
+    , failure : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     }
 
 
@@ -77,14 +78,14 @@ type Msg
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Hold
-    | Held Submission.Ticket (Result Api.Failure ())
+    | Held Submission.Ticket (KlarApi.Reply ())
     | Release
-    | Released (Result Api.Failure ())
+    | Released (KlarApi.Reply ())
     | AskCancel Int
     | Keep
     | ConfirmMsg ConfirmDialog.Msg
     | CancelReminder
-    | Cancelled (Result Api.Failure ())
+    | Cancelled (KlarApi.Reply ())
 
 
 {-| `Changed`: the server changed the invoice, so the page reads it again.
@@ -103,7 +104,7 @@ init seed =
     , cancelling = Nothing
     , releasing = False
     , failure = Nothing
-    , keys = Api.initKeys (seed ++ "-hold")
+    , keys = KlarApi.keys (seed ++ "-hold")
     }
 
 
@@ -113,12 +114,8 @@ update settings invoice msg model =
         locale =
             Settings.locale settings
 
-        post path body toMsg =
-            let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-            in
-            ( Api.requestIn locale { method = "POST", path = path, key = key, body = Just (Encode.object body), decoder = Decode.succeed (), toMsg = toMsg }, keys )
+        post send path body toMsg =
+            send locale { method = "POST", url = path, body = Just (Encode.object body) } (Decode.succeed ()) toMsg model.keys
 
         base =
             "/api/invoices/" ++ String.fromInt invoice
@@ -150,21 +147,24 @@ update settings invoice msg model =
             case attempt.request of
                 Just r ->
                     let
-                        ( send, keys ) =
-                            post (base ++ "/hold") [ ( "until", Encode.string (Date.toIso r.values.until) ), ( "reason", Encode.string r.values.reason ) ] (Held r.ticket)
+                        ( keys, send ) =
+                            post Ui.writeAnew (base ++ "/hold") [ ( "until", Encode.string (Date.toIso r.values.until) ), ( "reason", Encode.string r.values.reason ) ] (Held r.ticket)
                     in
                     idle ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, send ] )
 
                 Nothing ->
                     idle ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd )
 
-        Held ticket result ->
+        Held ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) form model.form
 
                 next =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok () ->
@@ -178,10 +178,14 @@ update settings invoice msg model =
                 idle ( model, Cmd.none )
 
             else
-                post (base ++ "/release") [] Released |> (\( cmd, keys ) -> idle ( { model | keys = keys, releasing = True, failure = Nothing }, cmd ))
+                post Ui.writeAnew (base ++ "/release") [] Released |> (\( keys, cmd ) -> idle ( { model | keys = keys, releasing = True, failure = Nothing }, cmd ))
 
-        Released result ->
-            settled result { model | releasing = False, failure = failureOf result, keys = Api.settleKey result model.keys } Cmd.none
+        Released reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            settled result { model | releasing = False, failure = failureOf result, keys = keys } Cmd.none
 
         AskCancel id ->
             ConfirmDialog.open "reminder-cancel" (ConfirmDialog.clearFailure model.confirm)
@@ -200,26 +204,26 @@ update settings invoice msg model =
         CancelReminder ->
             case ( ConfirmDialog.isBusy model.confirm, model.cancelling ) of
                 ( False, Just id ) ->
-                    post ("/api/reminders/" ++ String.fromInt id ++ "/cancel") [] Cancelled
-                        |> (\( cmd, keys ) -> idle ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd ))
+                    post Ui.write ("/api/reminders/" ++ String.fromInt id ++ "/cancel") [] Cancelled
+                        |> (\( keys, cmd ) -> idle ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd ))
 
                 _ ->
                     idle ( model, Cmd.none )
 
-        Cancelled result ->
+        Cancelled reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
                     ConfirmDialog.close model.confirm |> (\( dialog, cmd ) -> settled result { model | confirm = dialog, keys = keys } (Cmd.map ConfirmMsg cmd))
 
                 Err failure ->
-                    settled result { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys } Cmd.none
+                    settled result { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys } Cmd.none
 
 
-settled : Result Api.Failure () -> Model -> Cmd Msg -> ( Model, Cmd Msg, Outcome )
+settled : Result Remote.Problem () -> Model -> Cmd Msg -> ( Model, Cmd Msg, Outcome )
 settled result model cmd =
     case result of
         Ok () ->
@@ -229,7 +233,7 @@ settled result model cmd =
             ( model, cmd, Unchanged (Ui.unauthorized failure) )
 
 
-failureOf : Result Api.Failure a -> Maybe Api.Failure
+failureOf : Result Remote.Problem a -> Maybe Remote.Problem
 failureOf result =
     case result of
         Ok _ ->

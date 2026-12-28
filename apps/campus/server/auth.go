@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -44,10 +43,9 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	u := c.User
 	now := c.Now()
 	today := schoolDate(now)
-	var prefs json.RawMessage
-	var raw string
-	if err := c.DB.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, u.ID).Scan(&raw); err == nil {
-		prefs = json.RawMessage(raw)
+	preferences, err := c.Preferences()
+	if err != nil {
+		return nil, err
 	}
 	var homeroom sql.NullInt64
 	if u.StaffID != 0 {
@@ -70,7 +68,7 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 		"user":            map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "role": u.Role},
 		"role":            u.Role,
 		"permissions":     permissionsOf(u.Role),
-		"preferences":     prefs,
+		"preferences":     preferences,
 		"demo":            s.demo,
 		"nowMs":           now.UnixMilli(),
 		"zone":            zoneEras(now),
@@ -89,41 +87,6 @@ func nilIfZero(n int64) any {
 		return nil
 	}
 	return n
-}
-
-type preferencesIn struct {
-	Locale  string `json:"locale"`
-	Mode    string `json:"mode"`
-	Density string `json:"density"`
-}
-
-// putPreferences takes the object Settings.encodePreferences writes: nine tokens in all.
-func (s *Server) putPreferences(c *Ctx) (any, error) {
-	var in preferencesIn
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	v := c.Fields()
-	if in.Locale != "en" && in.Locale != "nb" {
-		v.Add("locale", "Choose en or nb.", "Velg en eller nb.")
-	}
-	if in.Mode != "light" && in.Mode != "dark" && in.Mode != "system" {
-		v.Add("mode", "Choose light, dark or system.", "Velg light, dark eller system.")
-	}
-	if in.Density != "compact" && in.Density != "normal" && in.Density != "comfortable" {
-		v.Add("density", "Choose compact, normal or comfortable.", "Velg compact, normal eller comfortable.")
-	}
-	if err := v.Err(); err != nil {
-		return nil, err
-	}
-	b, _ := json.Marshal(in)
-	if _, err := c.DB.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.User.ID, string(b)); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("preferences.update", "user", c.User.ID, "Preferences changed", nil); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(b), nil
 }
 
 type demoUser struct {

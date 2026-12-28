@@ -5,11 +5,11 @@ rates. A segmented control filters by kind; New SLO opens the shared modal form.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Slos as Slos exposing (Slo)
 import Context exposing (Context, Out(..))
 import Copy.Slos as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Format as Format
@@ -20,6 +20,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -37,7 +38,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Slo)
-    | GotSlos ServerList.Request (Result Api.Failure (ServerList.Answer Slo))
+    | GotSlos ServerList.Request (Result Remote.Problem (ServerList.Answer Slo))
     | SetSli String
     | New
     | FormMsg SloForm.Msg
@@ -60,7 +61,7 @@ init ctx query =
             else
                 asked
     in
-    follow ctx { list = base, form = SloForm.init } step
+    follow ctx { list = base, form = SloForm.init ctx.keySeed } step
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -84,7 +85,7 @@ fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl "/slos" request)
-        (Catalogue.answerDecoder Slos.decoder)
+        (KlarApi.pageDecoder Slos.decoder)
         (GotSlos request)
 
 
@@ -104,11 +105,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotSlos request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotSlos request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)

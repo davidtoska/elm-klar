@@ -41,10 +41,12 @@ module Copy exposing
     , signInFailed
     , signInIntro
     , signOut
+    , signOutFailed
     , signingIn
     , statusName
     , supportAccess
     , supportSessions
+    , switchFailed
     , switchTo
     , tenantRoleName
     , tenants
@@ -87,6 +89,18 @@ signingIn locale =
 signOut : Locale -> String
 signOut locale =
     Locale.pick locale { nb = "Logg ut", en = "Sign out" }
+
+
+{-| Also when no answer came: then the server may have done it, or not.
+-}
+signOutFailed : Locale -> String -> String
+signOutFailed locale why =
+    Locale.pick locale { nb = "Du kan fortsatt være innlogget. Prøv å logge ut igjen. ", en = "You may still be signed in. Try to sign out again. " } ++ why
+
+
+switchFailed : Locale -> String -> String
+switchFailed locale why =
+    Locale.pick locale { nb = "Kunne ikke bytte bruker. ", en = "Could not switch user. " } ++ why
 
 
 userMenu : Locale -> String

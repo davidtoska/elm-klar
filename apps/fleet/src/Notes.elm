@@ -5,7 +5,7 @@ everyone who may read the record reads them, `note.write` adds one. A note may
 answer another one. A draft stays through a refresh and a refused save.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Notes as Notes exposing (Note)
 import Context exposing (Context)
 import Copy.Failure as Failure
@@ -13,6 +13,7 @@ import Copy.Notes as Words
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.CommentThread as Thread
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -27,18 +28,16 @@ type alias Model =
     , notes : Remote (List Note)
     , thread : Thread.State
     , busy : Bool
-    , problem : Maybe Failure
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , problem : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Failure (List Note))
+    = Got Int (Result Remote.Problem (List Note))
     | ThreadMsg Thread.Msg
     | Post (Thread.Submission Int)
-    | Posted Int (Thread.Submission Int) (Result Failure (List Note))
+    | Posted Int (Thread.Submission Int) (KlarApi.Reply (List Note))
     | Retry
     | Focused
 
@@ -53,9 +52,7 @@ init entity seed =
     , thread = Thread.init (threadId entity)
     , busy = False
     , problem = Nothing
-    , attempt = Nothing
-    , seed = seed
-    , counter = 0
+    , keys = KlarApi.keys (seed ++ "-note")
     }
 
 
@@ -74,9 +71,13 @@ open id model =
     else
         let
             fresh =
-                init model.entity model.seed
+                init model.entity ""
+
+            next =
+                -- the keys go on where they were, so that no key is used twice
+                { fresh | record = id, notes = Remote.Loading, keys = model.keys }
         in
-        ( { fresh | record = id, notes = Remote.Loading, counter = model.counter }, load { fresh | record = id } )
+        ( next, load next )
 
 
 reload : Model -> ( Model, Cmd Msg )
@@ -93,25 +94,25 @@ load model =
     Api.get ("/api/notes?entity=" ++ model.entity ++ "&id=" ++ String.fromInt model.record) Notes.decoder (Got model.record)
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got _ (Err f) ->
             Just f
 
-        Posted _ _ (Err f) ->
-            Just f
+        Posted _ _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         Got id result ->
             if id == model.record then
-                ( { model | notes = Remote.settle model.notes (Result.mapError Api.failureProblem result) }, Cmd.none )
+                ( { model | notes = Remote.settle model.notes result }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -123,21 +124,21 @@ update msg model =
             let
                 body =
                     E.object [ ( "entity", E.string model.entity ), ( "id", E.int model.record ), ( "body", E.string (Thread.submissionBody sent) ), ( "replyTo", Thread.submissionParent sent |> Maybe.map E.int |> Maybe.withDefault E.null ) ]
-
-                ( key, attempt ) =
-                    Ui.attemptKey (model.seed ++ "-note-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
             in
             if model.busy then
                 ( model, Cmd.none )
 
             else
-                ( { model | busy = True, problem = Nothing, counter = model.counter + 1, attempt = attempt }
-                , Api.send "POST" "/api/notes" (Just key) (Just body) Notes.decoder (Posted model.record sent)
-                )
+                Api.write ctx.locale { method = "POST", url = "/api/notes", body = Just body } Notes.decoder (Posted model.record sent) model.keys
+                    |> Tuple.mapFirst (\keys -> { model | busy = True, problem = Nothing, keys = keys })
 
-        Posted id sent result ->
+        Posted id sent reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             if id /= model.record then
-                ( model, Cmd.none )
+                ( { model | keys = keys }, Cmd.none )
 
             else
                 let
@@ -148,10 +149,10 @@ update msg model =
                 in
                 case result of
                     Ok notes ->
-                        ( { model | busy = False, attempt = Ui.attemptAnswered Nothing model.attempt, notes = Remote.Loaded notes, thread = Thread.acknowledge sent model.thread }, toField )
+                        ( { model | busy = False, keys = keys, notes = Remote.Loaded notes, thread = Thread.acknowledge sent model.thread }, toField )
 
                     Err f ->
-                        ( { model | busy = False, attempt = Ui.attemptAnswered (Just f) model.attempt, problem = Just f }, toField )
+                        ( { model | busy = False, keys = keys, problem = Just f }, toField )
 
         Retry ->
             reload model

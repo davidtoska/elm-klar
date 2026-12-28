@@ -3,8 +3,7 @@ module Pages.Model exposing (Msg(..), Page(..), Step, step)
 {-| The page that is shown with its model, and the messages of every page. `Pages` steps them and `Pages.View` draws them.
 -}
 
-import Api
-import Context exposing (Out, Undo)
+import Context exposing (Out)
 import Page.ActionItems as ActionItems
 import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
@@ -123,8 +122,6 @@ type Msg
     | PostmortemMsg Postmortem.Msg
     | PostmortemFormMsg PostmortemForm.Msg
     | ActionItemsMsg ActionItems.Msg
-    | UndoMsg Undo
-    | Undone (Result Api.Failure ())
     | PrintPostmortemMsg PrintPostmortem.Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg

@@ -12,6 +12,7 @@ module Copy.TenantNew exposing
     , intervalYear
     , intro
     , linkLabel
+    , linkLost
     , name
     , next
     , openTenant
@@ -201,6 +202,16 @@ next locale =
 create : Locale -> String
 create locale =
     Locale.pick locale { nb = "Opprett organisasjon", en = "Create tenant" }
+
+
+{-| The first press created it, but its answer, the only one with the owner's link, never arrived.
+-}
+linkLost : Locale -> String
+linkLost locale =
+    Locale.pick locale
+        { nb = "Organisasjonen ble opprettet, men svaret med lenken til eieren kom aldri frem, og den vises bare én gang. Åpne organisasjonen fra listen og send invitasjonen til eieren på nytt."
+        , en = "The organisation was created, but the answer with the owner's link never arrived, and it is shown only once. Open the organisation from the list and send the owner's invitation again."
+        }
 
 
 createdTitle : Locale -> String -> String

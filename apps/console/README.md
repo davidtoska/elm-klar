@@ -61,6 +61,10 @@ Go is not on the path: the scripts use `apps/kitchen-sink/.tools/go/bin/go.exe` 
 `scripts/lib/go.mjs`. A database is created at `data/console.sqlite` (git-ignored) and is never
 reset by startup; use a fresh `--db` with `--clock`.
 
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`data/console.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 20 moves the preferences, the saved views and the notifications into
+klar-go's tables and drops the application's own; an older build cannot open the file afterwards.
+
 | Flag | Meaning |
 |---|---|
 | `--host` | listen address, loopback only (default `127.0.0.1`) |
@@ -134,13 +138,13 @@ an unknown sort key or filter value is 422 with the parameter's name.
 
 | Route | Who | Answer |
 |---|---|---|
-| `GET /api/health` | open | `{"status":"ok","app":"console","schema":19}` |
+| `GET /api/health` | open | `{"status":"ok","app":"console","schema":20}` |
 | `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
 | `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
 | `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
 | `PUT /api/profile`, `GET /api/profile/sessions`, `DELETE /api/profile/sessions/{id}` | signed in | name 1-120; own sessions (the current one marked); end another session (the current one is 409) |
 | `GET /api/dashboard/{tile}` | staff, `report.read` | tiles `tenants`, `trials`, `members`, `invitations`, `requests` (counts; S12); other tiles arrive in S16-S22; unknown tile 404 |
-| `PUT /api/preferences` | signed in | keys `locale`, `mode`, `density`, `theme`, `zone` |
+| `PUT /api/preferences` | signed in, not in a support view | klar-go: any part of `locale`, `mode`, `density`, `theme`, `zone`; answers them all |
 | `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
 | `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |
 | `GET /api/tenants` | staff, `tenant.read` | list; filters status, plan, country, region, tag, industry, from, to, mrrMin, mrrMax; sorts name, status, plan, seats, mrr, created, lastActivity |
@@ -149,12 +153,13 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `POST /api/tenants/{id}/transition` | staff, `tenant.transition` | `event`, `reason` (10+ for suspend, cancel), `confirm` = slug for cancel |
 | `POST /api/tenants/bulk` | staff, `tenant.update` | `ids` or `matching` + `except`; `addTag`/`removeTag`; at most 500 rows |
 | `GET /api/tenants/tags`, `GET /api/tenants/export.csv` | staff, `tenant.read` | distinct tags; CSV of the list's filters, audited |
-| `GET`, `PUT /api/saved-views/{list}` | signed in | `{own, shared}`; only `own` is stored, under 64 KiB |
+| `GET`, `PUT /api/saved-views/{list}` | signed in; `PUT` not in a support view | klar-go: the person's own `{views, default}` for `tenants` and `deliveries`; `views` is `null` before the first save, `default` the key of a fixed view; at most 100 views and 64 KiB |
 | `GET /api/tenants/{tenant}/members`, `.../members/{id}` | tenant scope, `member.read` | list (filters role, status, mfa, from, to) and detail with sessions, trail and the roles to offer |
 | `POST /api/tenants`, `GET /api/tenants/slug-available` | staff, `tenant.create` | S5: create a tenant and its owner invitation in one transaction (201, `acceptLink`); free slug check with a suggestion |
 | `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict`, `lastOwner`, or `self` for the own role), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
 
-| `GET /api/notifications`, `POST /api/notifications/read` | signed in | S10: own rows `{items: [{id, kind, params, entity, entityId, tenantId, at, unread}], unread}`; read by `{ids}` or `{all: true}` (another person's id changes nothing) |
+| `GET /api/notifications`, `POST /api/notifications/read`, `POST /api/notifications/dismiss` | signed in, not in a support view | klar-go: own rows `{items, unread}`, the organisation a notice is about in `params.tenantId`; read and dismiss take `{ids}` and answer the inbox (another person's id changes nothing) |
+| `GET /api/changes?since=` | signed in | the newest audit id and the changed entities the caller may read, `unread` and `newestNotification` (which tell the client when to ask for the inbox) |
 | `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}], more: [kind]}`, exact hits first, then names in which a word starts with the text (those that start with it first), slugs and emails by prefix; under two characters an empty list; only what the caller may read |
 
 A member gets 404 for another tenant and 403 for a missing permission.
@@ -218,6 +223,8 @@ organisations (62 days each); the full seed for every live one. Nothing leaves t
 
 ## Slice by slice
 
+The shared core (27 Dec 2026): migration 20 (`preferences`, `saved_views` and `notifications` into klar-go's `klar_preferences`, `klar_saved_views` and `klar_notifications`; health reports schema 20). klar-go serves the three (`servePersonal` in `server.go`); `savedviews.go` is gone and `notifications.go` only tells who hears what. The two lists' fixed views are the client's (`fixedViews` in `Page/Tenants` and `Page/Deliveries`). Client: `Klar.Api` makes every request, reads every answer and keeps the `Idempotency-Key`s; `Transport.elm` is the one module that sends; `Context.write` makes a page's write, and `Context.writeAnew` one that sets a state (off and on, revoke and restore), with a new key for each press; `Page/ListViews.elm` reads and saves the views; a notice can be dismissed; the bell is not shown and no preference is offered in a support view; somebody else who signs in in the same tab starts with empty pages (`Main.From`). Go: `personal_test.go`, `migrate_personal_test.go`, `switch_test.go` (each such press twice); elm-test: `InboxTest`, `ListViewsTest`, `PreferencesTest`, `ApiTest`; six new cases in `browser-tenants` (somebody else in the tab, a late 401, a late sign-out, a save on its way when the session ended) and one in `browser-admin`. FINDINGS, last section.
+
 A fresh tester (25 Dec 2026): migration 19 (`subscription_changes.from_interval`, `to_interval`; health reports schema 19). A refused save moves the focus to the field, the message or the conflict (`Context.refused`, `Out.FocusOn`); nobody changes their own role (`staff.go`, `member_write.go`: 409), and a role that a colleague changes is followed at the next poll; a list is read again when its page is opened again (`Context.openList`); a change between monthly and yearly billing is said in words; the seed has no moment after its own day and flag versions in order. Go: `seed_moments_test.go`, `own_role_test.go`; elm-test `CorrectionsTest`; new cases in five browser files.
 
 A second fresh tester (25 Dec 2026): no migration. `Api.fieldUnder` and `Api.toSubmission` put the error of one value at the field that holds it; `Copy.EventTypes` has the event types in Norwegian; the pages before sign-in follow the device; the focus moves on when the element that had it goes; `server/seed_order_test.go` holds the seed's times in order. FINDINGS, last sections.
@@ -226,7 +233,7 @@ A third fresh tester (25 Dec 2026): no migration. `Conflict` sets what someone e
 
 The closing check (26 Dec 2026): no migration. Single sign-on compares what someone else saved (`Page.Sso.Draft`, `Conflict`); the page's still parts are in `Page.Sso.Parts`. `GET /api/search` answers `more`, the kinds with more hits than it holds. A rollout someone else moved is shown as it is now, on the board and in the drawer. A change of the matrix that someone else has saved already leaves the draft (`Page.Roles.Draft`), and the focus after a step of a rollout goes to the button for the way on. The amounts in the outbox are written in English, as the messages are. The limits, name and description of a plan show their own errors. A control that turns itself off keeps the focus. Tests: `ConflictTest`, `PlanWriteTest`, `CorrectionsTest`, `RolesDraftTest`, `RolloutsTest`, `search_test.go`, `outbox_test.go`, and cases in the browser files for sso, roles, planedit, rollouts, flag-editor, shell and admin.
 
-Library rounds (25 Dec 2026): migration 18 (drops the triggers `api_key_secret_once` and `webhook_secret_once`; health reports schema 18). An answer with a secret calls `Ctx.NoReplay`: the same request again is 409 `alreadyDone` and changes nothing, and the page says to revoke the new key or roll the secret. `Config.Wrap` and `App.Serve` replace the app's own listener, `Ctx.AuditIn` the corrected tenant, `App.Run` the ticker's own transaction. Client: find in the JSON of an event and a delivery, a refused cell in the permission matrix, Delivery scrolls with the page when narrow. What still stands is in `FINDINGS.md` ("After the three library rounds").
+Library rounds (25 Dec 2026): migration 18 (drops the triggers `api_key_secret_once` and `webhook_secret_once`; health reports schema 18). An answer with a secret calls `Ctx.NoReplay`: the same request again is 409 `alreadyDone` and changes nothing, and the page says to revoke the new key or roll the secret. Since 27 Dec 2026 the same goes for invitations, a resent invitation, a new organisation (the owner's link) and the start of an authenticator. `Config.Wrap` and `App.Serve` replace the app's own listener, `Ctx.AuditIn` the corrected tenant, `App.Run` the ticker's own transaction. Client: find in the JSON of an event and a delivery, a refused cell in the permission matrix, Delivery scrolls with the page when narrow. What still stands is in `FINDINGS.md` ("After the three library rounds").
 
 S24 (speed, the bar, the tour, 24 Dec 2026): migration 17 (event indexes made after the seed, two duplicates and an unused index dropped); the count of the audit, event, delivery and invoice lists reads one table; `tenantPermissions` in the session, so the controls of a staff role follow the server's map; links that open a searched list use `search=`; a date filter on the audit log; copy fields for links and secrets; counts of one. Browser files `browser-errors` (every address as every role, 404, offline, 500) and `browser-tour`.
 

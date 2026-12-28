@@ -11,7 +11,7 @@ module Page.Users exposing
 create and edit, and a confirmation before deactivating that names the open issues of the person.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Api.Admin as Wire exposing (User)
 import Context exposing (Context, Out(..))
 import Copy
@@ -22,6 +22,7 @@ import Discard
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -61,7 +62,8 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , target : Maybe User
     , unassign : Bool
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -69,7 +71,7 @@ type Msg
     = TableMsg Table.Msg
     | FilterMsg (Select.Msg String)
     | RoleMsg (Select.Msg String)
-    | Got Int (Result Failure (Page User))
+    | Got Int (Result Remote.Problem (Page User))
     | Reload
     | OpenForm (Maybe User)
     | ModalMsg Modal.Msg
@@ -80,12 +82,12 @@ type Msg
     | Email String
     | Title String
     | Submit
-    | Saved Bool (Result Failure User)
+    | Saved Bool (KlarApi.Reply User)
     | Toggle User Bool
     | ConfirmMsg ConfirmDialog.Msg
     | Unassign Bool
     | ConfirmDeactivate
-    | Switched (Result Failure User)
+    | Switched (KlarApi.Reply User)
     | FocusField String
     | NoOp
 
@@ -114,7 +116,8 @@ init prefix =
         , confirm = ConfirmDialog.init "user-deactivate"
         , target = Nothing
         , unassign = True
-        , keys = Api.newKeyBook prefix
+        , keys = KlarApi.keys (prefix ++ "users")
+        , forms = KlarApi.keys (prefix ++ "user-form")
         }
 
 
@@ -126,31 +129,13 @@ load model =
 
         query =
             Table.query model.table
-
-        ( sortColumn, direction ) =
-            List.head query.sort |> Maybe.withDefault ( Table.columnId "name", Table.Ascending )
     in
     ( { model | generation = generation, users = Remote.refresh model.users }
     , Api.get
         (Url.Builder.relative [ "admin", "users" ]
-            ([ Url.Builder.int "page" query.page
-             , Url.Builder.int "pageSize" query.pageSize
-             , Url.Builder.string "sort" (Table.columnName sortColumn)
-             , Url.Builder.string "dir"
-                (if direction == Table.Ascending then
-                    "asc"
-
-                 else
-                    "desc"
-                )
-             ]
-                ++ (Select.value model.filter |> Maybe.map (Url.Builder.string "role") |> Maybe.map List.singleton |> Maybe.withDefault [])
-                ++ (if query.search == "" then
-                        []
-
-                    else
-                        [ Url.Builder.string "q" query.search ]
-                   )
+            ([ Url.Builder.int "page" query.page, Url.Builder.int "pageSize" query.pageSize ]
+                ++ KlarApi.queryParams query
+                ++ (Select.value model.filter |> Maybe.map (Url.Builder.string "role" >> List.singleton) |> Maybe.withDefault [])
             )
         )
         Wire.userPageDecoder
@@ -158,11 +143,11 @@ load model =
     )
 
 
-expired : Result Failure a -> List Out
+expired : Result Remote.Problem a -> List Out
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 [ SessionEnded ]
 
             else
@@ -242,7 +227,7 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | users = Remote.settle model.users (Result.mapError Api.failureProblem result) }, Cmd.none, expired result )
+                ( { model | users = Remote.settle model.users result }, Cmd.none, expired result )
 
         Reload ->
             let
@@ -263,15 +248,16 @@ update ctx msg model =
                         )
                         model.modal
             in
-            ( { model
-                | modal = modal
-                , editing = record
-                , name = Maybe.map .name record |> Maybe.withDefault ""
-                , email = Maybe.map .email record |> Maybe.withDefault ""
-                , title = Maybe.map .title record |> Maybe.withDefault ""
-                , role = Select.setValue (Just (Maybe.map .role record |> Maybe.withDefault "member")) model.role
-                , errors = Dict.empty
-              }
+            ( Api.newKeys
+                { model
+                    | modal = modal
+                    , editing = record
+                    , name = Maybe.map .name record |> Maybe.withDefault ""
+                    , email = Maybe.map .email record |> Maybe.withDefault ""
+                    , title = Maybe.map .title record |> Maybe.withDefault ""
+                    , role = Select.setValue (Just (Maybe.map .role record |> Maybe.withDefault "member")) model.role
+                    , errors = Dict.empty
+                }
             , Cmd.map ModalMsg cmd
             , []
             )
@@ -323,37 +309,35 @@ update ctx msg model =
                                 , "users/" ++ String.fromInt user.id
                                 , E.object [ ( "name", E.string model.name ), ( "title", E.string model.title ), ( "role", E.string role ), ( "version", E.int user.version ) ]
                                 )
-
-                    ( key, keys ) =
-                        Api.keyFor body model.keys
                 in
-                ( { model | busy = True, errors = Dict.empty, keys = keys }
-                , Api.send { method = method, path = path, body = Just body, key = Just key } Wire.userDecoder (Saved (model.editing == Nothing))
-                , []
-                )
+                { model | busy = True, errors = Dict.empty }
+                    |> Api.write { method = method, path = path, body = Just body } Wire.userDecoder (Saved (model.editing == Nothing))
+                    |> withoutOut
 
-        Saved created (Ok user) ->
-            let
-                ( modal, modalCmd ) =
-                    Modal.close model.modal
+        Saved created reply ->
+            case Api.settle reply model of
+                ( settled, Ok user ) ->
+                    let
+                        ( modal, modalCmd ) =
+                            Modal.close settled.modal
 
-                ( loaded, cmd ) =
-                    load { model | modal = modal, busy = False, keys = Api.keyDone model.keys }
-            in
-            ( loaded
-            , Cmd.batch [ Cmd.map ModalMsg modalCmd, cmd ]
-            , [ Notify
-                    (if created then
-                        Text.userCreated l user.name
+                        ( loaded, cmd ) =
+                            load { settled | modal = modal, busy = False }
+                    in
+                    ( loaded
+                    , Cmd.batch [ Cmd.map ModalMsg modalCmd, cmd ]
+                    , [ Notify
+                            (if created then
+                                Text.userCreated l user.name
 
-                     else
-                        Text.userSaved l user.name
+                             else
+                                Text.userSaved l user.name
+                            )
+                      ]
                     )
-              ]
-            )
 
-        Saved _ (Err failure) ->
-            ( { model | busy = False, errors = problemFields l failure }, FormLayout.focusSummary formId NoOp, expired (Err failure) )
+                ( settled, Err problem ) ->
+                    ( { settled | busy = False, errors = problemFields l problem }, FormLayout.focusSummary formId NoOp, expired (Err problem) )
 
         FocusField id ->
             ( model, Klar.focus id NoOp, [] )
@@ -363,17 +347,7 @@ update ctx msg model =
 
         Toggle user on ->
             if on then
-                let
-                    body =
-                        E.object [ ( "active", E.bool True ), ( "version", E.int user.version ) ]
-
-                    ( key, keys ) =
-                        Api.keyFor body model.keys
-                in
-                ( { model | keys = keys }
-                , Api.send { method = "PUT", path = "users/" ++ String.fromInt user.id, body = Just body, key = Just key } Wire.userDecoder Switched
-                , []
-                )
+                switch user [ ( "active", E.bool True ) ] model |> withoutOut
 
             else
                 let
@@ -395,41 +369,44 @@ update ctx msg model =
         ConfirmDeactivate ->
             case model.target of
                 Just user ->
-                    let
-                        body =
-                            E.object [ ( "active", E.bool False ), ( "unassign", E.bool model.unassign ), ( "version", E.int user.version ) ]
-
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
-                    in
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                    , Api.send { method = "PUT", path = "users/" ++ String.fromInt user.id, body = Just body, key = Just key } Wire.userDecoder Switched
-                    , []
-                    )
+                    { model | confirm = ConfirmDialog.setBusy model.confirm }
+                        |> switch user [ ( "active", E.bool False ), ( "unassign", E.bool model.unassign ) ]
+                        |> withoutOut
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Switched (Ok user) ->
-            let
-                ( confirm, confirmCmd ) =
-                    ConfirmDialog.close model.confirm
+        Switched reply ->
+            case Api.behind (Api.settle reply) model of
+                ( settled, Ok user ) ->
+                    let
+                        ( confirm, confirmCmd ) =
+                            ConfirmDialog.close settled.confirm
 
-                ( loaded, cmd ) =
-                    load { model | confirm = confirm, target = Nothing, keys = Api.keyDone model.keys }
-            in
-            ( loaded, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd ], [ Notify (Text.userSaved l user.name) ] )
+                        ( loaded, cmd ) =
+                            load { settled | confirm = confirm, target = Nothing }
+                    in
+                    ( loaded, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd ], [ Notify (Text.userSaved l user.name) ] )
 
-        Switched (Err failure) ->
-            if ConfirmDialog.isOpen model.confirm || failure.status == 401 then
-                ( { model | confirm = ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm, keys = Api.keyDone model.keys }
-                , Cmd.none
-                , expired (Err failure)
-                )
+                ( settled, Err problem ) ->
+                    if ConfirmDialog.isOpen settled.confirm || KlarApi.sessionEnded problem then
+                        ( { settled | confirm = ConfirmDialog.setFailed problem settled.confirm }, Cmd.none, expired (Err problem) )
 
-            else
-                -- Switched on again, which asks nothing: there is no dialog to say it in.
-                ( { model | keys = Api.keyDone model.keys }, Cmd.none, [ Refused (Copy.Failure.message l failure) ] )
+                    else
+                        -- Switched on again, which asks nothing: there is no dialog to say it in.
+                        ( settled, Cmd.none, [ Refused (Copy.Failure.message l problem) ] )
+
+
+{-| Switch a person on or off, from the version the table shows.
+-}
+switch : User -> List ( String, E.Value ) -> Model -> ( Model, Cmd Msg )
+switch user what =
+    Api.behind
+        (Api.write
+            { method = "PUT", path = "users/" ++ String.fromInt user.id, body = Just (E.object (( "version", E.int user.version ) :: what)) }
+            Wire.userDecoder
+            Switched
+        )
 
 
 formId : String
@@ -445,13 +422,13 @@ problems model =
         |> List.filterMap (\name -> Dict.get name model.errors |> Maybe.map (\message -> { field = "user-" ++ name, message = message }))
 
 
-problemFields : Locale -> Failure -> Dict String String
-problemFields l failure =
-    if Dict.isEmpty failure.fields then
-        Dict.singleton "name" (Copy.Failure.message l failure)
+problemFields : Locale -> Remote.Problem -> Dict String String
+problemFields l problem =
+    if Dict.isEmpty (KlarApi.fields problem) then
+        Dict.singleton "name" (Copy.Failure.message l problem)
 
     else
-        failure.fields
+        KlarApi.fields problem
 
 
 view : Context -> Model -> Html Msg

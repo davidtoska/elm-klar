@@ -25,8 +25,6 @@ roadmap item is not a confirmed test.
 
 ### 1. Input, remote state and API consistency
 
-- Make `Settings` the source of the language too: components with built-in text
-  take `settings` instead of their own `locale` attribute.
 - Audit growing exposed records/unions (`Select.Option`, `Field.Config`, table
   filters). Finish naming consistency (`onSelect`/`onActivate`,
   tree/picking node vocabulary) before the API is published.
@@ -99,7 +97,7 @@ commitment to build the whole list before publication.
 
 | Area | Possible work |
 | --- | --- |
-| Navigation and overlays | NavigationMenu, Popconfirm, HoverCard, Tour; tab overflow/closing/reordering, breadcrumb collapse, cursor pagination, workspace switching, favourites/recent items, Anchor/Affix and a notification bell |
+| Navigation and overlays | NavigationMenu, Popconfirm, HoverCard, Tour; tab overflow/closing/reordering, breadcrumb collapse, cursor pagination, workspace switching, favourites/recent items and Anchor/Affix |
 | Table family | TreeTable and PivotTable; shared typed column concepts where useful, card/table interoperability, conditional formatting and Stat target views (`Klar.DataGrid` and Stat trends exist) |
 | Review and rules | Typed query language for FilterBar, mention suggestions in CommentThread, user/role pickers and sharing dialogs |
 | Existing interaction components | non-modal Drawer, Kanban pointer dragging/swimlanes, MarkdownEditor typing history beyond the toolbar buttons |

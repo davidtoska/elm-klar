@@ -87,11 +87,16 @@ func (in overrideIn) check(f *flagRow, v fieldSink) string {
 	return note
 }
 
-func (c *Ctx) setOverride(f *flagRow, env string, tenant int64, variation, note string) error {
+// setOverride pins one tenant. It answers false, and writes nothing, when the tenant is pinned so already.
+func (c *Ctx) setOverride(f *flagRow, env string, tenant int64, variation, note string) (bool, error) {
+	var same int
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM flag_overrides WHERE flag_id=? AND env=? AND tenant_id=? AND variation=? AND note=?`, f.ID, env, tenant, variation, note).Scan(&same); err != nil || same > 0 {
+		return false, err
+	}
 	_, err := c.DB.Exec(`INSERT INTO flag_overrides(flag_id,env,tenant_id,variation,note,by_name,at) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(flag_id,env,tenant_id) DO UPDATE SET variation=excluded.variation,note=excluded.note,by_name=excluded.by_name,at=excluded.at`,
 		f.ID, env, tenant, variation, note, c.User.Name, stamp(c.Now()))
-	return err
+	return err == nil, err
 }
 
 func (c *Ctx) tenantNamed(id int64) (string, error) {
@@ -134,10 +139,13 @@ func putOverride(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.setOverride(f, env, id, in.Variation, note); err != nil {
+	did, err := c.setOverride(f, env, id, in.Variation, note)
+	if err != nil {
 		return nil, err
 	}
-	if err := c.audit("flag.override", "flag", f.ID, c.User.Name+" pinned "+name+" to "+in.Variation+" on "+f.Key+" in "+env,
+	if !did {
+		c.NoAudit()
+	} else if err := c.audit("flag.override", "flag", f.ID, c.User.Name+" pinned "+name+" to "+in.Variation+" on "+f.Key+" in "+env,
 		map[string]any{"key": f.Key, "env": env, "tenant": id, "variation": in.Variation, "note": note}); err != nil {
 		return nil, err
 	}
@@ -163,7 +171,7 @@ func deleteOverride(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, c.NotFound()
+		return c.asItIs(map[string]any{"ok": true}, nil)
 	}
 	name, _ := c.tenantNamed(id)
 	if err := c.audit("flag.override.remove", "flag", f.ID, c.User.Name+" removed the override of "+name+" on "+f.Key+" in "+env,
@@ -204,13 +212,18 @@ func bulkOverrides(c *Ctx) (any, error) {
 			results = append(results, map[string]any{"id": id, "ok": false, "code": "notFound"})
 			continue
 		}
-		if err := c.setOverride(f, env, id, in.Variation, note); err != nil {
+		did, err := c.setOverride(f, env, id, in.Variation, note)
+		if err != nil {
 			return nil, err
 		}
-		changed++
-		results = append(results, map[string]any{"id": id, "ok": true, "changed": true})
+		if did {
+			changed++
+		}
+		results = append(results, map[string]any{"id": id, "ok": true, "changed": did})
 	}
-	if err := c.audit("flag.override.bulk", "flag", f.ID, c.User.Name+" pinned "+strconv.Itoa(changed)+" tenants to "+in.Variation+" on "+f.Key+" in "+env,
+	if changed == 0 {
+		c.NoAudit()
+	} else if err := c.audit("flag.override.bulk", "flag", f.ID, c.User.Name+" pinned "+strconv.Itoa(changed)+" tenants to "+in.Variation+" on "+f.Key+" in "+env,
 		map[string]any{"key": f.Key, "env": env, "variation": in.Variation, "note": note, "comment": comment, "ids": ids, "changed": changed}); err != nil {
 		return nil, err
 	}

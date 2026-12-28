@@ -1,10 +1,9 @@
-module Api.Json exposing (answer, listDecoder, maybeInt, maybeString, req)
+module Api.Json exposing (listDecoder, maybeInt, maybeString, req)
 
 {-| The decoder helpers every `Api.<Area>` module shares. No transport here.
 -}
 
 import Json.Decode as Decode exposing (Decoder)
-import Klar.ServerList as ServerList
 
 
 req : String -> Decoder a -> Decoder (a -> b) -> Decoder b
@@ -22,15 +21,6 @@ maybeString name =
 maybeInt : String -> Decoder (Maybe Int)
 maybeInt name =
     Decode.oneOf [ Decode.field name (Decode.nullable Decode.int), Decode.succeed Nothing ]
-
-
-{-| A server list answers `{ items, total, page, pageSize }`.
--}
-answer : Decoder row -> Decoder (ServerList.Answer row)
-answer rowDecoder =
-    Decode.map2 (\rows total -> { rows = rows, total = Just total })
-        (Decode.field "items" (Decode.list rowDecoder))
-        (Decode.field "total" Decode.int)
 
 
 {-| The `items` of a list answer.

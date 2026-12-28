@@ -155,6 +155,15 @@ value settings field code =
             else
                 code
 
+        "locale" ->
+            preference l code
+
+        "mode" ->
+            preference l code
+
+        "density" ->
+            preference l code
+
         "hours" ->
             -- "1 08:00-17:00, 2 08:00-17:00" as the page of the calendar says it
             case String.split ", " code |> List.map period |> all of
@@ -239,9 +248,8 @@ summary l action text =
         ""
 
     else if action == "user.preferences" then
-        String.words text
-            |> List.map (\code -> Dict.get code preferences |> Maybe.map (\( nb, en ) -> Copy.p l nb en) |> Maybe.withDefault code)
-            |> String.join ", "
+        -- a row from before the library kept the preferences
+        String.words text |> List.map (preference l) |> String.join ", "
 
     else if action == "user.create" then
         -- an address and a role
@@ -316,6 +324,11 @@ imported =
     [ ( " of ", " av " ), ( " rows ready", " rader klare" ), ( " customers", " kunder" ) ]
 
 
+preference : Locale -> String -> String
+preference l code =
+    Dict.get code preferences |> Maybe.map (\( nb, en ) -> Copy.p l nb en) |> Maybe.withDefault code
+
+
 {-| The language, appearance and density that a person chose: the codes and their words.
 -}
 preferences : Dict String ( String, String )
@@ -350,7 +363,7 @@ bulkActions =
 -}
 silent : List String
 silent =
-    [ "auth.login", "auth.logout", "ticket.takeNext", "ticket.snooze", "ticket.surveyLink", "user.password", "user.passwordReset", "user.profile", "attachment.remove", "automation.order", "sla.order", "demo.customerReply", "demo.newTicket" ]
+    [ "auth.login", "auth.logout", "ticket.takeNext", "ticket.snooze", "ticket.surveyLink", "user.password", "user.passwordReset", "user.profile", "attachment.remove", "automation.order", "sla.order", "preferences.update", "demo.customerReply", "demo.newTicket" ]
 
 
 {-| The English words the server puts in a summary, and their Norwegian.

@@ -6,7 +6,7 @@ collected, and a tick for each failed parcel brought back. The driver opens it a
 closes out and then completes the route. `summary` is the same facts on the route page.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.CloseOut as CloseOut exposing (Closed, Return, Sheet)
 import Api.Routes as Routes
 import Context exposing (Context)
@@ -18,6 +18,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CheckboxGroup as CheckboxGroup
@@ -47,26 +48,24 @@ type alias Model =
     , returned : List Int
     , note : String
     , busy : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , fields : Dict String String
-    , attempt : Ui.Attempt
-    , counter : Int
-    , seed : String
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Focused
-    | Got (Result Failure Sheet)
+    | Got (Result Remote.Problem Sheet)
     | Reload
     | OdometerMsg NumberInput.Msg
     | CashMsg MoneyInput.Msg
     | Returned (List Int)
     | Note String
     | Submit
-    | Saved (Result Failure Sheet)
+    | Saved (KlarApi.Reply Sheet)
     | Complete
-    | Completed (Result Failure ())
+    | Completed (KlarApi.Reply ())
 
 
 enter : String -> Int -> ( Model, Cmd Msg )
@@ -80,15 +79,13 @@ enter seed id =
       , busy = False
       , problem = Nothing
       , fields = Dict.empty
-      , attempt = Nothing
-      , counter = 0
-      , seed = seed
+      , keys = KlarApi.keys (seed ++ "-close")
       }
     , load id Got
     )
 
 
-load : Int -> (Result Failure Sheet -> msg) -> Cmd msg
+load : Int -> (Result Remote.Problem Sheet -> msg) -> Cmd msg
 load id =
     Api.get ("/api/routes/" ++ String.fromInt id ++ "/closeout") CloseOut.sheetDecoder
 
@@ -116,17 +113,17 @@ reload =
     Reload
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got (Err f) ->
             Just f
 
-        Saved (Err f) ->
-            Just f
+        Saved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Completed (Err f) ->
-            Just f
+        Completed reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -136,17 +133,22 @@ failure msg =
 -}
 finished : Msg -> Bool
 finished msg =
-    msg == Completed (Ok ())
+    case msg of
+        Completed reply ->
+            Ui.errorOf (KlarApi.result reply) == Nothing
+
+        _ ->
+            False
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         Focused ->
             ( model, Cmd.none )
 
         Got result ->
-            ( { model | sheet = Remote.settle model.sheet (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | sheet = Remote.settle model.sheet result }, Cmd.none )
 
         Reload ->
             ( { model | sheet = Remote.refresh model.sheet }, load model.id Got )
@@ -170,37 +172,40 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                post "closeout" (body model) CloseOut.sheetDecoder Saved model
+                post ctx "closeout" (body model) CloseOut.sheetDecoder Saved model
 
-        Saved (Ok sheet) ->
-            complete sheet { model | sheet = Remote.Loaded sheet, busy = False, attempt = Nothing }
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok sheet ) ->
+                    complete ctx sheet { model | sheet = Remote.Loaded sheet, busy = False, keys = keys }
 
-        Saved (Err f) ->
-            ( refused f model, Refused.focus [ ( "odometerKm", "close-odometer" ), ( "codHandedMinor", "close-cash" ), ( "returnedOrderIds", "close-returns" ), ( "note", "close-note" ) ] Focused f )
+                ( keys, Err f ) ->
+                    ( refused f { model | keys = keys }, Refused.focus [ ( "odometerKm", "close-odometer" ), ( "codHandedMinor", "close-cash" ), ( "returnedOrderIds", "close-returns" ), ( "note", "close-note" ) ] Focused f )
 
         Complete ->
             case ( model.busy, Remote.toMaybe model.sheet ) of
                 ( False, Just sheet ) ->
-                    complete sheet model
+                    complete ctx sheet model
 
                 _ ->
                     ( model, Cmd.none )
 
-        Completed (Ok ()) ->
-            ( { model | busy = False, attempt = Nothing }, Cmd.none )
+        Completed reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( { model | busy = False, keys = keys }, Cmd.none )
 
-        Completed (Err f) ->
-            ( refused f { model | sheet = Remote.refresh model.sheet }, load model.id Got )
+                ( keys, Err f ) ->
+                    ( refused f { model | keys = keys, sheet = Remote.refresh model.sheet }, load model.id Got )
 
 
-refused : Failure -> Model -> Model
+refused : Remote.Problem -> Model -> Model
 refused f model =
     { model
         | busy = False
-        , attempt = Ui.attemptAnswered (Just f) model.attempt
-        , fields = f.fields
+        , fields = KlarApi.fields f
         , problem =
-            if Dict.isEmpty f.fields then
+            if Dict.isEmpty (KlarApi.fields f) then
                 Just f
 
             else
@@ -208,20 +213,18 @@ refused f model =
     }
 
 
-complete : Sheet -> Model -> ( Model, Cmd Msg )
-complete sheet =
-    post "status" (Routes.statusBody "completed" sheet.version) (D.succeed ()) Completed
+complete : Context -> Sheet -> Model -> ( Model, Cmd Msg )
+complete ctx sheet =
+    post ctx "status" (Routes.statusBody "completed" sheet.version) (D.succeed ()) Completed
 
 
-post : String -> E.Value -> D.Decoder a -> (Result Failure a -> Msg) -> Model -> ( Model, Cmd Msg )
-post action payload decoder toMsg model =
+post : Context -> String -> E.Value -> D.Decoder a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg )
+post ctx action payload decoder toMsg model =
     let
-        ( key, attempt ) =
-            Ui.attemptKey (model.seed ++ "-" ++ action ++ "-" ++ String.fromInt model.counter) model.attempt (E.encode 0 payload)
+        ( keys, cmd ) =
+            Api.write ctx.locale { method = "POST", url = "/api/routes/" ++ String.fromInt model.id ++ "/" ++ action, body = Just payload } decoder toMsg model.keys
     in
-    ( { model | busy = True, problem = Nothing, fields = Dict.empty, counter = model.counter + 1, attempt = attempt }
-    , Api.send "POST" ("/api/routes/" ++ String.fromInt model.id ++ "/" ++ action) (Just key) (Just payload) decoder toMsg
-    )
+    ( { model | busy = True, problem = Nothing, fields = Dict.empty, keys = keys }, cmd )
 
 
 body : Model -> E.Value

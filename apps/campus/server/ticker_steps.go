@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"math/rand/v2"
 	"time"
 )
@@ -108,8 +107,7 @@ func (s *Server) simulateWaitingPlace(now time.Time, rng *rand.Rand) (bool, erro
 		if _, err = tx.Exec(`INSERT INTO enrollment_events(enrollment_id,at,kind,actor_id,note) VALUES(?,?,'promoted',?,'Promoted from the waiting list.')`, waiting, at, system); err != nil {
 			return false, err
 		}
-		if err = notifyRole(tx, now, roleRegistrar, "waitingListPromotion", "Promoted: "+name,
-			name+" moved from the waiting list of "+f.name+".", fmt.Sprintf("/sections/%d", section)); err != nil {
+		if err = notifyRole(tx, now, roleRegistrar, "waitingListPromotion", map[string]any{"student": name, "section": f.name}, "section", section); err != nil {
 			return false, err
 		}
 	}
@@ -139,7 +137,7 @@ func (s *Server) simulateCover(now time.Time, rng *rand.Rand) (bool, error) {
 		return false, err
 	}
 	var given int64
-	if err = tx.QueryRow(`SELECT count(*) FROM notifications WHERE user_id=? AND kind='coverAssigned'`, user).Scan(&given); err != nil || given >= 3 {
+	if err = tx.QueryRow(`SELECT count(*) FROM klar_notifications WHERE user_id=? AND kind='coverAssigned'`, user).Scan(&given); err != nil || given >= 3 {
 		return false, err
 	}
 	today := schoolDate(now)
@@ -156,7 +154,7 @@ func (s *Server) simulateCover(now time.Time, rng *rand.Rand) (bool, error) {
 	if _, err = tx.Exec(`UPDATE lessons SET substitute_id=?,status='substituted',version=version+1 WHERE id=?`, staff, lesson); err != nil {
 		return false, err
 	}
-	if err = notify(tx, now, user, "coverAssigned", "Cover: "+section, fmt.Sprintf("You cover %s on %s.", section, date), fmt.Sprintf("/attendance/lessons/%d", lesson)); err != nil {
+	if err = notify(tx, now, user, "coverAssigned", map[string]any{"section": section, "date": date}, "lesson", lesson); err != nil {
 		return false, err
 	}
 	if err = systemAudit(tx, now, system, "lesson.update", "lesson", lesson, "Cover assigned for "+section+" (simulation)"); err != nil {

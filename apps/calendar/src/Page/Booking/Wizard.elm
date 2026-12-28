@@ -1,20 +1,19 @@
-module Page.Booking.Wizard exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.Booking.Wizard exposing (Model, Msg, enter, init, isDirty, left, update, view)
 
 {-| A booking page in four steps (E1): what it is called and where, the times of the week, the rules, and
 a look at it all before it is saved. The same steps change a page, at the version it was read at.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Booking as Booking exposing (Page, Values)
 import Api.EventEdit
 import Api.RoomRecords exposing (Room)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Booking as Copy
 import Html exposing (Html)
-import Json.Decode as Decode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -27,7 +26,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Stepper as Stepper
@@ -38,11 +37,11 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Links
 import Page.Booking.Offer as Offer
+import Page.Left as Left
 import Page.People.HourRows as HourRows
 import Page.People.Hours as Hours
 import Page.Status as Status
 import Slots
-import WriteKey
 
 
 
@@ -166,32 +165,32 @@ type alias Model =
     , form : Form.State Step
     , zones : Remote (List String)
     , rooms : Remote (List Room)
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotPage (Result Failure Booking.Detail)
-    | GotZones (Result Failure (List String))
-    | GotRooms (Result Failure (List Room))
+    = GotPage (Result Problem Booking.Detail)
+    | GotZones (Result Problem (List String))
+    | GotRooms (Result Problem (List Room))
     | FormMsg Form.Msg
     | Next
     | Previous
-    | Saved Submission.Ticket (Result Failure Page)
+    | Saved Submission.Ticket (KlarApi.Reply Page)
     | ShowSaved
     | Told
     | Retry
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { id = Nothing
     , base = Remote.NotAsked
     , elsewhere = False
     , form = Form.init form
     , zones = Remote.NotAsked
     , rooms = Remote.NotAsked
-    , keys = WriteKey.init "booking-form"
+    , keys = KlarApi.keys (seed ++ "-booking-form")
     }
 
 
@@ -202,13 +201,30 @@ isDirty model =
 
 enter : Context -> Maybe String -> Model -> ( Model, Cmd Msg )
 enter ctx id model =
-    ( { init | id = id, base = Remote.Loading, form = blank ctx, zones = Remote.refresh model.zones, rooms = Remote.refresh model.rooms, keys = model.keys }
+    let
+        fresh =
+            init ""
+    in
+    ( { fresh | id = id, base = Remote.Loading, form = blank ctx, zones = Remote.refresh model.zones, rooms = Remote.refresh model.rooms, keys = model.keys }
     , Cmd.batch
         [ id |> Maybe.map (\page -> Booking.detail page GotPage) |> Maybe.withDefault Cmd.none
         , Api.EventEdit.zones GotZones
         , Booking.rooms GotRooms
         ]
     )
+
+
+{-| The answer to a save of a form that was left before it came: the form on the screen stays as it is.
+-}
+left : Locale -> Msg -> Model -> ( Model, List Out )
+left l msg model =
+    case msg of
+        Saved _ reply ->
+            KlarApi.settle reply model.keys
+                |> Tuple.mapBoth (\keys -> { model | keys = keys }) (Left.answered l (.title >> Copy.saved l))
+
+        _ ->
+            ( model, [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -220,7 +236,7 @@ update ctx msg model =
     case msg of
         GotPage result ->
             ( { model
-                | base = Remote.settle model.base (Result.map .page result |> Result.mapError Api.toProblem)
+                | base = Remote.settle model.base (Result.map .page result)
                 , form = result |> Result.map (\detail -> fill detail.page model.form) |> Result.withDefault model.form
               }
             , Cmd.none
@@ -228,10 +244,10 @@ update ctx msg model =
             )
 
         GotZones result ->
-            ( { model | zones = Remote.settle model.zones (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | zones = Remote.settle model.zones result }, Cmd.none, [] )
 
         GotRooms result ->
-            ( { model | rooms = Remote.settle model.rooms (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | rooms = Remote.settle model.rooms result }, Cmd.none, [] )
 
         FormMsg inner ->
             let
@@ -252,8 +268,7 @@ update ctx msg model =
                 ( Just _, Just request ) ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now
-                                (Saved request.ticket)
+                            Api.write
                                 (case Remote.toMaybe model.base of
                                     Just page ->
                                         Booking.change page request.values
@@ -261,6 +276,7 @@ update ctx msg model =
                                     Nothing ->
                                         Booking.create request.values
                                 )
+                                (Saved request.ticket)
                                 model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
@@ -274,8 +290,11 @@ update ctx msg model =
         Previous ->
             Form.back form model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, [] ))
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket (Result.map (.title >> Copy.saved l) result |> Result.mapError refused) form model.form
 
@@ -283,11 +302,11 @@ update ctx msg model =
                     Hours.refused (Hours.stored Booking.pageDecoder result /= Nothing) l
 
                 next =
-                    { model | form = state }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok page ->
-                    ( { next | form = Form.markClean state, keys = WriteKey.confirm model.keys }
+                    ( { next | form = Form.markClean state }
                     , Cmd.map FormMsg cmd
                     , [ Notify Theme.Success
                             (if model.id == Nothing then
@@ -301,16 +320,16 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    case ( failure.status, Decode.decodeString Booking.pageDecoder failure.current ) of
-                        ( 409, Ok stored ) ->
+                    case Hours.stored Booking.pageDecoder result of
+                        Just stored ->
                             -- Saving again is then at the stored version: the person has been told. The form's own command
                             -- would move the focus to its empty summary.
                             ( { next | base = Remote.Loaded stored, elsewhere = True }, Klar.focus "booking-elsewhere" Told, [] )
 
-                        _ ->
+                        Nothing ->
                             ( next
                             , Cmd.map FormMsg cmd
-                            , if failure.status == 401 then
+                            , if KlarApi.sessionEnded failure then
                                 [ SessionLost ]
 
                               else

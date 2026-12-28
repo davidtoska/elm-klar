@@ -32,7 +32,14 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 		{name: "an error's lines", query: `SELECT ` + logColumns + ` FROM ` + logFrom + ` WHERE l.fingerprint=? ORDER BY l.ts DESC,l.id DESC LIMIT 100`, args: []any{112}},
 		{name: "error counts", query: `SELECT fingerprint,COUNT(*),MIN(ts),MAX(ts) FROM logs l WHERE fingerprint IS NOT NULL GROUP BY fingerprint`},
 		{name: "a trace", query: `SELECT ` + logColumns + ` FROM ` + logFrom + ` WHERE l.trace_id=? ORDER BY l.ts,l.id`, args: []any{1}, sorted: true},
-		{name: "notifications", query: `SELECT id FROM notifications WHERE user_id=? AND dismissed_at IS NULL ORDER BY at DESC,id DESC LIMIT 100`, args: []any{1}, sorted: true},
+		// The queries of klar-go's inbox and of Ctx.Unread, which the shell polls (klar-go/personal.go).
+		{name: "the inbox", query: `SELECT id,at,kind,params,entity,entity_id,read_at IS NULL,(SELECT count(*) FROM klar_notifications WHERE user_id=?1 AND dismissed_at IS NULL AND read_at IS NULL) FROM klar_notifications WHERE id IN (
+  SELECT id FROM (SELECT id FROM klar_notifications WHERE user_id=?1 AND dismissed_at IS NULL ORDER BY id DESC LIMIT 100)
+  UNION
+  SELECT id FROM (SELECT id FROM klar_notifications WHERE user_id=?1 AND dismissed_at IS NULL AND read_at IS NULL ORDER BY id DESC LIMIT 100))
+ORDER BY id DESC`, args: []any{1}, sorted: true},
+		{name: "the unread count", query: `SELECT count(*) FROM klar_notifications WHERE user_id=?1 AND dismissed_at IS NULL AND read_at IS NULL`, args: []any{1}},
+		{name: "the newest notice", query: `SELECT id FROM klar_notifications WHERE user_id=? AND dismissed_at IS NULL ORDER BY id DESC LIMIT 1`, args: []any{1}},
 	} {
 		rows, err := x.store.db.Query(`EXPLAIN QUERY PLAN `+c.query, c.args...)
 		if err != nil {
@@ -44,7 +51,7 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 			if err = rows.Scan(&a, &b, &n, &detail); err != nil {
 				t.Fatal(err)
 			}
-			if strings.HasPrefix(detail, "SCAN ") && !strings.Contains(detail, "USING") && !strings.HasPrefix(detail, "SCAN CONSTANT") {
+			if strings.HasPrefix(detail, "SCAN ") && !strings.Contains(detail, "USING") && !strings.HasPrefix(detail, "SCAN CONSTANT") && !strings.HasPrefix(detail, "SCAN (subquery-") {
 				t.Errorf("%s: %s", c.name, detail)
 			}
 			if strings.Contains(detail, "TEMP B-TREE") && !c.sorted {

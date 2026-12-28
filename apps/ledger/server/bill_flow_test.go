@@ -51,7 +51,7 @@ func TestBillApprovalTwoStepsAbove(t *testing.T) {
 	if done.status != 200 || done.str("status") != "approved" || done.body["entryId"] == nil {
 		t.Fatalf("after step 2: %d %v", done.status, done.body)
 	}
-	if n := h.count(`SELECT COUNT(*) FROM notifications WHERE kind='bill.awaiting' AND entity_id=?`, int64(done.num("id"))); n < 5 {
+	if n := h.count(`SELECT COUNT(*) FROM klar_notifications WHERE kind='bill.awaiting' AND entity_id=?`, int64(done.num("id"))); n < 5 {
 		t.Errorf("%d notifications for the two pools", n)
 	}
 	// An administrator who decided step 1 has no seat at step 2.
@@ -101,7 +101,7 @@ func TestBillRejectNeedsCommentAndStartsANewRound(t *testing.T) {
 	if r.status != 200 || r.str("status") != "rejected" {
 		t.Fatalf("reject: %d %v", r.status, r.body)
 	}
-	if n := h.count(`SELECT COUNT(*) FROM notifications WHERE kind='bill.rejected' AND entity_id=?`, id); n != 1 {
+	if n := h.count(`SELECT COUNT(*) FROM klar_notifications WHERE kind='bill.rejected' AND entity_id=?`, id); n != 1 {
 		t.Errorf("the author got %d notifications", n)
 	}
 	body := h.billBody(h.firstSupplier(), "REJ-1", 9_000_000)

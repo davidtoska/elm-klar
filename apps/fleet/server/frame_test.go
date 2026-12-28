@@ -30,7 +30,7 @@ func TestMigrateFreshAndTwice(t *testing.T) {
 	if app.count("planning_rules") != 1 {
 		t.Fatal("the planning rules row is missing")
 	}
-	for _, table := range []string{"klar_idempotency", "klar_audit", "klar_sessions", "user_depots", "preferences", "saved_views", "notifications", "meta"} {
+	for _, table := range []string{"klar_idempotency", "klar_audit", "klar_sessions", "user_depots", "user_ui", "klar_preferences", "klar_saved_views", "klar_notifications", "meta"} {
 		if _, err := app.store.db.Exec("SELECT 1 FROM " + table + " LIMIT 1"); err != nil {
 			t.Fatalf("table %s: %v", table, err)
 		}

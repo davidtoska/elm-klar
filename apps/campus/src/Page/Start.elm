@@ -4,7 +4,6 @@ module Page.Start exposing (Model, Msg, init, refresh, update, view)
 teacher their sections of the current term. Made fresh every time the route is entered.
 -}
 
-import Api
 import Api.Attendance exposing (MyDay)
 import Api.Json
 import Api.People exposing (SectionRow)
@@ -62,9 +61,9 @@ type Tile
 
 
 type Msg
-    = GotTile Tile (Result Api.Failure Int)
-    | GotMine (Result Api.Failure (List SectionRow))
-    | GotMyDay (Result Api.Failure MyDay)
+    = GotTile Tile (Result Remote.Problem Int)
+    | GotMine (Result Remote.Problem (List SectionRow))
+    | GotMyDay (Result Remote.Problem MyDay)
     | RetryMyDay
     | Retry Tile
     | RetryMine

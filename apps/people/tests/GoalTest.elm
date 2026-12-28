@@ -1,12 +1,12 @@
 module GoalTest exposing (suite)
 
 import Api.Goal as Goal
-import Dict
 import Expect
 import Json.Decode as D
 import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Page.Goals as Goals
+import Refused
 import Test exposing (Test, describe, test)
 
 
@@ -26,12 +26,12 @@ suite =
             \_ ->
                 let
                     refused =
-                        { status = 409
-                        , code = "conflict"
-                        , message = "m"
-                        , fields = Dict.empty
-                        , current = """{"id":3,"employeeName":"Maja Lunde","title":"Theirs","description":"","status":"open","progress":40,"dueDate":"2026-07-30","version":3,"updates":[]}"""
-                        }
+                        Refused.problem
+                            { status = 409
+                            , code = "conflict"
+                            , fields = []
+                            , current = """{"id":3,"employeeName":"Maja Lunde","title":"Theirs","description":"","status":"open","progress":40,"dueDate":"2026-07-30","version":3,"updates":[]}"""
+                            }
 
                     said locale failure =
                         Goals.titleProblem locale failure |> (\p -> ( Remote.isRetryable p, Remote.title locale p, Remote.detail locale p ))
@@ -43,7 +43,7 @@ suite =
                         ]
         , test "a title the server finds wrong is not sent again as it is, and says what is wrong with it" <|
             \_ ->
-                Goals.titleProblem Locale.en { status = 422, code = "validation", message = "m", fields = Dict.singleton "title" "The title is 1 to 120 characters.", current = "" }
+                Goals.titleProblem Locale.en (Refused.problem { status = 422, code = "validation", fields = [ ( "title", "The title is 1 to 120 characters." ) ], current = "" })
                     |> (\p -> ( Remote.isRetryable p, Remote.detail Locale.en p ))
                     |> Expect.equal ( False, Just "The title is 1 to 120 characters." )
         ]

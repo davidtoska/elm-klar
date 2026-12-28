@@ -8,6 +8,7 @@ import Api
 import Api.ReportCards as Data exposing (Card)
 import Context exposing (Context)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Drawer as Drawer
 import Klar.Form as Form
@@ -30,7 +31,7 @@ import Ui exposing (Effect(..))
 type alias Model =
     { drawer : Drawer.State
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -39,12 +40,12 @@ type Msg
     | FormMsg Form.Msg
     | Close
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Card)
+    | Saved Submission.Ticket (KlarApi.Reply Card)
 
 
 init : String -> Model
 init nonce =
-    { drawer = Drawer.init "reissue-drawer", form = Form.init Spec.form, keys = Api.initKeys (nonce ++ "-reissue") }
+    { drawer = Drawer.init "reissue-drawer", form = Form.init Spec.form, keys = KlarApi.keys (nonce ++ "-reissue") }
 
 
 {-| Open the empty form; the opener is the button on the card's page.
@@ -120,36 +121,38 @@ update context card msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/report-cards/" ++ String.fromInt card.id ++ "/reissue"
-                        , key = key
-                        , body = Just (Spec.encode card.version r.values)
-                        , decoder = Data.cardDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( keys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/report-cards/" ++ String.fromInt card.id ++ "/reissue"
+                            , body = Just (Spec.encode card.version r.values)
+                            , decoder = Data.cardDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.keys
             in
             if saving model then
                 ( model, Cmd.none, quiet )
 
             else
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , quiet
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = form, keys = Api.settleKey result model.keys }
+                    { model | form = form, keys = keys }
 
                 tx nb en =
                     Locale.pick (Settings.locale context.settings) { nb = nb, en = en }
@@ -164,13 +167,7 @@ update context card msg model =
                 Err failure ->
                     ( settled
                     , Cmd.map FormMsg cmd
-                    , ( if failure.status == 401 then
-                            Unauthorized
-
-                        else
-                            NoEffect
-                      , failure.status == 409
-                      )
+                    , ( Ui.ended result, Remote.kind failure == Remote.conflict )
                     )
 
 

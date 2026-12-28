@@ -4,12 +4,12 @@ module Api.Admin exposing (Access, NewPerson, Plan, access, change, create, offb
 leaving the company, and the table of roles and permissions.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.People as People exposing (Person)
-import Api.Write exposing (Request)
 import Dict exposing (Dict)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -35,7 +35,7 @@ item =
     Decode.field "item"
 
 
-create : NewPerson -> Request Person
+create : NewPerson -> Api.Write Person
 create new =
     { method = "POST"
     , path = "api/people"
@@ -55,7 +55,7 @@ create new =
 
 {-| Changes some fields of a person, at the version they were read at.
 -}
-change : Person -> List ( String, Encode.Value ) -> Request Person
+change : Person -> List ( String, Encode.Value ) -> Api.Write Person
 change person fields =
     { method = "PATCH"
     , path = Builder.relative [ "api", "people", person.email ] []
@@ -64,9 +64,10 @@ change person fields =
     }
 
 
-plan : String -> (Result Failure Plan -> msg) -> Cmd msg
+plan : String -> (Result Problem Plan -> msg) -> Cmd msg
 plan email =
-    Api.call { method = "GET", path = Builder.relative [ "api", "people", email, "offboard" ] [], key = Nothing, body = Nothing }
+    Api.get
+        (Builder.relative [ "api", "people", email, "offboard" ] [])
         (item
             (Decode.map5 Plan
                 (Decode.field "person" People.personDecoder)
@@ -78,7 +79,7 @@ plan email =
         )
 
 
-offboard : Person -> { meetings : String, note : String } -> Request Person
+offboard : Person -> { meetings : String, note : String } -> Api.Write Person
 offboard person how =
     { method = "POST"
     , path = Builder.relative [ "api", "people", person.email, "offboard" ] []
@@ -87,9 +88,10 @@ offboard person how =
     }
 
 
-access : (Result Failure Access -> msg) -> Cmd msg
+access : (Result Problem Access -> msg) -> Cmd msg
 access =
-    Api.call { method = "GET", path = "api/permissions", key = Nothing, body = Nothing }
+    Api.get
+        "api/permissions"
         (Decode.map2 Access
             (Decode.field "roles" (Decode.list Decode.string))
             (Decode.field "table" (Decode.dict (Decode.list Decode.string)))

@@ -3,12 +3,12 @@ module Page.Search exposing (Model, Msg, init, update, urlChanged, view)
 {-| `/search?q=`: the page behind the palette. Services, incidents and alert rules, ten each, only what the role may read.
 -}
 
-import Api exposing (Failure)
 import Api.Search as Search exposing (Answer, Hit)
 import Context exposing (Context, Out(..))
 import Copy.Search as Copy
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
@@ -32,7 +32,7 @@ type alias Model =
 
 type Msg
     = Typed String
-    | Got String (Result Failure Answer)
+    | Got String (Result Remote.Problem Answer)
     | Clear
     | Retry
 
@@ -95,12 +95,12 @@ update ctx msg model =
             else
                 case result of
                     Err failure ->
-                        if Api.endsSession failure then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
                             -- the old hits stay on screen with the failure (plan section 7: offline keeps old data)
-                            ( { model | answer = Remote.settle model.answer (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | answer = Remote.settle model.answer (Err failure) }, Cmd.none, [] )
 
                     Ok answer ->
                         ( { model | answer = Remote.settle model.answer (Ok answer) }, Cmd.none, [] )

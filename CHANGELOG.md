@@ -14,6 +14,23 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
+- `Klar.Api` is the client side of a klar-go server: requests and how to read every answer, the
+  `Idempotency-Key` of every write (`write`, and `writeAnew` for a press that sets a state), the
+  parameters of a list, preferences, saved views and notifications. It sends nothing: the
+  application's adapter imports `elm/http`.
+- klar-go: `Config.Language` is gone. An application whose users choose a language calls
+  `App.ServePreferences`, and the locale a user has stored is the language of their requests.
+- `ServerList`: the `save` of a `Step` holds all the views, the locked ones too, so a locked
+  default is no longer lost. `Api.saveViews` and `SavedViews.changes` take it as it is; a backend
+  of your own that stores the list leaves out the views with `isLocked`.
+- `SavedViews`: with `remote`, the list offers no save, rename, delete, share or default until the
+  views have come. A save after a failed load wrote over the stored views.
+- klar-go: `App.ServePreferences`, `App.ServeViews` and `App.ServeNotifications` serve each
+  person's preferences, saved views and notifications; `klar.Notify` writes a notice in the
+  transaction of the change.
+- klar-go: the replay of a sign-out ends the session it came with. A sign-out whose answer was
+  lost, sent again with its key after a new sign-in, answered 204 and left that session alive.
+  It holds in another tenant and with `Ctx.NoReplay` too.
 - The buttons of a `CommentThread` keep the focus while a comment is sent or saved: they are
   `aria-disabled`, not `disabled`.
 - `MultiSelect`: a field made `readOnly` or `disabled` while its list is open closes the list and

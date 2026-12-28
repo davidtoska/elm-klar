@@ -36,7 +36,7 @@ func TestDeputyGetsWaitingRequests(t *testing.T) {
 	if made.status != 201 || !inInbox() {
 		t.Fatalf("the waiting request must reach the deputy: %d %v", made.status, approverIDs(t, r.employee, id))
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='leave.waiting' AND entity_id=?`, kariID, id); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='leave.waiting' AND entity_id=?`, kariID, id); n != 1 {
 		t.Fatalf("the deputy is told once, got %d", n)
 	}
 	if got := r.manager.write("DELETE", fmt.Sprintf("/api/delegations/%d", idOf(made)), nil); got.status != 204 || inInbox() {

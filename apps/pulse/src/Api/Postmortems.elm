@@ -30,7 +30,9 @@ comments and action items, and the writes. Every write answers with the document
 import Api
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Time
 
@@ -178,63 +180,62 @@ path id =
     "/postmortems/" ++ String.fromInt id
 
 
-load : Locale -> Int -> (Result Api.Failure Detail -> msg) -> Cmd msg
+load : Locale -> Int -> (Result Remote.Problem Detail -> msg) -> Cmd msg
 load locale id toMsg =
     Api.get locale (path id) detailDecoder toMsg
 
 
-post : Locale -> String -> String -> List ( String, E.Value ) -> (Result Api.Failure Detail -> msg) -> Cmd msg
-post locale key to body toMsg =
-    Api.send locale "POST" to key (Just (E.object body)) detailDecoder toMsg
+post : Locale -> String -> List ( String, E.Value ) -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+post locale to body toMsg =
+    Api.send locale "POST" to (Just (E.object body)) detailDecoder toMsg
 
 
 {-| Starts the postmortem of a resolved incident; the answer is the draft.
 -}
-start : Locale -> String -> Int -> (Result Api.Failure Detail -> msg) -> Cmd msg
-start locale key number =
-    post locale key ("/incidents/" ++ String.fromInt number ++ "/postmortem") []
+start : Locale -> Int -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+start locale number =
+    post locale ("/incidents/" ++ String.fromInt number ++ "/postmortem") []
 
 
-requestReview : Locale -> String -> Int -> List Int -> (Result Api.Failure Detail -> msg) -> Cmd msg
-requestReview locale key id reviewers =
-    post locale key (path id ++ "/request-review") [ ( "reviewerIds", E.list E.int reviewers ) ]
+requestReview : Locale -> Row -> List Int -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+requestReview locale row reviewers =
+    post locale (path row.id ++ "/request-review") [ ( "reviewerIds", E.list E.int reviewers ), Api.seen (String.fromInt row.version) ]
 
 
 {-| The decision is `approve` or `reject`; a rejection needs the reason.
 -}
-review : Locale -> String -> Int -> String -> String -> (Result Api.Failure Detail -> msg) -> Cmd msg
-review locale key id decision reason =
-    post locale key (path id ++ "/review") [ ( "decision", E.string decision ), ( "comment", E.string reason ) ]
+review : Locale -> Row -> String -> String -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+review locale row decision reason =
+    post locale (path row.id ++ "/review") [ ( "decision", E.string decision ), ( "comment", E.string reason ), Api.seen (String.fromInt row.version) ]
 
 
-publish : Locale -> String -> Int -> (Result Api.Failure Detail -> msg) -> Cmd msg
-publish locale key id =
-    post locale key (path id ++ "/publish") []
+publish : Locale -> Int -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+publish locale id =
+    post locale (path id ++ "/publish") []
 
 
-comment : Locale -> String -> Int -> Maybe Int -> String -> (Result Api.Failure Detail -> msg) -> Cmd msg
-comment locale key id parent body =
+comment : Locale -> Int -> Maybe Int -> String -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+comment locale id parent body =
     post locale
-        key
         (path id ++ "/comments")
         [ ( "body", E.string body ), ( "parentId", Maybe.map E.int parent |> Maybe.withDefault E.null ) ]
 
 
-resolveComment : Locale -> String -> Int -> Bool -> (Result Api.Failure Detail -> msg) -> Cmd msg
-resolveComment locale key id resolved =
-    post locale key ("/postmortem-comments/" ++ String.fromInt id ++ "/resolve") [ ( "resolved", E.bool resolved ) ]
+resolveComment : Locale -> Int -> Bool -> (KlarApi.Reply Detail -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+resolveComment locale id resolved =
+    Api.sendAnew locale "POST" ("/postmortem-comments/" ++ String.fromInt id ++ "/resolve") (Just (E.object [ ( "resolved", E.bool resolved ) ])) detailDecoder
 
 
 {-| Saves the draft with its action items as rows; a row without an id is a new item.
 -}
 save :
     Locale
-    -> String
     -> { id : Int, version : Int }
     -> { body : String, rootCause : String, items : List { id : Maybe Int, title : String, owner : Int, due : String, priority : String } }
-    -> (Result Api.Failure Detail -> msg)
-    -> Cmd msg
-save locale key at values toMsg =
+    -> (KlarApi.Reply Detail -> msg)
+    -> KlarApi.Keys
+    -> ( KlarApi.Keys, Cmd msg )
+save locale at values toMsg =
     let
         item i =
             E.object
@@ -248,7 +249,6 @@ save locale key at values toMsg =
     Api.send locale
         "PUT"
         (path at.id)
-        key
         (Just
             (E.object
                 [ ( "body", E.string values.body )
@@ -266,7 +266,7 @@ type alias Summary =
     { open : Int, overdue : Int, closed : Int }
 
 
-summary : Locale -> (Result Api.Failure Summary -> msg) -> Cmd msg
+summary : Locale -> (Result Remote.Problem Summary -> msg) -> Cmd msg
 summary locale toMsg =
     Api.get locale
         "/action-items/summary"
@@ -276,12 +276,11 @@ summary locale toMsg =
 
 {-| Changes some fields of one item; the version is the one the person saw.
 -}
-changeItem : Locale -> String -> ActionItem -> List ( String, E.Value ) -> (Result Api.Failure ActionItem -> msg) -> Cmd msg
-changeItem locale key item changes toMsg =
+changeItem : Locale -> ActionItem -> List ( String, E.Value ) -> (KlarApi.Reply ActionItem -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+changeItem locale item changes toMsg =
     Api.send locale
         "PATCH"
         ("/action-items/" ++ String.fromInt item.id)
-        key
         (Just (E.object (( "version", E.int item.version ) :: changes)))
         itemDecoder
         toMsg
@@ -289,15 +288,15 @@ changeItem locale key item changes toMsg =
 
 {-| The answer is the ids that changed.
 -}
-bulk : Locale -> String -> List ( String, E.Value ) -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
-bulk locale key body toMsg =
-    Api.send locale "POST" "/action-items/bulk" key (Just (E.object body)) (D.field "done" (D.list D.int)) toMsg
+bulk : Locale -> List ( String, E.Value ) -> (KlarApi.Reply (List Int) -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+bulk locale body toMsg =
+    Api.send locale "POST" "/action-items/bulk" (Just (E.object body)) (D.field "done" (D.list D.int)) toMsg
 
 
 {-| Who may own an action item: everyone active who works with incidents. The company has 64 people, so the
 list is whole and the select searches it on the page.
 -}
-activePeople : Locale -> (Result Api.Failure (List (Select.Option Int)) -> msg) -> Cmd msg
+activePeople : Locale -> (Result Remote.Problem (List (Select.Option Int)) -> msg) -> Cmd msg
 activePeople locale toMsg =
     let
         option =

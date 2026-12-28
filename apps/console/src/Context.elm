@@ -1,7 +1,7 @@
-module Context exposing (Context, InvitationUndo, Out(..), Place, RoleUndo, can, canInTenant, fromSession, openList, refused, unshown)
+module Context exposing (Context, InvitationUndo, Out(..), Place, RoleUndo, can, canInTenant, fromSession, openList, refused, unshown, write, writeAnew)
 
 {-| What every page is given by Main: the settings, who is signed in, what they may do and the
-seed of the Idempotency-Keys (another one for every message Main takes, see `Api.takeKey`). A page
+seed of the Idempotency-Keys (another one for every message Main takes, see `write`). A page
 never reads the session itself. `Out` is what a page asks
 of Main after an update.
 -}
@@ -9,6 +9,11 @@ of Main after an update.
 import Api
 import Api.Session
 import Dict
+import Json.Decode exposing (Decoder)
+import Json.Encode as Encode
+import Klar.Api as KlarApi
+import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
 import Klar.Theme as Theme
@@ -132,26 +137,59 @@ openList context query list =
 {-| The toast of a 422 whose fields the form does not show (these are the ones it shows): without it
 the dialog would stay open and say nothing. It says what is wrong with the first of them, not only that something is.
 -}
-unshown : List String -> Api.Failure -> List Out
-unshown shown failure =
-    if List.any (\name -> Api.fieldUnder name failure.fields /= Nothing) shown then
+unshown : Locale -> List String -> Remote.Problem -> List Out
+unshown locale shown problem =
+    let
+        fields =
+            KlarApi.fields problem
+    in
+    if List.any (\name -> Api.fieldUnder name fields /= Nothing) shown then
         []
 
     else
-        [ Notify Theme.Danger (Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message) ]
+        [ Notify Theme.Danger (Dict.values fields |> List.head |> Maybe.withDefault (Api.message locale problem)) ]
 
 
 {-| What follows a refused save: the focus on the first field with an error, in the order they stand on the
 screen (the name the server gives it, the id of its control), or the toast of `unshown`.
 -}
-refused : List ( String, String ) -> Api.Failure -> List Out
-refused fields failure =
-    case List.filter (\( name, _ ) -> Api.fieldUnder name failure.fields /= Nothing) fields of
+refused : Locale -> List ( String, String ) -> Remote.Problem -> List Out
+refused locale fields problem =
+    case List.filter (\( name, _ ) -> Api.fieldUnder name (KlarApi.fields problem) /= Nothing) fields of
         ( _, id ) :: _ ->
             [ FocusOn id ]
 
         [] ->
-            unshown [] failure
+            unshown locale [] problem
+
+
+{-| `KlarApi.write` with the keys of a page. A page starts from `KlarApi.keys ""`, which has no seed, also
+when it is opened again; the first write after that gives its `Keys` the seed of the message that makes
+it. So a page needs no seed when it is opened, and no two of them ever have the same one. A message
+that writes with two `Keys` gives one of them a seed of its own (`Page.ListViews` does).
+-}
+write : Context -> { method : String, url : String, body : Maybe Encode.Value } -> Decoder a -> KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply a) )
+write context options decoder keys =
+    KlarApi.write options decoder (seeded context keys)
+
+
+{-| `KlarApi.writeAnew` with the keys of a page: every press is a new one. For what sets a state and may be
+done twice (off and on, revoke and restore, "all that match"), so that "off" whose answer was lost, "on",
+and "off" again is not answered as the first "off" was. A dialog that adds something starts from
+`KlarApi.keys ""` each time it is opened, and only a second try inside it is the same write.
+-}
+writeAnew : Context -> { method : String, url : String, body : Maybe Encode.Value } -> Decoder a -> KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply a) )
+writeAnew context options decoder keys =
+    KlarApi.writeAnew options decoder (seeded context keys)
+
+
+seeded : Context -> KlarApi.Keys -> KlarApi.Keys
+seeded context keys =
+    if keys == KlarApi.keys "" then
+        KlarApi.keys context.keySeed
+
+    else
+        keys
 
 
 {-| While a staff member views as a member, the controls follow what the session may do: a

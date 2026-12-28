@@ -48,14 +48,14 @@ type alias Model =
 
 type Msg
     = TreeMsg Tree.Msg
-    | GotRoots (Result Api.Failure (List Catalogue.ServiceRow))
-    | GotKids String String (Result Api.Failure (List DepNode))
+    | GotRoots (Result Remote.Problem (List Catalogue.ServiceRow))
+    | GotKids String String (Result Remote.Problem (List DepNode))
     | RetryKids String
     | RetryRoots
     | RetrySelected
     | Direction String
-    | GotFacts String (Result Api.Failure ServiceDetail)
-    | GotBlast String (Result Api.Failure (List BlastItem))
+    | GotFacts String (Result Remote.Problem ServiceDetail)
+    | GotBlast String (Result Remote.Problem (List BlastItem))
     | SplitMsg Splitter.Msg
     | Opened String
 

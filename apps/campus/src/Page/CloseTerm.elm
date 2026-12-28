@@ -9,10 +9,10 @@ will happen in numbers. The last Next sends the close; a 422 lands on its field 
 import Api
 import Api.Approvals as Data exposing (CloseStatus)
 import Context exposing (Context)
-import Dict
 import Html exposing (Html)
 import Html.Attributes
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -42,19 +42,19 @@ type alias Model =
     , data : Remote CloseStatus
     , form : Form.State Step
     , status : FormLayout.Status
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , done : Maybe Data.Done
     , failure : Maybe String
     }
 
 
 type Msg
-    = Got (Result Api.Failure CloseStatus)
+    = Got (Result Remote.Problem CloseStatus)
     | FormMsg Form.Msg
     | Next
     | Back
     | Reload
-    | Closed (Result Api.Failure Data.Done)
+    | Closed (KlarApi.Reply Data.Done)
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -63,7 +63,7 @@ init context nonce id =
       , data = Remote.Loading
       , form = Form.init Spec.form |> Form.markClean
       , status = FormLayout.Idle
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       , done = Nothing
       , failure = Nothing
       }
@@ -143,29 +143,43 @@ update context msg model =
 
                     Just values ->
                         let
-                            ( key, keys ) =
-                                Api.takeKey model.keys
+                            ( keys, sending ) =
+                                Api.write
+                                    { language = Context.language context.settings
+                                    , method = "POST"
+                                    , path = "/api/terms/" ++ String.fromInt model.id ++ "/close"
+                                    , body = Just (Spec.encode 0 values)
+                                    , decoder = Data.doneDecoder
+                                    , toMsg = Closed
+                                    }
+                                    model.keys
                         in
                         ( { model | form = next.state, status = FormLayout.Submitting, keys = keys, failure = Nothing }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg next.cmd
-                            , Api.request
-                                { language = Context.language context.settings
-                                , method = "POST"
-                                , path = "/api/terms/" ++ String.fromInt model.id ++ "/close"
-                                , key = key
-                                , body = Just (Spec.encode 0 values)
-                                , decoder = Data.doneDecoder
-                                , toMsg = Closed
-                                }
-                            ]
+                        , Cmd.batch [ Cmd.map FormMsg next.cmd, sending ]
                         , NoEffect
                         )
 
-        Closed (Ok done) ->
+        Closed reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            closed context result { model | keys = keys }
+
+
+closed : Context -> Result Remote.Problem Data.Done -> Model -> ( Model, Cmd Msg, Effect )
+closed context result model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        fields =
+            Spec.fields
+    in
+    case result of
+        Ok done ->
             ( { model
                 | status = FormLayout.Succeeded (text locale "Terminen er avsluttet." "The term is closed.")
-                , keys = Api.settleKey (Ok done) model.keys
                 , form = Form.markClean model.form
                 , done = Just done
               }
@@ -173,48 +187,36 @@ update context msg model =
             , Notice (text locale "Terminen er avsluttet" "Term closed") (Plural.count locale done.cards { nb = ( "vitnemål", "vitnemål" ), en = ( "report card", "report cards" ) })
             )
 
-        Closed (Err failure) ->
+        Err failure ->
             let
                 settled =
-                    { model | keys = Api.settleKey (Err failure) model.keys, status = FormLayout.Idle }
+                    { model | status = FormLayout.Idle }
 
                 problems =
-                    [ Dict.get "issuedOn" failure.fields |> Maybe.map (Form.problem fields.issuedOn)
-                    , Dict.get "signatory" failure.fields |> Maybe.map (Form.problem fields.signatory)
+                    [ Api.fieldMessage "issuedOn" failure |> Maybe.map (Form.problem fields.issuedOn)
+                    , Api.fieldMessage "signatory" failure |> Maybe.map (Form.problem fields.signatory)
                     ]
                         |> List.filterMap identity
             in
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( settled, Cmd.none, Unauthorized )
 
-            else if failure.status == 422 && not (List.isEmpty problems) then
+            else if not (List.isEmpty problems) then
                 let
                     ( state, cmd ) =
                         Form.rejected problems Spec.form model.form
                 in
                 ( { settled | form = state }, Cmd.map FormMsg cmd, NoEffect )
 
-            else if failure.code == "sectionsNotApproved" then
+            else if KlarApi.code failure == "sectionsNotApproved" then
                 let
                     ( state, cmd ) =
                         Form.goTo Spec.form Check model.form
                 in
-                ( { settled | form = state, failure = Just failure.message }, Cmd.batch [ Cmd.map FormMsg cmd, load context model.id ], NoEffect )
+                ( { settled | form = state, failure = Just (Api.reason locale failure) }, Cmd.batch [ Cmd.map FormMsg cmd, load context model.id ], NoEffect )
 
             else
-                ( { settled
-                    | failure =
-                        Just
-                            (if String.isEmpty failure.message then
-                                text locale "Kunne ikke avslutte terminen." "Could not close the term."
-
-                             else
-                                Api.reason locale failure
-                            )
-                  }
-                , Cmd.none
-                , NoEffect
-                )
+                ( { settled | failure = Just (Api.reason locale failure) }, Cmd.none, NoEffect )
 
 
 view : Context -> Model -> Html Msg

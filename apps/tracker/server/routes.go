@@ -27,7 +27,6 @@ func (s *Server) routes() {
 		route("GET /api/demo-users", klar.Public, s.demoUsers)
 		a.Query("POST /api/demo-session", klar.SignedIn, missing(s.demoSession))
 	}
-	route("PUT /api/preferences", klar.SignedIn, s.putPreferences)
 	route("PUT /api/session/project", readIssues, s.putSessionProject)
 	route("GET /api/changes", readIssues, s.changes)
 	route("GET /api/notifications", klar.SignedIn, s.listNotifications)

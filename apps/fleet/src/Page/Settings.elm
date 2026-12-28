@@ -5,7 +5,7 @@ Language, mode and density are kept by Main through `PUT /api/preferences` and t
 password form is this page's own.
 -}
 
-import Api exposing (Failure, User)
+import Api exposing (User)
 import Context exposing (Context)
 import Copy
 import Copy.Settings as Words
@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -33,13 +34,13 @@ import Ui
 
 
 type alias Model =
-    { form : Form.State (), attempt : Ui.Attempt, changed : Bool, counter : Int }
+    { form : Form.State (), keys : KlarApi.Keys, changed : Bool }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure ())
+    | Saved Submission.Ticket (KlarApi.Reply ())
 
 
 type alias Fields =
@@ -88,23 +89,25 @@ fields =
     Form.fields form
 
 
-init : Model
-init =
-    { form = Form.init form, attempt = Nothing, changed = False, counter = 0 }
+{-| The seed is of the keys of its writes.
+-}
+init : String -> Model
+init seed =
+    { form = Form.init form, keys = KlarApi.keys seed, changed = False }
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
-        Saved _ (Err f) ->
-            Just f
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
 
 
-update : Context -> String -> Msg -> Model -> ( Model, Cmd Msg )
-update ctx seed msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\state -> { model | form = state }) (Cmd.map FormMsg)
@@ -130,24 +133,25 @@ update ctx seed msg model =
                             body =
                                 E.object [ ( "current", E.string request.values.current ), ( "new", E.string request.values.new ) ]
 
-                            ( key, remembered ) =
-                                Ui.attemptKey (seed ++ "-password-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
+                            ( keys, cmd ) =
+                                Api.write ctx.locale { method = "PUT", url = "/api/session/password", body = Just body } (D.succeed ()) (Saved request.ticket) model.keys
                         in
-                        ( { next | attempt = remembered, counter = model.counter + 1 }
-                        , Cmd.batch [ Cmd.map FormMsg step.cmd, Api.send "PUT" "/api/session/password" (Just key) (Just body) (D.succeed ()) (Saved request.ticket) ]
-                        )
+                        ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg step.cmd, cmd ] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Words.word ctx.locale "changed") |> Result.mapError Api.submissionError) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> Words.word ctx.locale "changed") |> Result.mapError KlarApi.submissionError) form model.form
             in
             case result of
                 Ok () ->
-                    ( { init | changed = True, counter = model.counter }, Cmd.map FormMsg cmd )
+                    ( { form = Form.init form, keys = keys, changed = True }, Cmd.map FormMsg cmd )
 
-                Err f ->
-                    ( { model | form = state, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.map FormMsg cmd )
+                Err _ ->
+                    ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd )
 
 
 saving : Model -> Bool

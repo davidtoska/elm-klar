@@ -574,6 +574,12 @@ entityName l code =
         "savedView" ->
             pick l "Saved view" "Lagret visning"
 
+        "savedViews" ->
+            pick l "Saved views" "Lagrede visninger"
+
+        "preferences" ->
+            pick l "Preferences" "Innstillinger"
+
         "silence" ->
             pick l "Silence" "Demping"
 

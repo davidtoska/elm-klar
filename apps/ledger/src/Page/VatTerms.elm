@@ -4,7 +4,6 @@ module Page.VatTerms exposing (Model, Msg, init, update, view)
 amount to pay or to receive. A row opens the return of the term.
 -}
 
-import Api
 import Api.Vat exposing (Return)
 import Copy.Vat as V
 import Html exposing (Html)
@@ -29,7 +28,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure (List Return))
+    = Got (Result Remote.Problem (List Return))
     | TableMsg Table.Msg
     | Reload
 

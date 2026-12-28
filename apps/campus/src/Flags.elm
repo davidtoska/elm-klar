@@ -2,7 +2,9 @@ module Flags exposing (Flags, decode)
 
 {-| What `boot.js` hands to `Main.init`: a seed for the Idempotency-Keys, the browser's
 language and the stored preferences (the text of `campus.preferences`, or null). Anything
-missing or malformed falls back to the defaults. The theme of Campus is sand.
+missing or malformed falls back to the defaults. The theme of Campus is sand. `browser` is
+how the page is for somebody who has chosen nothing, and `settings` has what was last chosen
+at this machine, for the sign-in page.
 -}
 
 import Json.Decode as Decode
@@ -12,7 +14,7 @@ import Klar.Theme as Theme
 
 
 type alias Flags =
-    { seed : String, settings : Settings }
+    { seed : String, browser : Settings, settings : Settings }
 
 
 decode : Decode.Value -> Flags
@@ -22,16 +24,17 @@ decode raw =
             Decode.decodeValue decoder raw
                 |> Result.withDefault { seed = "seed", language = "en", preferences = Nothing }
 
-        fallback =
+        browser =
             Settings.default
                 |> Settings.withTheme Theme.sand
                 |> Settings.withLocale (languageOf flags.language)
     in
     { seed = flags.seed
+    , browser = browser
     , settings =
         flags.preferences
-            |> Maybe.andThen (\text -> Decode.decodeString (Settings.preferencesDecoder fallback) text |> Result.toMaybe)
-            |> Maybe.withDefault fallback
+            |> Maybe.andThen (\text -> Decode.decodeString (Settings.preferencesDecoder browser) text |> Result.toMaybe)
+            |> Maybe.withDefault browser
     }
 
 

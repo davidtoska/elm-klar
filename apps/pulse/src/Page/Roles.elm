@@ -29,7 +29,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Roles)
+    = Got (Result Remote.Problem Roles)
     | Retry
     | MatrixMsg Matrix.Msg
 

@@ -10,18 +10,18 @@ the side navigation, which the page asks it to read again (`Out.countChanged`).
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Exceptions as Exceptions exposing (Detail, Row)
 import Context exposing (Context)
 import Copy
 import Copy.Exceptions as Words
 import Copy.Failure as Failure
-import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
@@ -72,31 +72,29 @@ type alias Model =
     , detail : Remote Detail
     , form : Forms.Model
     , busy : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , toasts : Toast.State Msg
-    , seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    , keys : KlarApi.Keys
     , views : Views.Model
     , notes : Notes.Model
     }
 
 
 type Msg
-    = GotRows Int (Result Failure Exceptions.Page)
+    = GotRows Int (Result Remote.Problem Exceptions.Page)
     | LoadMore
     | ScopeChanged Scope
     | QueueMsg WorkQueue.Msg
-    | GotDetail Int (Result Failure Detail)
+    | GotDetail Int (Result Remote.Problem Detail)
     | FormMsg Forms.Msg
     | Acknowledge Done Int
     | AcknowledgeSelected
     | AcknowledgeAll
-    | AcknowledgedMany (Result Failure ( Int, Int ))
+    | AcknowledgedMany (KlarApi.Reply ( Int, Int ))
     | ToResolution
     | Focused
     | Resolve
-    | Finished Done (Result Failure Detail)
+    | Finished Done (KlarApi.Reply Detail)
     | Reload
     | ToastMsg Toast.Msg
     | ViewsMsg Views.Msg
@@ -140,21 +138,19 @@ init seed =
     , busy = False
     , problem = Nothing
     , toasts = Toast.init "exception-toasts"
-    , seed = seed
-    , counter = 0
-    , attempt = Nothing
-    , views = Views.init
+    , keys = KlarApi.keys seed
+    , views = Views.init seed
     , notes = Notes.init "exception" seed
     }
 
 
 {-| The address was opened (`Just id` for `/exceptions/:id`): the queue is read afresh.
 -}
-enter : Bool -> Maybe Int -> Model -> ( Model, Cmd Msg )
-enter internal chosen model =
+enter : Context -> Bool -> Maybe Int -> Model -> ( Model, Cmd Msg )
+enter ctx internal chosen model =
     let
         ( views, load ) =
-            Views.load model.views
+            Views.load ctx model.views
 
         ( next, cmd ) =
             enterQueue internal chosen { model | views = views }
@@ -199,7 +195,7 @@ enterFresh chosen model =
             ( { base | detail = Remote.NotAsked }, loadRows base 1 )
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotRows _ (Err f) ->
@@ -208,8 +204,11 @@ failure msg =
         GotDetail _ (Err f) ->
             Just f
 
-        Finished _ (Err f) ->
-            Just f
+        Finished _ reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        AcknowledgedMany reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         ViewsMsg inner ->
             Views.failure inner
@@ -265,17 +264,15 @@ exportUrl model =
     Url.Builder.absolute [ "api", "exceptions", "export.csv" ] (queueParams model)
 
 
-{-| The unresolved exceptions as the current scope cuts them, for the count in the navigation.
--}
-send : Model -> String -> E.Value -> (Result Failure a -> Msg) -> D.Decoder a -> ( Model, Cmd Msg )
-send model path body toMsg decoder =
-    let
-        ( key, attempt ) =
-            Ui.attemptKey (model.seed ++ "-exc-" ++ String.fromInt model.counter) model.attempt (path ++ E.encode 0 body)
-    in
-    ( { model | busy = True, problem = Nothing, counter = model.counter + 1, attempt = attempt }
-    , Api.send "POST" path (Just key) (Just body) decoder toMsg
-    )
+send : Context -> Model -> String -> E.Value -> (KlarApi.Reply a -> Msg) -> D.Decoder a -> ( Model, Cmd Msg )
+send ctx model path body toMsg decoder =
+    Api.write ctx.locale { method = "POST", url = path, body = Just body } decoder toMsg model.keys
+        |> onItsWay model
+
+
+onItsWay : Model -> ( KlarApi.Keys, Cmd Msg ) -> ( Model, Cmd Msg )
+onItsWay model =
+    Tuple.mapFirst (\keys -> { model | busy = True, problem = Nothing, keys = keys })
 
 
 
@@ -307,7 +304,7 @@ update ctx msg model =
                         quiet { model | rows = loaded, total = page.total, loadingMore = False } Cmd.none
 
                     Err f ->
-                        quiet { model | rows = Remote.settle model.rows (Err (Api.failureProblem f)), loadingMore = False } Cmd.none
+                        quiet { model | rows = Remote.settle model.rows (Err f), loadingMore = False } Cmd.none
 
         LoadMore ->
             if model.loadingMore then
@@ -326,7 +323,7 @@ update ctx msg model =
         NotesMsg inner ->
             let
                 ( notes, cmd ) =
-                    Notes.update inner model.notes
+                    Notes.update ctx inner model.notes
             in
             quiet { model | notes = notes } (Cmd.map NotesMsg cmd)
 
@@ -383,7 +380,7 @@ update ctx msg model =
                         quiet { model | detail = Remote.Loaded detail, form = Forms.reset ctx detail, notes = notes } (Cmd.map NotesMsg ask)
 
                     Err f ->
-                        quiet { model | detail = Remote.settle model.detail (Err (Api.failureProblem f)) } Cmd.none
+                        quiet { model | detail = Remote.settle model.detail (Err f) } Cmd.none
 
         FormMsg inner ->
             let
@@ -405,7 +402,7 @@ update ctx msg model =
                 row :: _ ->
                     let
                         ( m, cmd ) =
-                            send { model | selected = Just id } ("/api/exceptions/" ++ String.fromInt id ++ "/acknowledge") (E.object [ ( "version", E.int row.version ) ]) (Finished done) Exceptions.detailDecoder
+                            send ctx { model | selected = Just id } ("/api/exceptions/" ++ String.fromInt id ++ "/acknowledge") (E.object [ ( "version", E.int row.version ) ]) (Finished done) Exceptions.detailDecoder
                     in
                     quiet m cmd
 
@@ -430,29 +427,32 @@ update ctx msg model =
             else
                 let
                     ( m, cmd ) =
-                        send model "/api/exceptions/acknowledge" (E.object [ ( "ids", E.list (.id >> E.int) low ) ]) AcknowledgedMany manyDecoder
+                        -- only those that are still open are acknowledged, so a second time does no harm
+                        Api.writeAnew ctx.locale { method = "POST", url = "/api/exceptions/acknowledge", body = Just (E.object [ ( "ids", E.list (.id >> E.int) low ) ]) } manyDecoder AcknowledgedMany model.keys
+                            |> onItsWay model
                 in
                 quiet m cmd
 
-        AcknowledgedMany result ->
+        AcknowledgedMany reply ->
             let
-                ( good, text ) =
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                ( good, tone, text ) =
                     case result of
+                        Ok ( 0, _ ) ->
+                            -- somebody else, or an earlier press whose answer was lost, was first
+                            ( True, Theme.Info, Words.ackAllGone ctx.locale )
+
                         Ok ( done, skipped ) ->
-                            ( True, Words.ackAllDone ctx.locale { done = done, high = List.length (Rows.open ctx (Remote.withDefault [] model.rows)).high, gone = skipped } )
+                            ( True, Theme.Success, Words.ackAllDone ctx.locale { done = done, high = List.length (Rows.open ctx (Remote.withDefault [] model.rows)).high, gone = skipped } )
 
                         Err f ->
-                            ( False, Failure.text ctx.locale f )
+                            ( False, Theme.Danger, Failure.text ctx.locale f )
 
                 ( toasts, toastCmd ) =
                     Toast.push
-                        [ Toast.tone
-                            (if good then
-                                Theme.Success
-
-                             else
-                                Theme.Danger
-                            )
+                        [ Toast.tone tone
                         , Toast.key "ack-all"
                         , Toast.message text
                         , Toast.settings ctx.settings
@@ -460,7 +460,7 @@ update ctx msg model =
                         model.toasts
 
                 next =
-                    { model | busy = False, toasts = toasts, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt, rows = Remote.refresh (whenGood model.rows), generation = model.generation + 1, page = 1 }
+                    { model | busy = False, toasts = toasts, keys = keys, rows = Remote.refresh (whenGood model.rows), generation = model.generation + 1, page = 1 }
 
                 -- the list is read again; until then the rows say what is done, for a second press
                 whenGood =
@@ -485,7 +485,7 @@ update ctx msg model =
                     if Forms.ready model.form then
                         let
                             ( m, cmd ) =
-                                send model ("/api/exceptions/" ++ String.fromInt detail.row.id ++ "/resolve") (Forms.body detail.row.version model.form) (Finished Resolved) Exceptions.detailDecoder
+                                send ctx model ("/api/exceptions/" ++ String.fromInt detail.row.id ++ "/resolve") (Forms.body detail.row.version model.form) (Finished Resolved) Exceptions.detailDecoder
                         in
                         quiet m cmd
 
@@ -495,17 +495,20 @@ update ctx msg model =
                 _ ->
                     quiet model Cmd.none
 
-        Finished done result ->
+        Finished done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | busy = False, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok detail ->
                     finished ctx done detail answered
 
                 Err f ->
-                    quiet { answered | problem = Just f, form = Forms.setFields f.fields answered.form } (Forms.focus Focused f)
+                    quiet { answered | problem = Just f, form = Forms.setFields (KlarApi.fields f) answered.form } (Forms.focus Focused f)
 
         Reload ->
             let
@@ -525,16 +528,6 @@ update ctx msg model =
 manyDecoder : D.Decoder ( Int, Int )
 manyDecoder =
     D.map2 Tuple.pair (D.field "acknowledged" D.int) (D.field "skipped" (D.map List.length (D.list D.value)))
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 {-| The person chose an item: its detail is read and the address follows.

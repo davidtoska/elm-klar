@@ -4,7 +4,7 @@ module Page.PriceList exposing (Config, Model, Msg, enter, init, loaded, update,
 "New price change" is the server's own form with the day the prices apply from.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Pricing as Pricing exposing (Change, Line, PriceList)
 import Api.Sourcing exposing (money)
 import Command
@@ -36,7 +36,7 @@ type alias Model =
 
 type Msg
     = TabsMsg (Tabs.Msg String)
-    | LinesCame String (Result Failure (List Line))
+    | LinesCame String (Result Remote.Problem (List Line))
     | TableMsg Table.Msg
     | ChangesMsg Table.Msg
     | Retry
@@ -74,7 +74,7 @@ ask scope model =
     ( { model | lines = Remote.refresh model.lines }, Pricing.pricesOf scope "price-lists" model.list (Tabs.active model.tabs) (LinesCame (Tabs.active model.tabs)) )
 
 
-update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Maybe Failure )
+update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Maybe Remote.Problem )
 update scope msg model =
     case msg of
         TabsMsg inner ->
@@ -93,11 +93,11 @@ update scope msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | lines = Remote.settle model.lines (Result.mapError Api.failureProblem result) }
+                ( { model | lines = Remote.settle model.lines result }
                 , Cmd.none
                 , case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if Api.endsSession failure then
                             Just failure
 
                         else

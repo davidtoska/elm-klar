@@ -5,7 +5,7 @@ series), a calendar, or a calendar taken off the person's list. The request is s
 here; what follows a deletion is asked of the shell as an `Out`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit as EventEdit
 import Api.Occurrences as Served
 import Context exposing (Context, Out(..))
@@ -13,6 +13,7 @@ import Copy.Calendar as Copy
 import Editor
 import Gcal exposing (CalendarEntry)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
 import Klar.Overlay exposing (Overlay)
@@ -20,9 +21,7 @@ import Klar.Radio as Radio
 import Klar.Remote exposing (Problem)
 import Klar.Theme as Theme
 import Occurrence exposing (Occurrence)
-import Time
 import Ui
-import WriteKey
 
 
 type Pending
@@ -35,7 +34,8 @@ type alias Model =
     { dialog : ConfirmDialog.State
     , pending : Maybe Pending
     , scope : String
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -45,12 +45,12 @@ type Msg
     | Confirm
     | Cancel
     | Done (Result Problem ())
-    | Cancelled String (Result Failure EventEdit.Saved)
+    | Cancelled String (KlarApi.Reply EventEdit.Saved)
 
 
-init : Model
-init =
-    { dialog = ConfirmDialog.init "confirm", pending = Nothing, scope = "this", keys = WriteKey.init "delete" }
+init : String -> Model
+init seed =
+    { dialog = ConfirmDialog.init "confirm", pending = Nothing, scope = "this", keys = KlarApi.keys (seed ++ "-delete"), openings = KlarApi.keys (seed ++ "-delete-dialog") }
 
 
 {-| Opens the dialog for `pending`; the focus goes back to `opener` when it closes.
@@ -60,8 +60,11 @@ ask pending opener model =
     let
         ( dialog, cmd ) =
             ConfirmDialog.open opener model.dialog
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
-    ( { model | pending = Just pending, dialog = dialog, scope = "this" }, Cmd.map DialogMsg cmd )
+    ( { model | openings = openings, keys = keys, pending = Just pending, dialog = dialog, scope = "this" }, Cmd.map DialogMsg cmd )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -93,7 +96,7 @@ update ctx msg model =
             case model.pending of
                 Just (DeleteEvent occ) ->
                     if throughEventApi occ then
-                        cancelThroughApi ctx occ busy
+                        cancelThroughApi occ busy
 
                     else if Ui.isRecurring occ.event && model.scope /= "all" then
                         ( busy
@@ -156,31 +159,33 @@ update ctx msg model =
         Done (Err problem) ->
             ( { model | dialog = ConfirmDialog.setFailed problem model.dialog }, Cmd.none, [] )
 
-        Cancelled key (Ok _) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
+        Cancelled key reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
 
-                -- Undo for one event, one date or the whole series; "following" split the series.
-                offer =
-                    case model.pending of
-                        Just (DeleteEvent occ) ->
-                            if model.scope == "following" && servedSeries occ then
-                                Notify Theme.Success (Copy.deletedFrom l (Occurrence.title l occ))
+                        -- Undo for one event, one date or the whole series; "following" split the series.
+                        offer =
+                            case model.pending of
+                                Just (DeleteEvent occ) ->
+                                    if model.scope == "following" && servedSeries occ then
+                                        Notify Theme.Success (Copy.deletedFrom l (Occurrence.title l occ))
 
-                            else
-                                OfferUndo (Copy.deletedOne l (Occurrence.title l occ)) { calendarId = occ.calendar.id, eventId = occ.event.id, title = Occurrence.title l occ, undoOf = key }
+                                    else
+                                        OfferUndo (Copy.deletedOne l (Occurrence.title l occ)) { calendarId = occ.calendar.id, eventId = occ.event.id, title = Occurrence.title l occ, undoOf = key }
 
-                        _ ->
-                            Notify Theme.Success (Copy.done l)
-            in
-            ( { model | dialog = dialog, pending = Nothing, keys = WriteKey.confirm model.keys }
-            , Cmd.map DialogMsg cmd
-            , [ offer, Deleted, Reload ] ++ eventGone model.pending ++ [ ModalClosed ]
-            )
+                                _ ->
+                                    Notify Theme.Success (Copy.done l)
+                    in
+                    ( { model | dialog = dialog, pending = Nothing, keys = keys }
+                    , Cmd.map DialogMsg cmd
+                    , [ offer, Deleted, Reload ] ++ eventGone model.pending ++ [ ModalClosed ]
+                    )
 
-        Cancelled _ (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = WriteKey.confirm model.keys }, Cmd.none, [] )
+                ( keys, Err failure ) ->
+                    ( { model | dialog = ConfirmDialog.setFailed failure model.dialog, keys = keys }, Cmd.none, [] )
 
 
 {-| The calendar is told which event is gone, so that it can give the focus to another.
@@ -224,8 +229,8 @@ throughEventApi occ =
 
 {-| DELETE with the scope the person chose for a series, addressed by the occurrence's start.
 -}
-cancelThroughApi : Context -> Occurrence -> Model -> ( Model, Cmd Msg, List Out )
-cancelThroughApi ctx occ model =
+cancelThroughApi : Occurrence -> Model -> ( Model, Cmd Msg, List Out )
+cancelThroughApi occ model =
     let
         startMs =
             Maybe.map .startMs occ.served |> Maybe.withDefault 0
@@ -240,10 +245,10 @@ cancelThroughApi ctx occ model =
         target =
             { calendarId = occ.calendar.id, eventId = occ.event.id }
 
-        ( keys, key ) =
-            WriteKey.for (occ.key ++ "/" ++ scope) (Encode.object [ ( "scope", Encode.string scope ) ]) (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
+        ( keys, cmd ) =
+            Api.writeUndoable (EventEdit.cancelScoped target { scope = scope, originalStartMs = startMs }) Cancelled model.keys
     in
-    ( { model | keys = keys }, EventEdit.cancelScoped target { scope = scope, originalStartMs = startMs } key (Cancelled key), [] )
+    ( { model | keys = keys }, cmd, [] )
 
 
 view : Context -> Model -> Overlay Msg

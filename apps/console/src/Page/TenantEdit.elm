@@ -1,4 +1,4 @@
-module Page.TenantEdit exposing (Model, Msg, Values, enter, fillValues, init, isDirty, tenantForm, update, view)
+module Page.TenantEdit exposing (Model, Msg, Values, enter, fillValues, init, isDirty, kept, tenantForm, update, view)
 
 {-| Edit tenant: the model for every form of the application (PATTERNS.md). The form is a
 `Form.Spec`; Save goes through `Form.submit` / `Form.finish` with `Api.toSubmission`, so a 422
@@ -14,6 +14,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.TenantEdit as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
@@ -30,6 +31,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 
 
@@ -115,18 +117,18 @@ type alias Model =
     , form : Form.State ()
     , latest : Remote Editable
     , conflict : ConflictResolver.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , saved : Bool
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Editable)
+    = Got Int (Result Remote.Problem Editable)
     | Retry
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Editable)
-    | GotLatest (Result Api.Failure Editable)
+    | Saved Submission.Ticket (KlarApi.Reply Editable)
+    | GotLatest (Result Remote.Problem Editable)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
 
@@ -138,7 +140,7 @@ init =
     , form = Form.init (tenantForm Klar.Locale.default)
     , latest = Remote.NotAsked
     , conflict = ConflictResolver.init "tenant-conflict"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , saved = False
     }
 
@@ -150,17 +152,9 @@ isDirty model =
     Form.isDirty model.form
 
 
-fetch : Context -> Int -> (Result Api.Failure Editable -> Msg) -> Cmd Msg
+fetch : Context -> Int -> (Result Remote.Problem Editable -> Msg) -> Cmd Msg
 fetch context id toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/tenants/" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = TenantEdit.decoder
-        , toMsg = toMsg
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/tenants/" ++ String.fromInt id) TenantEdit.decoder) toMsg
 
 
 {-| The same tenant with a dirty draft keeps the draft (it survives a sign-in); another
@@ -172,7 +166,7 @@ enter context id model =
         ( model, Cmd.none, [] )
 
     else
-        ( { init | id = id, base = Remote.refresh Remote.NotAsked, keys = Api.initKeys }
+        ( { init | id = id, base = Remote.refresh Remote.NotAsked, keys = KlarApi.keys "" }
         , fetch context id (Got id)
         , []
         )
@@ -218,6 +212,23 @@ fillValues locale v state =
         |> Form.set f.timezone v.timezone
         |> Form.set f.tags v.tags
         |> Form.set f.theme v.theme
+
+
+{-| The draft of a session that ended. The answer to a save on its way does not come back to it, so the form
+stops waiting: the same save, with the same key, is sent when the person presses again.
+-}
+kept : Model -> Model
+kept model =
+    let
+        form =
+            tenantForm Klar.Locale.default
+    in
+    case ( Submission.status (Form.submission model.form), Form.toValues Klar.Locale.default form model.form ) of
+        ( FormLayout.Submitting, Ok values ) ->
+            { model | form = Form.revert form model.form |> fillValues Klar.Locale.default values, latest = Remote.NotAsked }
+
+        _ ->
+            { model | latest = Remote.NotAsked }
 
 
 {-| One choice of the conflict view, written into the draft.
@@ -314,11 +325,11 @@ update context msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | base = Remote.settle model.base (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | base = Remote.settle model.base (Err failure) }, Cmd.none, [] )
 
                     Ok e ->
                         ( { model | saved = False, base = Remote.settle model.base (Ok e), form = Form.markClean (fill locale e (Form.init form)) }, Cmd.none, [] )
@@ -348,57 +359,56 @@ update context msg model =
                         attempt =
                             Form.submit locale form model.form
 
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
-
-                        send r =
-                            Api.request
-                                { locale = locale
-                                , method = "PUT"
-                                , path = "/api/tenants/" ++ String.fromInt model.id
-                                , key = key
-                                , body =
-                                    Just
-                                        (TenantEdit.encode
-                                            { base
-                                                | name = r.values.name
-                                                , billingEmail = r.values.billingEmail
-                                                , country = r.values.country
-                                                , orgNumber = Maybe.withDefault "" r.values.orgNumber
-                                                , vatId = Maybe.withDefault "" r.values.vatId
-                                                , addressLine = r.values.addressLine
-                                                , postalCode = r.values.postalCode
-                                                , city = r.values.city
-                                                , timezone = r.values.timezone
-                                                , tags = r.values.tags
-                                                , theme = r.values.theme
-                                            }
-                                        )
-                                , decoder = TenantEdit.decoder
-                                , toMsg = Saved r.ticket
+                        edited values =
+                            TenantEdit.encode
+                                { base
+                                    | name = values.name
+                                    , billingEmail = values.billingEmail
+                                    , country = values.country
+                                    , orgNumber = Maybe.withDefault "" values.orgNumber
+                                    , vatId = Maybe.withDefault "" values.vatId
+                                    , addressLine = values.addressLine
+                                    , postalCode = values.postalCode
+                                    , city = values.city
+                                    , timezone = values.timezone
+                                    , tags = values.tags
+                                    , theme = values.theme
                                 }
                     in
                     case attempt.request of
                         Just r ->
-                            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, send r ], [] )
+                            let
+                                ( keys, request ) =
+                                    Context.write context
+                                        { method = "PUT", url = "/api/tenants/" ++ String.fromInt model.id, body = Just (edited r.values) }
+                                        TenantEdit.decoder
+                                        model.keys
+                            in
+                            ( { model | form = attempt.state, keys = keys }
+                            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Transport.send locale request (Saved r.ticket) ]
+                            , []
+                            )
 
                         Nothing ->
                             ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( next, cmd ) =
                     Form.finish ticket (Result.map (\_ -> Texts.saved locale) result |> Result.mapError Api.toSubmission) form model.form
 
                 settled =
-                    { model | form = next, keys = Api.settleKey result model.keys }
+                    { model | form = next, keys = keys }
             in
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.map FormMsg cmd, [ SessionEnded ] )
 
-                    else if failure.status == 409 && failure.code == "conflict" then
+                    else if KlarApi.code failure == "conflict" then
                         ( { settled | latest = Remote.refresh model.latest }
                         , Cmd.batch [ Cmd.map FormMsg cmd, fetch context model.id GotLatest ]
                         , []
@@ -414,7 +424,7 @@ update context msg model =
                     )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [ FocusOn "tenant-conflict" ] )
+            ( { model | latest = Remote.settle model.latest result }, Cmd.none, [ FocusOn "tenant-conflict" ] )
 
         ConflictMsg inner ->
             let

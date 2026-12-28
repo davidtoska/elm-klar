@@ -7,11 +7,11 @@ while it is typed. A flag opens on its own page.
 
 import Api
 import Api.Flags as Flags exposing (Row)
-import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy.Flags as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -21,6 +21,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -29,6 +30,7 @@ import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import Url.Builder
 
@@ -43,7 +45,7 @@ type KeyState
 type alias Model =
     { list : ServerList.State String Row
     , shown : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , dialog : Modal.State
     , newKey : String
     , newName : String
@@ -59,7 +61,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | Open Row
     | OpenNew
     | DialogMsg Modal.Msg
@@ -70,16 +72,16 @@ type Msg
     | VariationsInput String
     | AudienceMsg (Select.Msg String)
     | KindMsg (Select.Msg String)
-    | KeyChecked String (Result Api.Failure Flags.KeyCheck)
+    | KeyChecked String (Result Remote.Problem Flags.KeyCheck)
     | Create
-    | Created (Result Api.Failure Flags.Detail)
+    | Created (KlarApi.Reply Flags.Detail)
 
 
 init : Model
 init =
     { list = (ServerList.init "flags" []).state
     , shown = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , dialog = Modal.init "new-flag-dialog"
     , newKey = ""
     , newName = ""
@@ -119,11 +121,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -136,7 +138,7 @@ update context msg model =
                 ( dialog, cmd ) =
                     Modal.open "flags-new" model.dialog
             in
-            ( { init | list = model.list, shown = model.shown, keys = model.keys, dialog = dialog }, Cmd.map DialogMsg cmd, [] )
+            ( { init | list = model.list, shown = model.shown, dialog = dialog }, Cmd.map DialogMsg cmd, [] )
 
         DialogMsg inner ->
             let
@@ -162,15 +164,9 @@ update context msg model =
 
             else
                 ( { model | newKey = key, keyState = Checking, errors = Dict.remove "key" model.errors }
-                , Api.request
-                    { locale = locale
-                    , method = "GET"
-                    , path = Url.Builder.absolute [ "api", "flags", "key-available" ] [ Url.Builder.string "key" key ]
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Flags.keyCheckDecoder
-                    , toMsg = KeyChecked key
-                    }
+                , Transport.send locale
+                    (KlarApi.get (Url.Builder.absolute [ "api", "flags", "key-available" ] [ Url.Builder.string "key" key ]) Flags.keyCheckDecoder)
+                    (KeyChecked key)
                 , []
                 )
 
@@ -184,7 +180,7 @@ update context msg model =
                         ( { model | keyState = keyStateOf check }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
@@ -219,36 +215,37 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = "/api/flags"
+                            , body =
+                                Just
+                                    (Flags.newFlagBody
+                                        { key = model.newKey
+                                        , name = model.newName
+                                        , description = model.newDescription
+                                        , audience = Maybe.withDefault "internal" (Select.value model.audience)
+                                        , kind = Maybe.withDefault "boolean" (Select.value model.kind)
+                                        , variationKeys = model.newVariations |> String.split "," |> List.map String.trim |> List.filter (not << String.isEmpty)
+                                        }
+                                    )
+                            }
+                            Flags.detailDecoder
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys, errors = Dict.empty }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = "/api/flags"
-                    , key = key
-                    , body =
-                        Just
-                            (Flags.newFlagBody
-                                { key = model.newKey
-                                , name = model.newName
-                                , description = model.newDescription
-                                , audience = Maybe.withDefault "internal" (Select.value model.audience)
-                                , kind = Maybe.withDefault "boolean" (Select.value model.kind)
-                                , variationKeys = model.newVariations |> String.split "," |> List.map String.trim |> List.filter (not << String.isEmpty)
-                                }
-                            )
-                    , decoder = Flags.detailDecoder
-                    , toMsg = Created
-                    }
+                , Transport.send locale request Created
                 , []
                 )
 
-        Created result ->
+        Created reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Ok flag ->
@@ -262,17 +259,17 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { settled | errors = failure.fields, keyState = keyStateAfter failure settled.keyState }
+                        ( { settled | errors = KlarApi.fields failure, keyState = keyStateAfter failure settled.keyState }
                         , Cmd.none
-                        , if failure.status == 422 then
-                            Context.refused (List.map (\field -> ( field, "new-flag-" ++ field )) [ "key", "name", "description", "audience", "kind", "variations" ]) failure
+                        , if Remote.kind failure == Remote.validation then
+                            Context.refused locale (List.map (\field -> ( field, "new-flag-" ++ field )) [ "key", "name", "description", "audience", "kind", "variations" ]) failure
 
                           else
-                            [ Notify Theme.Danger failure.message ]
+                            [ Notify Theme.Danger (Api.message locale failure) ]
                         )
 
 
@@ -285,7 +282,7 @@ keyStateOf check =
         Refused check.reason
 
 
-keyStateAfter : Api.Failure -> KeyState -> KeyState
+keyStateAfter : Remote.Problem -> KeyState -> KeyState
 keyStateAfter failure state =
     case Api.fieldMessage "key" failure of
         Just message ->
@@ -314,15 +311,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "flags" (Flags.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Flags.rowDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "flags" (Flags.listParams (fields locale) request) request) (KlarApi.pageDecoder Flags.rowDecoder))
+                        (Answered request)
                 )
                 step.requests
         )

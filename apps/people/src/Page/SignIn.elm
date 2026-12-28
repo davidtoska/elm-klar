@@ -4,7 +4,7 @@ module Page.SignIn exposing (Model, Msg, init, update, view)
 server fill the form; the demo password is `people-<name before the @>-1`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Session as Session exposing (DemoUser)
 import Context exposing (Out(..))
 import Copy
@@ -12,6 +12,7 @@ import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form.Layout as FormLayout
@@ -21,11 +22,13 @@ import Klar.ListItem as ListItem
 import Klar.Locale as Locale
 import Klar.Overlay as Overlay
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 import Ui
 
 
@@ -34,7 +37,7 @@ type alias Model =
     , password : PasswordInput.State
     , signingIn : Bool
     , demoUsers : List DemoUser
-    , failure : Maybe Failure
+    , failure : Maybe Remote.Problem
     }
 
 
@@ -42,9 +45,9 @@ type Msg
     = EmailChanged String
     | PasswordMsg PasswordInput.Msg
     | UseDemoUser DemoUser
-    | GotDemoUsers (Result Failure (List DemoUser))
+    | GotDemoUsers (Result Remote.Problem (List DemoUser))
     | Submit
-    | Replied (Result Failure ())
+    | Replied (Result Remote.Problem ())
     | UseLocale String
 
 
@@ -83,12 +86,13 @@ update locale msg model =
 
             else
                 ( { model | signingIn = True, failure = Nothing }
-                , Api.send locale "POST" "/api/session" "" (Session.sessionBody model.email (PasswordInput.value model.password)) (D.succeed ()) Replied
+                , Transport.send locale (KlarApi.query "/api/session" (Session.sessionBody model.email (PasswordInput.value model.password)) (D.succeed ())) Replied
                 , []
                 )
 
         Replied (Ok ()) ->
-            ( { model | signingIn = False, password = PasswordInput.clear model.password }, Cmd.none, [ SignedIn ] )
+            -- the next one who sees this form may be somebody else
+            ( { model | signingIn = False, email = "", password = PasswordInput.clear model.password }, Cmd.none, [ SignedIn ] )
 
         Replied (Err failure) ->
             ( { model | signingIn = False, failure = Just failure }, Cmd.none, [] )
@@ -115,7 +119,7 @@ view settings notice model =
         problem =
             case model.failure of
                 Just failure ->
-                    Just failure.message
+                    Just (Ui.explain lang failure)
 
                 Nothing ->
                     notice
@@ -138,14 +142,14 @@ view settings notice model =
                                 , TextInput.email
                                 , TextInput.autocomplete "username"
                                 , TextInput.id "sign-in-email"
-                                , TextInput.errorMaybe (model.failure |> Maybe.andThen (.fields >> Dict.get "email"))
+                                , TextInput.errorMaybe (model.failure |> Maybe.andThen (KlarApi.fields >> Dict.get "email"))
                                 , TextInput.settings settings
                                 ]
                             , PasswordInput.view PasswordMsg
                                 [ PasswordInput.label (Copy.password lang)
                                 , PasswordInput.onEnter Submit
                                 , PasswordInput.currentPassword
-                                , PasswordInput.errorMaybe (model.failure |> Maybe.andThen (.fields >> Dict.get "password"))
+                                , PasswordInput.errorMaybe (model.failure |> Maybe.andThen (KlarApi.fields >> Dict.get "password"))
                                 , PasswordInput.settings settings
                                 ]
                                 model.password

@@ -4,15 +4,15 @@ module Page.Settings.Delegates exposing (Model, Msg, enter, init, overlays, upda
 person acts for themselves. A new one is saved at once; the end of one is asked about first.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Delegates as Delegates exposing (Delegates, Person, Side(..))
 import Api.EventEdit as EventEdit
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Delegates as Copy
 import Dict
 import Html exposing (Html)
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -21,14 +21,13 @@ import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Queue
 import Ui
-import WriteKey
 
 
 type alias Model =
@@ -39,26 +38,28 @@ type alias Model =
     , busy : Bool
     , dialog : ConfirmDialog.State
     , asked : Maybe ( Side, Person )
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , removing : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure Delegates)
+    = Got (Result Problem Delegates)
     | SelectMsg (Select.Msg String)
-    | GotFound String (Result Failure (List (Select.Option String)))
+    | GotFound String (Result Problem (List (Select.Option String)))
     | Add
-    | Added String (Result Failure Delegates)
+    | Added String (KlarApi.Reply Delegates)
     | AskRemove Side Person
     | DialogMsg ConfirmDialog.Msg
     | Remove
-    | Removed Side Person (Result Failure Delegates)
+    | Removed Side Person (KlarApi.Reply Delegates)
     | Retry
     | Focused
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { list = Remote.NotAsked
     , select = Select.init "delegate"
     , found = Remote.NotAsked
@@ -66,7 +67,9 @@ init =
     , busy = False
     , dialog = ConfirmDialog.init "delegate-remove-dialog"
     , asked = Nothing
-    , keys = WriteKey.init "delegates"
+    , keys = KlarApi.keys (seed ++ "-delegates")
+    , removing = KlarApi.keys ""
+    , openings = KlarApi.keys (seed ++ "-delegates-dialog")
     }
 
 
@@ -83,7 +86,7 @@ update ctx msg model =
     in
     case msg of
         Got result ->
-            ( { model | list = Remote.settle model.list (Result.mapError Api.toProblem result) }, Cmd.none, lost result )
+            ( { model | list = Remote.settle model.list result }, Cmd.none, lost result )
 
         SelectMsg inner ->
             let
@@ -115,7 +118,7 @@ update ctx msg model =
 
         GotFound text result ->
             if text == Select.query model.select then
-                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+                ( { model | found = Remote.settle model.found result }, Cmd.none, [] )
 
             else
                 ( model, Cmd.none, [] )
@@ -130,33 +133,39 @@ update ctx msg model =
                         Select.value model.select |> Maybe.withDefault ""
 
                     ( keys, cmd ) =
-                        Write.send ctx.now (Added email) (Delegates.add email) model.keys
+                        Api.write (Delegates.add email) (Added email) model.keys
                 in
                 ( { model | busy = True, keys = keys }, cmd, [] )
 
-        Added email (Ok list) ->
-            let
-                name =
-                    list.items |> List.filter (\p -> p.email == email) |> List.head |> Maybe.map .name |> Maybe.withDefault email
-            in
-            ( { model | list = Remote.Loaded list, busy = False, refused = Nothing, select = Select.setValue Nothing model.select, found = Remote.NotAsked, keys = WriteKey.confirm model.keys }
-            , Cmd.none
-            , [ Notify Theme.Success (Copy.added name l) ]
-            )
+        Added email reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok list ) ->
+                    let
+                        name =
+                            list.items |> List.filter (\p -> p.email == email) |> List.head |> Maybe.map .name |> Maybe.withDefault email
+                    in
+                    ( { model | list = Remote.Loaded list, busy = False, refused = Nothing, select = Select.setValue Nothing model.select, found = Remote.NotAsked, keys = keys }
+                    , Cmd.none
+                    , [ Notify Theme.Success (Copy.added name l) ]
+                    )
 
-        Added _ (Err failure) ->
-            ( { model
-                | busy = False
-                , refused = Just (Dict.get "email" failure.fields |> Maybe.withDefault (Api.message l (Api.toProblem failure)))
-                , keys = WriteKey.confirm model.keys
-              }
-            , Cmd.none
-            , lost (Err failure)
-            )
+                ( keys, Err failure ) ->
+                    ( { model
+                        | busy = False
+                        , refused = Just (Dict.get "email" (KlarApi.fields failure) |> Maybe.withDefault (Api.message l failure))
+                        , keys = keys
+                      }
+                    , Cmd.none
+                    , lost (Err failure)
+                    )
 
         AskRemove side person ->
+            let
+                ( openings, removing ) =
+                    KlarApi.newKeys model.openings
+            in
             ConfirmDialog.open (removeId side person) model.dialog
-                |> (\( dialog, cmd ) -> ( { model | dialog = dialog, asked = Just ( side, person ) }, Cmd.map DialogMsg cmd, [] ))
+                |> (\( dialog, cmd ) -> ( { model | dialog = dialog, asked = Just ( side, person ), openings = openings, removing = removing }, Cmd.map DialogMsg cmd, [] ))
 
         DialogMsg inner ->
             ConfirmDialog.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, [] ))
@@ -166,25 +175,31 @@ update ctx msg model =
                 Just ( side, person ) ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now (Removed side person) (Delegates.remove side person.email) model.keys
+                            Api.write (Delegates.remove side person.email) (Removed side person) model.removing
                     in
-                    ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] )
+                    ( { model | removing = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Removed side person (Ok list) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | list = Remote.Loaded list, dialog = dialog, keys = WriteKey.confirm model.keys }
-            , Cmd.batch [ Cmd.map DialogMsg cmd, Klar.focus (focusAfter side person model) Focused ]
-            , [ Notify Theme.Success (Copy.ended person.name l), Reload ]
-            )
+        Removed side person reply ->
+            case KlarApi.settle reply model.removing of
+                ( keys, Ok list ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
 
-        Removed _ _ (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = WriteKey.confirm model.keys }, Delegates.fetch Got, lost (Err failure) )
+                        -- Who is taken away and added again is added by a new write.
+                        ( openings, adding ) =
+                            KlarApi.newKeys model.openings
+                    in
+                    ( { model | removing = keys, openings = openings, keys = adding, list = Remote.Loaded list, dialog = dialog }
+                    , Cmd.batch [ Cmd.map DialogMsg cmd, Klar.focus (focusAfter side person model) Focused ]
+                    , [ Notify Theme.Success (Copy.ended person.name l), Reload ]
+                    )
+
+                ( keys, Err failure ) ->
+                    ( { model | removing = keys, dialog = ConfirmDialog.setFailed failure model.dialog }, Delegates.fetch Got, lost (Err failure) )
 
         Focused ->
             ( model, Cmd.none, [] )
@@ -227,11 +242,11 @@ removeId side person =
             "delegate-leave-" ++ Ui.domId person.email
 
 
-lost : Result Failure a -> List Out
+lost : Result Problem a -> List Out
 lost result =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 [ SessionLost ]
 
             else

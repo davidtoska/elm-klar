@@ -13,6 +13,7 @@ import Copy.Fees as Words
 import Html exposing (Html)
 import Json.Decode as Decode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -48,23 +49,23 @@ type alias Model =
     , searched : String
     , payers : Remote (List Payer)
     , stale : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotBase (Result Api.Failure Detail)
-    | GotItems (Result Api.Failure (List FeeItem))
-    | GotTerms (Result Api.Failure (List Term))
-    | GotFound String (Result Api.Failure (List (Select.Option Int)))
-    | GotAccount Int (Result Api.Failure Data.Account)
+    = GotBase (Result Remote.Problem Detail)
+    | GotItems (Result Remote.Problem (List FeeItem))
+    | GotTerms (Result Remote.Problem (List Term))
+    | GotFound String (Result Remote.Problem (List (Select.Option Int)))
+    | GotAccount Int (Result Remote.Problem Data.Account)
     | Reload
     | RetryLists
     | RetryPayers
     | Focused
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Detail)
+    | Saved Submission.Ticket (KlarApi.Reply Detail)
 
 
 init : Context -> String -> Maybe Int -> ( Model, Cmd Msg )
@@ -79,7 +80,7 @@ init context nonce id =
       , searched = ""
       , payers = Remote.Loaded []
       , stale = False
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , Cmd.batch
         [ Ui.get context.settings "/api/fee-items" Data.feeItemsDecoder GotItems
@@ -221,7 +222,7 @@ update context msg model =
                         ( billTo student found model, Cmd.none, NoEffect )
 
                     Err failure ->
-                        ( { model | payers = Remote.settle model.payers (Err (Api.toProblem failure)) }, Cmd.none, unauthorized failure )
+                        ( { model | payers = Remote.settle model.payers (Err failure) }, Cmd.none, Ui.ended result )
 
         RetryLists ->
             readLists context model |> (\( next, cmd ) -> ( next, cmd, NoEffect ))
@@ -304,9 +305,6 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) (Spec.form model.currency) model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
                 ( method, path ) =
                     case model.id of
                         Just n ->
@@ -315,33 +313,38 @@ update context msg model =
                         Nothing ->
                             ( "POST", "/api/invoices" )
 
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = method
-                        , path = path
-                        , key = key
-                        , body = Just (Spec.encode model.currency (Remote.toMaybe model.base |> Maybe.map (.invoice >> .version) |> Maybe.withDefault 0) r.values)
-                        , decoder = Data.detailDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( keys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = method
+                            , path = path
+                            , body = Just (Spec.encode model.currency (Remote.toMaybe model.base |> Maybe.map (.invoice >> .version) |> Maybe.withDefault 0) r.values)
+                            , decoder = Data.detailDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.keys
             in
             if saving model then
                 ( model, Cmd.none, NoEffect )
 
             else
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (Spec.form model.currency) model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) (Spec.form model.currency) model.form
 
                 settled =
-                    { model | form = form, keys = Api.settleKey result model.keys }
+                    { model | form = form, keys = keys }
 
                 locale =
                     Settings.locale context.settings
@@ -356,7 +359,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | stale = failure.code == "conflict" || failure.code == "notDraft" }, Cmd.map FormMsg cmd, unauthorized failure )
+                    ( { settled | stale = List.member (KlarApi.code failure) [ "conflict", "notDraft" ] }, Cmd.map FormMsg cmd, Ui.ended result )
 
 
 {-| The guardians of the chosen student, the one who pays the bills chosen, and the student's currency.
@@ -422,15 +425,6 @@ billTo student found model =
             else
                 form
     }
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 

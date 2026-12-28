@@ -15,6 +15,7 @@ import Copy.People as People
 import Html exposing (Html)
 import Json.Decode as Decode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as Conflict
@@ -51,18 +52,18 @@ type alias Model =
     , groups : Remote (List Group)
     , found : Remote (List (Select.Option Int))
     , searched : String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotStudent (Result Api.Failure Student)
-    | GotGroups (Result Api.Failure (List Group))
-    | GotFound String (Result Api.Failure (List (Select.Option Int)))
+    = GotStudent (Result Remote.Problem Student)
+    | GotGroups (Result Remote.Problem (List Group))
+    | GotFound String (Result Remote.Problem (List (Select.Option Int)))
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Student)
-    | GotLatest (Result Api.Failure Student)
+    | Saved Submission.Ticket (KlarApi.Reply Student)
+    | GotLatest (Result Remote.Problem Student)
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
     | Reload
@@ -82,7 +83,7 @@ init context nonce id =
       , groups = Remote.Loading
       , found = Remote.NotAsked
       , searched = ""
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , Cmd.batch
         [ loadGroups context
@@ -96,7 +97,7 @@ init context nonce id =
     )
 
 
-loadStudent : Context -> Int -> (Result Api.Failure Student -> Msg) -> Cmd Msg
+loadStudent : Context -> Int -> (Result Remote.Problem Student -> Msg) -> Cmd Msg
 loadStudent context id toMsg =
     Ui.get context.settings ("/api/students/" ++ String.fromInt id) Api.People.studentDecoder toMsg
 
@@ -207,24 +208,23 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method =
+                                if model.id == Nothing then
+                                    "POST"
 
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method =
-                            if model.id == Nothing then
-                                "POST"
-
-                            else
-                                "PUT"
-                        , path = model.id |> Maybe.map (\n -> "/api/students/" ++ String.fromInt n) |> Maybe.withDefault "/api/students"
-                        , key = key
-                        , body = Just (Spec.encode (Remote.toMaybe model.base |> Maybe.map .version |> Maybe.withDefault 0) (currency model) r.values)
-                        , decoder = Api.People.studentDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                                else
+                                    "PUT"
+                            , path = model.id |> Maybe.map (\n -> "/api/students/" ++ String.fromInt n) |> Maybe.withDefault "/api/students"
+                            , body = Just (Spec.encode (Remote.toMaybe model.base |> Maybe.map .version |> Maybe.withDefault 0) (currency model) r.values)
+                            , decoder = Api.People.studentDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.keys
             in
             if busy then
                 -- a second press while the first is on its way is not a second write
@@ -232,17 +232,17 @@ update context msg model =
 
             else
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
-                ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-                keys =
-                    Api.settleKey result model.keys
+                ( state, cmd ) =
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
                     { model | form = state, keys = keys }
@@ -255,14 +255,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         ( { settled | latest = Remote.refresh model.latest, conflict = Conflict.reset model.conflict }
                         , Cmd.batch [ Cmd.map FormMsg cmd, model.id |> Maybe.map (\n -> loadStudent context n GotLatest) |> Maybe.withDefault Cmd.none ]
                         , NoEffect
                         )
 
                     else
-                        ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                        ( settled, Cmd.map FormMsg cmd, Ui.ended result )
 
         GotLatest result ->
             let
@@ -293,15 +293,6 @@ update context msg model =
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 currency : Model -> String

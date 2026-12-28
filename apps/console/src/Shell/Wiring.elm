@@ -1,10 +1,9 @@
-port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, mayElse, originOf, peopleOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, title, tokenOf)
+port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, mayElse, originOf, peopleOf, placeOf, recheck, reload, session, signedInAnew, signedInAs, signedOut, slugOf, syncBell, title, tokenOf)
 
 {-| What Main does with a session, an address and the answers pages give: sign in and out, open a
 route, apply a page's request.
 -}
 
-import Api
 import Api.Session exposing (Session)
 import Browser
 import Browser.Navigation as Nav
@@ -14,6 +13,7 @@ import Dict
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Settings as Settings exposing (Settings)
@@ -29,6 +29,7 @@ import Route exposing (Route)
 import Shell.Bell as Bell
 import Shell.Palette as Palette
 import Shell.Types exposing (Auth(..), Model, Msg(..))
+import Transport
 import Url exposing (Url)
 
 
@@ -142,15 +143,9 @@ loadTenantName model =
     case placeOf model of
         Just place ->
             if String.isEmpty place.name || model.route == Route.Tenant place.id then
-                Api.request
-                    { locale = Settings.locale model.settings
-                    , method = "GET"
-                    , path = "/api/tenants/" ++ String.fromInt place.id
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Decode.field "name" Decode.string
-                    , toMsg = GotTenantName place.id
-                    }
+                Transport.send (Settings.locale model.settings)
+                    (KlarApi.get ("/api/tenants/" ++ String.fromInt place.id) (Decode.field "name" Decode.string))
+                    (GotTenantName place.id)
 
             else
                 Cmd.none
@@ -194,74 +189,83 @@ of the session (two-step sign-in).
 -}
 recheck : Model -> Cmd Msg
 recheck model =
-    Api.request
-        { locale = Settings.locale model.settings
-        , method = "GET"
-        , path = "/api/session"
-        , key = ""
-        , body = Nothing
-        , decoder = Api.Session.sessionDecoder
-        , toMsg = Rechecked
-        }
+    Transport.send (Settings.locale model.settings) (KlarApi.get "/api/session" Api.Session.sessionDecoder) Rechecked
 
 
 {-| Ask for the session again (after a view as starts or stops) and open this route with it.
 -}
 reload : Model -> Route -> Cmd Msg
 reload model route =
-    Api.request
-        { locale = Settings.locale model.settings
-        , method = "GET"
-        , path = "/api/session"
-        , key = ""
-        , body = Nothing
-        , decoder = Api.Session.sessionDecoder
-        , toMsg = Reloaded route
-        }
+    Transport.send (Settings.locale model.settings) (KlarApi.get "/api/session" Api.Session.sessionDecoder) (Reloaded route)
 
 
-{-| The changes poll saw new rows: the bell asks for the inbox again (not on the first answer, which
-only learns where the log is).
+{-| The changes poll says how the inbox stands; the bell asks for it again when it shows something else.
 -}
-reloadBell : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
-reloadBell first ( model, cmd ) =
-    if first then
-        ( model, cmd )
-
-    else
+syncBell : { news | unread : Int, newestNotification : Int } -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+syncBell news ( model, cmd ) =
+    if hasBell model then
         let
             ( bell, bellCmd ) =
-                Bell.load model.settings model.bell
+                Bell.sync model.settings news model.bell
         in
         ( { model | bell = bell }, Cmd.batch [ cmd, Cmd.map BellMsg bellCmd ] )
 
+    else
+        ( model, cmd )
 
-{-| The person is signed in: take over their preferences (and keep them for the sign-in page),
-then open the page the address names.
+
+{-| A person has an inbox; a staff member who views as somebody has not theirs.
+-}
+hasBell : Model -> Bool
+hasBell model =
+    case session model of
+        Just signedIn ->
+            signedIn.impersonation == Nothing
+
+        Nothing ->
+            False
+
+
+{-| Somebody signed in. The same person after a session that ended comes back to the draft that was kept;
+for everybody else the page starts afresh, and nothing of the person before is left in it.
 -}
 signedInAs : Session -> Model -> ( Model, Cmd Msg )
 signedInAs signedIn model =
+    if model.resume == Just signedIn.user.id then
+        begin signedIn { model | resume = Nothing }
+
+    else
+        signedInAnew signedIn { model | resume = Nothing, tenantNames = Dict.empty, toasts = Toast.dismissAll model.toasts }
+
+
+{-| The session is another one: every page model is dropped, and so are the answers that are on their way.
+-}
+signedInAnew : Session -> Model -> ( Model, Cmd Msg )
+signedInAnew signedIn model =
+    begin signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard, session = model.session + 1 }
+
+
+{-| Take over the person's preferences (and keep them for the sign-in page), then open the page the address names.
+-}
+begin : Session -> Model -> ( Model, Cmd Msg )
+begin signedIn model =
     let
         ( settings, zoneKey ) =
-            Preferences.fromSession signedIn.preferences model.browserZone model.settings
+            Preferences.fromSession signedIn.preferences { zone = model.browserZone, settings = model.browser } model.settings
 
         ( next, cmd ) =
-            enter True { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey, bell = Bell.init, palette = Palette.init }
+            enter True { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey, bell = Bell.init model.bell.keys, palette = Palette.init }
 
         ( bell, bellCmd ) =
-            Bell.load settings Bell.init
+            if hasBell next then
+                Bell.load settings next.bell
+
+            else
+                ( next.bell, Cmd.none )
 
         demoCmd =
             if signedIn.demo then
-                Api.request
-                    { locale = Settings.locale settings
-                    , method = "GET"
-                    , path = "/api/demo-users"
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Api.Session.demoUsersDecoder
-                    , toMsg = GotDemoUsers
-                    }
+                Transport.send (Settings.locale settings) (KlarApi.get "/api/demo-users" Api.Session.demoUsersDecoder) GotDemoUsers
 
             else
                 Cmd.none
@@ -319,19 +323,21 @@ choose key value model =
 
             else
                 model.zoneKey
+
+        ( keys, request ) =
+            KlarApi.writeAnew
+                { method = "PUT", url = "/api/preferences", body = Just (Encode.object [ ( key, Encode.string value ) ]) }
+                (Decode.succeed ())
+                model.keys
+
+        ( pages, pagesCmd ) =
+            Pages.reworded settings model.pages
     in
-    ( { model | settings = settings, zoneKey = zoneKey }
+    ( { model | settings = settings, zoneKey = zoneKey, keys = keys, pages = pages }
     , Cmd.batch
         [ savePreferences (Settings.encodePreferences settings)
-        , Api.request
-            { locale = Settings.locale settings
-            , method = "PUT"
-            , path = "/api/preferences"
-            , key = "console-" ++ keySeed model ++ "-pref"
-            , body = Just (Encode.object [ ( key, Encode.string value ) ])
-            , decoder = Decode.succeed ()
-            , toMsg = PreferenceSaved
-            }
+        , Transport.send (Settings.locale settings) request PreferenceSaved
+        , Cmd.map PagesMsg pagesCmd
         ]
     )
 
@@ -415,11 +421,20 @@ apply out ( model, cmd ) =
 
 
 {-| Back to the sign-in page with nothing of the old session kept, except, when the session
-ended by itself, an open draft. The address stays, so the person comes back to the page they
-were on.
+ended by itself, an open draft (and whose it is). The address stays, so the person comes back to the
+page they were on. A session that has ended ends only once: the answers of two requests may both say so.
 -}
 signedOut : Bool -> Model -> ( Model, Cmd Msg )
 signedOut ended model =
+    if ended && model.auth == SignedOut then
+        ( model, Cmd.none )
+
+    else
+        leave ended model
+
+
+leave : Bool -> Model -> ( Model, Cmd Msg )
+leave ended model =
     let
         pages =
             if ended then
@@ -441,7 +456,14 @@ signedOut ended model =
         , pages = pages
         , guard = LeaveGuard.setDirty () (Pages.isDirty pages) model.guard
         , demoUsers = []
-        , bell = Bell.init
+        , resume =
+            if ended then
+                session model |> Maybe.map (.user >> .id)
+
+            else
+                Nothing
+        , session = model.session + 1
+        , bell = Bell.init model.bell.keys
         , palette = Palette.init
         , shell = AppShell.setPage (Navigation.entries model.settings Nothing Nothing) model.route model.shell
       }

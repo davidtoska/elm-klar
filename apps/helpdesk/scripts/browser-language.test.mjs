@@ -133,7 +133,8 @@ test('N1b The demo walk in Norwegian and dark: dashboard, inbox by keys, a syste
   await page.wait('document.querySelectorAll("tbody tr").length > 1', 'audit rows');
   assert.ok(await page.evaluate('/Sak endret|Svar sendt|Sak opprettet|SLA brutt/.test(document.querySelector("tbody").innerText)'), 'the actions in words');
   await page.click('tbody tr td');
-  await page.wait('!!document.querySelector("[role=dialog]") && /Sammendrag/.test(document.querySelector("[role=dialog]").innerText)', 'the drawer of an entry');
+  // The newest entry is the change of the preferences by signIn: its fields and values in words.
+  await page.wait('/Objekt[^]*Tetthet[^]*Språk[^]*Norsk[^]*Utseende/.test(document.querySelector("[role=dialog]")?.innerText || "")', 'the drawer of an entry');
   assert.ok(!/[a-z]\.[a-z]+[A-Z]?[a-z]+\b/.test(await page.evaluate('document.querySelector("[role=dialog] h2")?.innerText || ""')), 'the drawer has no code as its title');
   await open('/print/ticket/1');
   await page.wait('!!document.querySelector("#print-now")', 'the print page');

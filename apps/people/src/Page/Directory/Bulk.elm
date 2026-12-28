@@ -6,7 +6,7 @@ page sends it. A manager is searched on the server (there are hundreds); a depar
 from the list the page already has.
 -}
 
-import Api exposing (Department, Failure)
+import Api exposing (Department)
 import Api.Employee as Employee
 import Context exposing (Context)
 import Html exposing (Html)
@@ -46,7 +46,7 @@ type Msg
     | ManagerMsg (Select.Msg Int)
     | DepartmentMsg (Select.Msg Int)
     | DateMsg DatePicker.Msg
-    | GotOptions String (Result Failure (List Employee.EmployeeOption))
+    | GotOptions String (Result Remote.Problem (List Employee.EmployeeOption))
     | Retry
     | Cancel
     | Confirm
@@ -158,7 +158,7 @@ update ctx msg state =
                 ( state, Cmd.none, Nothing )
 
             else
-                ( { state | options = Ui.settle state.options (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number))) result) }, Cmd.none, Nothing )
+                ( { state | options = Remote.settle state.options (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number))) result) }, Cmd.none, Nothing )
 
         Retry ->
             ( { state | options = Remote.Loading }, search ctx (Select.query state.manager), Nothing )

@@ -1,4 +1,4 @@
-module Connections exposing (Model, Msg, init, left, load, overlays, showShare, subscriptions, unread, update, viewGoogle, viewInbox, withClock)
+module Connections exposing (Model, Msg, init, left, load, overlays, showShare, subscriptions, unread, update, viewGoogle, viewInbox)
 
 import Api
 import Browser.Events as Events
@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -30,7 +31,6 @@ import Route
 import Task
 import Time
 import Url
-import WriteKey
 
 
 type alias Notice =
@@ -63,7 +63,7 @@ type alias Model =
     , calendars : Remote (List Calendar)
     , submission : Submission.State
     , lastWrite : Maybe ( String, E.Value )
-    , writeKey : WriteKey.State
+    , keys : KlarApi.Keys
     , ticket : Int
     , visible : Bool
     , now : Int
@@ -73,18 +73,11 @@ type alias Model =
     }
 
 
-{-| The connections of one sign-in, by its number (the keys of its writes need it).
+{-| The connections of one sign-in; the keys of its writes begin with the seed.
 -}
-init : Int -> Model
-init session =
-    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, writeKey = WriteKey.init ("connections" ++ String.fromInt session), ticket = 0, visible = True, now = 0, toShow = Nothing, ending = ConfirmDialog.init "google-disconnect-dialog", ended = [] }
-
-
-{-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
--}
-withClock : Int -> Model -> Model
-withClock millis model =
-    { model | writeKey = WriteKey.start millis model.writeKey }
+init : String -> Model
+init seed =
+    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, keys = KlarApi.keys (seed ++ "-connections"), ticket = 0, visible = True, now = 0, toShow = Nothing, ending = ConfirmDialog.init "google-disconnect-dialog", ended = [] }
 
 
 type Msg
@@ -96,7 +89,7 @@ type Msg
     | Discover
     | GotCalendars (Result Problem (List Calendar))
     | Write String E.Value
-    | Written Submission.Ticket (Result Problem ())
+    | Written Submission.Ticket (KlarApi.Reply ())
     | SubmissionMsg Submission.Msg
     | Retry
     | Connect
@@ -251,18 +244,23 @@ update l msg model =
                     attempt =
                         Submission.begin (Ok ()) model.submission
 
-                    ( writeKey, key ) =
-                        WriteKey.for path body model.writeKey
+                    ( keys, cmd ) =
+                        case attempt.request of
+                            Just request ->
+                                writeOf path body (D.succeed ()) (Written request.ticket) model.keys
+
+                            Nothing ->
+                                ( model.keys, Cmd.none )
                 in
-                ( { model | submission = attempt.state, lastWrite = Just ( path, body ), writeKey = writeKey, ticket = model.ticket + 1 }
-                , Cmd.batch
-                    [ Cmd.map SubmissionMsg attempt.cmd
-                    , attempt.request |> Maybe.map (\request -> Api.connectionWrite key path body (D.succeed ()) (Written request.ticket)) |> Maybe.withDefault Cmd.none
-                    ]
+                ( { model | submission = attempt.state, lastWrite = Just ( path, body ), keys = keys, ticket = model.ticket + 1 }
+                , Cmd.batch [ Cmd.map SubmissionMsg attempt.cmd, cmd ]
                 )
 
-        Written ticket result ->
+        Written ticket reply ->
             let
+                ( settled, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( submission, command ) =
                     Submission.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError Submission.Failed) model.submission
 
@@ -277,12 +275,7 @@ update l msg model =
 
                             else
                                 Nothing
-                        , writeKey =
-                            if Result.toMaybe result == Just () then
-                                WriteKey.confirm model.writeKey
-
-                            else
-                                model.writeKey
+                        , keys = settled
                     }
 
                 ( refreshed, request ) =
@@ -365,6 +358,19 @@ overlays ctx model =
         model.ending
         (Copy.disconnectTitle l)
     ]
+
+
+{-| An invitation is answered or taken back once, so a repeat gets the first answer. The other writes set how
+things shall be (connected, not connected, the calendars that are copied, everything read): two of them may
+take turns, and an old answer would say what is no longer so.
+-}
+writeOf : String -> E.Value -> D.Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+writeOf path =
+    if String.startsWith sharePath path then
+        Api.connectionWrite path
+
+    else
+        Api.connectionWriteAnew path
 
 
 sharePath : String

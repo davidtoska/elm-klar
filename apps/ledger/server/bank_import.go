@@ -364,8 +364,15 @@ func putImportMapping(c *Ctx) (any, error) {
 		}
 	}
 	in.Guess = false
+	var before string
+	if err := c.db.QueryRow(`SELECT mapping_json FROM bank_imports WHERE id=?`, id).Scan(&before); err != nil {
+		return nil, err
+	}
 	if err := c.stageImport(id, accountID, content, in); err != nil {
 		return nil, err
+	}
+	if after, _ := json.Marshal(in); string(after) == before {
+		return c.asItIs(c.importBody(id)) // the rows are read again, since lines may have come in from another file
 	}
 	if err := c.audit("bank.mapping", "bank_import", id, fmt.Sprintf("header row %d", in.HeaderRow+1)); err != nil {
 		return nil, err

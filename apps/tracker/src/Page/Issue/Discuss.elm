@@ -1,8 +1,8 @@
 module Page.Issue.Discuss exposing (composerId, removeOverlay, update, view)
 
 {-| The comments of an issue on `Klar.CommentThread`: replies, edit and delete of one's own
-comments, loading more pages. The draft stays in the thread; one Idempotency-Key belongs to one
-unchanged draft, so a retry after a failure or a 401 repeats the same write.
+comments, loading more pages. The draft stays in the thread, and posting it again unchanged after a
+lost answer is the same write.
 -}
 
 import Api exposing (Comment, IssueDetail)
@@ -14,6 +14,7 @@ import Copy.Discussion as D
 import Copy.Failure
 import Dict
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CommentThread as Thread
@@ -24,7 +25,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Page.Issue.Send exposing (loadActivity, nextKey)
+import Page.Issue.Send exposing (answered, loadActivity)
 import Page.Issue.Sync exposing (endedBy)
 import Page.Issue.Types exposing (Model, Msg(..))
 import Task
@@ -113,8 +114,8 @@ update ctx msg model =
                         , []
                         )
 
-                    Err failure ->
-                        ( { model | commentsMore = False, comments = Remote.settle model.comments (Err (Api.toProblem failure)) }, Cmd.none, endedBy failure )
+                    Err problem ->
+                        ( { model | commentsMore = False, comments = Remote.settle model.comments (Err problem) }, Cmd.none, endedBy problem )
 
         ThreadMsg inner ->
             let
@@ -133,62 +134,14 @@ update ctx msg model =
                         body =
                             Thread.submissionBody submission
 
-                        parent =
-                            Thread.submissionParent submission
-
-                        signature =
-                            body ++ "|" ++ (Maybe.map String.fromInt parent |> Maybe.withDefault "")
-
-                        ( key, withKey ) =
-                            case model.commentKey of
-                                Just ( same, existing ) ->
-                                    if same == signature then
-                                        ( existing, model )
-
-                                    else
-                                        nextKey ctx model
-
-                                Nothing ->
-                                    nextKey ctx model
+                        ( posting, cmd ) =
+                            { model | commentBusy = True, commentProblem = Nothing }
+                                |> Api.Issues.postComment detail.issue.id body (Thread.submissionParent submission) (CommentPosted model.generation submission)
                     in
-                    ( { withKey | commentKey = Just ( signature, key ), commentBusy = True, commentProblem = Nothing }
-                    , Api.Issues.postComment detail.issue.id key body parent (CommentPosted model.generation submission)
-                    , []
-                    )
+                    ( posting, cmd, [] )
 
-        CommentPosted generation submission (Ok comment) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                let
-                    appended =
-                        { model
-                            | thread = Thread.acknowledge submission model.thread
-                            , commentKey = Nothing
-                            , commentProblem = Nothing
-                            , commentBusy = False
-                            , comments =
-                                Remote.map
-                                    (\page ->
-                                        if List.length page.items >= page.total then
-                                            { page | items = page.items ++ [ comment ], total = page.total + 1 }
-
-                                        else
-                                            { page | total = page.total + 1 }
-                                    )
-                                    model.comments
-                        }
-                            |> bumpCount 1
-                in
-                -- The button that had the focus is disabled now: the next comment starts in the empty box.
-                loadActivity appended |> (\( m, cmd ) -> ( m, Cmd.batch [ cmd, focusId composerId ], [] ))
-
-        CommentPosted _ _ (Err failure) ->
-            ( { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }
-            , focusId composerId
-            , endedBy failure
-            )
+        CommentPosted generation submission reply ->
+            answered reply model (posted generation submission) (notPosted ctx)
 
         StartEdit id ->
             case Remote.toMaybe model.comments |> Maybe.andThen (\page -> List.filter (\c -> c.id == id) page.items |> List.head) of
@@ -212,30 +165,14 @@ update ctx msg model =
 
         SaveEdit id version text ->
             let
-                ( key, keyed ) =
-                    nextKey ctx model
+                ( saving, cmd ) =
+                    { model | editing = Maybe.map (\e -> { e | busy = True, problem = Nothing }) model.editing }
+                        |> Api.Issues.editComment id version text (EditSaved model.generation id)
             in
-            ( { keyed | editing = Maybe.map (\e -> { e | busy = True, problem = Nothing }) model.editing }
-            , Api.Issues.editComment id version text key (EditSaved model.generation id)
-            , []
-            )
+            ( saving, cmd, [] )
 
-        EditSaved generation id (Ok comment) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                ( replaceComment comment { model | editing = Nothing }, focusId (Thread.commentId ids id model.thread), [] )
-
-        EditSaved generation _ (Err failure) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                ( { model | editing = Maybe.map (\e -> { e | busy = False, problem = Just (Dict.get "body" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }) model.editing }
-                , focusId "edit-comment-text"
-                , endedBy failure
-                )
+        EditSaved generation id reply ->
+            answered reply model (edited generation id) (notEdited ctx generation)
 
         AskRemove id ->
             case Remote.toMaybe model.comments |> Maybe.andThen (\page -> List.filter (\c -> c.id == id) page.items |> List.head) of
@@ -260,40 +197,112 @@ update ctx msg model =
             case model.removing of
                 Just r ->
                     let
-                        ( key, keyed ) =
-                            nextKey ctx model
+                        ( removing, cmd ) =
+                            { model | removeDialog = ConfirmDialog.setBusy model.removeDialog }
+                                |> Api.Issues.deleteComment r.id r.version (Removed model.generation)
                     in
-                    ( { keyed | removeDialog = ConfirmDialog.setBusy model.removeDialog }
-                    , Api.Issues.deleteComment r.id r.version key (Removed model.generation)
-                    , []
-                    )
+                    ( removing, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Removed generation (Ok comment) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                let
-                    ( dialog, cmd ) =
-                        ConfirmDialog.close model.removeDialog
-                in
-                ( replaceComment comment { model | removeDialog = dialog, removing = Nothing } |> bumpCount -1
-                , Cmd.map RemoveDialogMsg cmd
-                , []
-                )
-
-        Removed generation (Err failure) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                ( { model | removeDialog = ConfirmDialog.setFailed (Api.toProblem failure) model.removeDialog }, Cmd.none, endedBy failure )
+        Removed generation reply ->
+            answered reply model (removed generation) (notRemoved generation)
 
         _ ->
             ( model, Cmd.none, [] )
+
+
+posted : Int -> Thread.Submission Int -> Comment -> Model -> ( Model, Cmd Msg, List Out )
+posted generation submission comment model =
+    if generation /= model.generation then
+        -- The page was read again meanwhile. The comment is there, so its text leaves the box: posted
+        -- once more it would be a second comment.
+        ( { model | thread = Thread.acknowledge submission model.thread }, Cmd.none, [] )
+
+    else
+        let
+            appended =
+                { model
+                    | thread = Thread.acknowledge submission model.thread
+                    , commentProblem = Nothing
+                    , commentBusy = False
+                    , comments =
+                        Remote.map
+                            (\page ->
+                                if List.length page.items >= page.total then
+                                    { page | items = page.items ++ [ comment ], total = page.total + 1 }
+
+                                else
+                                    { page | total = page.total + 1 }
+                            )
+                            model.comments
+                }
+                    |> bumpCount 1
+        in
+        -- The button that had the focus is disabled now: the next comment starts in the empty box.
+        loadActivity appended |> (\( m, cmd ) -> ( m, Cmd.batch [ cmd, focusId composerId ], [] ))
+
+
+notPosted : Context -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+notPosted ctx problem model =
+    ( { model | commentBusy = False, commentProblem = Just (bodyProblem ctx problem) }
+    , focusId composerId
+    , endedBy problem
+    )
+
+
+{-| What is wrong with the text of a comment, or why it was not saved.
+-}
+bodyProblem : Context -> Remote.Problem -> String
+bodyProblem ctx problem =
+    Dict.get "body" (KlarApi.fields problem) |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) problem)
+
+
+edited : Int -> Int -> Comment -> Model -> ( Model, Cmd Msg, List Out )
+edited generation id comment model =
+    if generation /= model.generation then
+        ( model, Cmd.none, [] )
+
+    else
+        ( replaceComment comment { model | editing = Nothing }, focusId (Thread.commentId ids id model.thread), [] )
+
+
+notEdited : Context -> Int -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+notEdited ctx generation problem model =
+    if generation /= model.generation then
+        ( model, Cmd.none, [] )
+
+    else
+        ( { model | editing = Maybe.map (\e -> { e | busy = False, problem = Just (bodyProblem ctx problem) }) model.editing }
+        , focusId "edit-comment-text"
+        , endedBy problem
+        )
+
+
+removed : Int -> Comment -> Model -> ( Model, Cmd Msg, List Out )
+removed generation comment model =
+    if generation /= model.generation then
+        ( model, Cmd.none, [] )
+
+    else
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.close model.removeDialog
+        in
+        ( replaceComment comment { model | removeDialog = dialog, removing = Nothing } |> bumpCount -1
+        , Cmd.map RemoveDialogMsg cmd
+        , []
+        )
+
+
+notRemoved : Int -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+notRemoved generation problem model =
+    if generation /= model.generation then
+        ( model, Cmd.none, [] )
+
+    else
+        ( { model | removeDialog = ConfirmDialog.setFailed problem model.removeDialog }, Cmd.none, endedBy problem )
 
 
 toThread : Comment -> Thread.Comment Int
@@ -310,7 +319,7 @@ toThread c =
                 Nothing ->
                     base
 
-        edited =
+        dated =
             case c.editedAt of
                 Just at ->
                     Thread.edited at replied
@@ -319,10 +328,10 @@ toThread c =
                     replied
     in
     if c.removed then
-        Thread.removed edited
+        Thread.removed dated
 
     else
-        edited
+        dated
 
 
 view : Context -> Model -> IssueDetail -> Html Msg

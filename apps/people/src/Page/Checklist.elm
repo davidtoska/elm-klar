@@ -8,14 +8,15 @@ the status the server gives each node: the client replays nothing, so both tabs 
 same active stage.
 -}
 
-import Api exposing (Failure)
-import Api.Checklist as Checklist exposing (Detail, NodeInfo, Task)
+import Api
+import Api.Checklist as Checklist exposing (Detail, Task)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -32,18 +33,21 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Klar.Workflow as Workflow
 import Klar.WorkflowNode as WorkflowNode
 import Route
 import Ui
 import Ui.Checklist as Texts
 
 
+{-| `asked` is how many steps the run had when the question before a decision was opened. A flow that loops
+comes back to the same decision with the same words: the number tells the two apart, and the server takes a
+decision only at the step it was asked for. A task that is done stays done, so its presses need nothing more.
+-}
 type alias Model =
     { id : Int
     , detail : Remote Detail
     , tabs : Tabs.State String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , notice : Maybe String
     , reading : Maybe Int
     , skipDialog : ConfirmDialog.State
@@ -51,14 +55,15 @@ type alias Model =
     , skipText : String
     , decision : ConfirmDialog.State
     , chosen : Maybe String
+    , asked : Int
     , busy : Bool
     , acted : Maybe Int
     }
 
 
 type Msg
-    = Got (Result Failure Detail)
-    | Wrote (Result Failure Detail)
+    = Got (Result Remote.Problem Detail)
+    | Wrote (KlarApi.Reply Detail)
     | TabsMsg (Tabs.Msg String)
     | Retry
     | MarkDone Int
@@ -82,7 +87,7 @@ init ctx id =
     ( { id = id
       , detail = Remote.Loading
       , tabs = Tabs.init "checklist-tabs" "tasks"
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "checklist"
       , notice = Nothing
       , reading = Nothing
       , skipDialog = ConfirmDialog.init "checklist-skip-dialog" |> ConfirmDialog.setInitialFocus [ "checklist-skip-reason" ]
@@ -90,6 +95,7 @@ init ctx id =
       , skipText = ""
       , decision = ConfirmDialog.init "checklist-decision-dialog"
       , chosen = Nothing
+      , asked = 0
       , busy = False
       , acted = Nothing
       }
@@ -107,28 +113,28 @@ refresh ctx model =
     ( { model | detail = Remote.refresh model.detail }, load ctx model.id )
 
 
-write : Context -> String -> String -> E.Value -> Model -> ( Model, Cmd Msg, List Out )
-write ctx scope path body model =
+{-| What is done to a task or a decision; a press after an answer that was lost is the same write, and
+the server answers it as the first.
+-}
+write : Context -> String -> E.Value -> Model -> ( Model, Cmd Msg, List Out )
+write ctx path body model =
     let
-        ( key, writes ) =
-            Api.keyFor ctx.keySeed scope body model.writes
+        ( keys, cmd ) =
+            Api.write (Ui.lang ctx) { method = "POST", url = path, body = Just body } Checklist.detailDecoder Wrote model.keys
     in
-    ( { model | writes = writes, busy = True, notice = Nothing }
-    , Api.send (Ui.lang ctx) "POST" path key body Checklist.detailDecoder Wrote
-    , []
-    )
+    ( { model | keys = keys, busy = True, notice = Nothing }, cmd, [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | detail = Ui.settle model.detail result }, Cmd.none, expiredOut result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, expiredOut result )
 
-        Wrote result ->
+        Wrote reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok detail ->
@@ -148,7 +154,7 @@ update ctx msg model =
                     in
                     ( { model
                         | detail = Remote.Loaded detail
-                        , writes = writes
+                        , keys = keys
                         , busy = False
                         , reading = Nothing
                         , skipDialog = dialog
@@ -162,24 +168,24 @@ update ctx msg model =
 
                 Err failure ->
                     ( { model
-                        | writes = writes
+                        | keys = keys
                         , busy = False
                         , notice =
                             -- a dialog says it itself
                             if model.skipId == Nothing && model.chosen == Nothing then
-                                Just failure.message
+                                Just (Ui.explain (Ui.lang ctx) failure)
 
                             else
                                 Nothing
                         , decision =
                             if model.chosen /= Nothing then
-                                ConfirmDialog.setFailed (Api.toProblem failure) model.decision
+                                ConfirmDialog.setFailed failure model.decision
 
                             else
                                 model.decision
                         , skipDialog =
                             if model.skipId /= Nothing then
-                                ConfirmDialog.setFailed (Api.toProblem failure) model.skipDialog
+                                ConfirmDialog.setFailed failure model.skipDialog
 
                             else
                                 model.skipDialog
@@ -199,13 +205,13 @@ update ctx msg model =
             ( { model | detail = Remote.refresh model.detail }, load ctx model.id, [] )
 
         MarkDone id ->
-            write ctx ("done" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/done") (E.object []) { model | acted = Just id }
+            write ctx ("/api/checklist-tasks/" ++ String.fromInt id ++ "/done") (E.object []) { model | acted = Just id }
 
         Read id ->
             ( { model | reading = Just id }, Cmd.none, [] )
 
         Accept id ->
-            write ctx ("ack" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/acknowledge") (E.object []) { model | acted = Just id }
+            write ctx ("/api/checklist-tasks/" ++ String.fromInt id ++ "/acknowledge") (E.object []) { model | acted = Just id }
 
         OpenSkip id ->
             let
@@ -227,7 +233,7 @@ update ctx msg model =
         ConfirmSkip ->
             case model.skipId of
                 Just id ->
-                    write ctx ("skip" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/skip") (E.object [ ( "note", E.string (String.trim model.skipText) ) ]) { model | acted = Just id, skipDialog = ConfirmDialog.setBusy model.skipDialog }
+                    write ctx ("/api/checklist-tasks/" ++ String.fromInt id ++ "/skip") (E.object [ ( "note", E.string (String.trim model.skipText) ) ]) { model | acted = Just id, skipDialog = ConfirmDialog.setBusy model.skipDialog }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -247,8 +253,11 @@ update ctx msg model =
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open ("decide-" ++ label) model.decision
+
+                steps =
+                    Remote.toMaybe model.detail |> Maybe.map (.steps >> List.length) |> Maybe.withDefault 0
             in
-            ( { model | decision = dialog, chosen = Just label }, Cmd.map DecisionMsg cmd, [] )
+            ( { model | decision = dialog, chosen = Just label, asked = steps }, Cmd.map DecisionMsg cmd, [] )
 
         DecisionMsg inner ->
             let
@@ -260,7 +269,7 @@ update ctx msg model =
         ConfirmDecision ->
             case model.chosen of
                 Just label ->
-                    write ctx ("decide" ++ label) ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ) ]) { model | acted = Nothing, decision = ConfirmDialog.setBusy model.decision }
+                    write ctx ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ), ( "steps", E.int model.asked ) ]) { model | acted = Nothing, decision = ConfirmDialog.setBusy model.decision }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -274,7 +283,8 @@ update ctx msg model =
                     ( dialog, cmd ) =
                         ConfirmDialog.close model.decision
                 in
-                ( { model | decision = dialog, chosen = Nothing }, Cmd.map DecisionMsg cmd, [] )
+                -- after a failure the run may have gone on all the same
+                ( { model | decision = dialog, chosen = Nothing }, Cmd.batch [ Cmd.map DecisionMsg cmd, load ctx model.id ], [] )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, [] )
@@ -334,7 +344,7 @@ firstButton ctx task =
         ++ String.fromInt task.id
 
 
-expiredOut : Result Failure a -> List Out
+expiredOut : Result Remote.Problem a -> List Out
 expiredOut result =
     if Ui.expired result then
         [ SessionEnded ]

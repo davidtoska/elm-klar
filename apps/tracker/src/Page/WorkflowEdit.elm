@@ -17,7 +17,7 @@ that holds issues opens the remap modal first, and a conflict loads the other le
 archived project the editor is read-only, also when the project is archived while the page is open.
 -}
 
-import Api exposing (Failure, ProjectDetail)
+import Api exposing (ProjectDetail)
 import Api.Workflow as Flow exposing (Editor, Flow)
 import Context exposing (Context)
 import Copy
@@ -30,6 +30,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Checkbox as Checkbox
@@ -73,14 +74,14 @@ type alias Model =
     , remap : Dict String String
     , saving : Bool
     , problem : Maybe String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     , draft : Maybe E.Value
     }
 
 
 type Msg
-    = GotDetail (Result Failure ProjectDetail)
-    | GotEditor (Result Failure Editor)
+    = GotDetail (Result Remote.Problem ProjectDetail)
+    | GotEditor (Result Remote.Problem Editor)
     | Select String
     | SortMsg Sortable.Msg
     | BarMsg Menubar.Msg
@@ -98,13 +99,13 @@ type Msg
     | Redo
     | Discard
     | ResetTemplate
-    | GotTemplates (Result Failure (List Flow.Template))
+    | GotTemplates (Result Remote.Problem (List Flow.Template))
     | Save
     | RemapMsg Modal.Msg
     | Remap String String
     | ConfirmRemap
     | CancelRemap
-    | Saved (Result Failure Editor)
+    | Saved (KlarApi.Reply Editor)
     | Reload
     | NoOp
 
@@ -125,7 +126,7 @@ init ctx key draft =
         , remap = Dict.empty
         , saving = False
         , problem = Nothing
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = KlarApi.keys (ctx.keySeed ++ "workflow")
         , draft = draft
         }
 
@@ -239,13 +240,13 @@ update ctx msg model =
             ( next, cmd, Nothing )
 
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none, expired result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, expired result )
 
         GotEditor (Ok e) ->
             plain (restore l e (fresh e model))
 
-        GotEditor (Err failure) ->
-            ( { model | editor = Remote.settle model.editor (Err (Api.failureProblem failure)) }, Cmd.none, expired (Err failure) )
+        GotEditor (Err problem) ->
+            ( { model | editor = Remote.settle model.editor (Err problem) }, Cmd.none, expired (Err problem) )
 
         Select key ->
             plain (selectStatus (Just key) model)
@@ -365,8 +366,8 @@ update ctx msg model =
                 _ ->
                     plain model
 
-        GotTemplates (Err failure) ->
-            ( { model | problem = Just (Copy.Failure.message l failure) }, Cmd.none, expired (Err failure) )
+        GotTemplates (Err problem) ->
+            ( { model | problem = Just (Copy.Failure.message l problem) }, Cmd.none, expired (Err problem) )
 
         Save ->
             case model.editor of
@@ -423,30 +424,32 @@ update ctx msg model =
                 _ ->
                     plain model
 
-        Saved (Ok e) ->
-            ( fresh e { model | saving = False, problem = Nothing, keys = Api.keyDone model.keys }, Cmd.none, Just (Event.Told (W.saved l)) )
+        Saved reply ->
+            case Api.settle reply model of
+                ( settled, Ok e ) ->
+                    ( fresh e { settled | saving = False, problem = Nothing }, Cmd.none, Just (Event.Told (W.saved l)) )
 
-        Saved (Err failure) ->
-            if failure.code == "projectArchived" then
-                -- Archived while the page was open: the project is read again, which locks the editor and its buttons.
-                ( { model | saving = False, problem = Just (problemText l failure) }
-                , Cmd.batch [ Api.get ("projects/" ++ model.key) Api.projectDetailDecoder GotDetail, Klar.focus "workflow-problem" NoOp ]
-                , Nothing
-                )
+                ( settled, Err problem ) ->
+                    if KlarApi.code problem == "projectArchived" then
+                        -- Archived while the page was open: the project is read again, which locks the editor and its buttons.
+                        ( { settled | saving = False, problem = Just (problemText l problem) }
+                        , Cmd.batch [ Api.get ("projects/" ++ settled.key) Api.projectDetailDecoder GotDetail, Klar.focus "workflow-problem" NoOp ]
+                        , Nothing
+                        )
 
-            else if failure.status == 409 then
-                -- Another lead saved first: load theirs.
-                ( { model | saving = False, problem = Just (W.stale l) }, Api.get ("projects/" ++ model.key ++ "/workflow") Flow.editorDecoder GotEditor, Nothing )
+                    else if Remote.kind problem == Remote.conflict then
+                        -- Another lead saved first: load theirs.
+                        ( { settled | saving = False, problem = Just (W.stale l) }, Api.get ("projects/" ++ settled.key ++ "/workflow") Flow.editorDecoder GotEditor, Nothing )
 
-            else
-                ( { model | saving = False, problem = Just (problemText l failure) }, Cmd.none, expired (Err failure) )
+                    else
+                        ( { settled | saving = False, problem = Just (problemText l problem) }, Cmd.none, expired (Err problem) )
 
 
-problemText : Locale -> Failure -> String
-problemText l failure =
-    case Dict.values failure.fields of
+problemText : Locale -> Remote.Problem -> String
+problemText l problem =
+    case Dict.values (KlarApi.fields problem) of
         [] ->
-            Copy.Failure.message l failure
+            Copy.Failure.message l problem
 
         list ->
             String.join " " list
@@ -474,21 +477,17 @@ send e model =
                        , ( "remap", E.dict identity E.string (Dict.filter (\k _ -> not (List.member k kept)) model.remap) )
                        ]
                 )
-
-        ( key, keys ) =
-            Api.keyFor body model.keys
     in
-    ( { model | saving = True, keys = keys, problem = Nothing }
-    , Api.send { method = "PUT", path = "projects/" ++ String.fromInt e.projectId ++ "/workflow", body = Just body, key = Just key } Flow.editorDecoder Saved
-    , Nothing
-    )
+    { model | saving = True, problem = Nothing }
+        |> Api.write { method = "PUT", path = "projects/" ++ String.fromInt e.projectId ++ "/workflow", body = Just body } Flow.editorDecoder Saved
+        |> (\( sent, cmd ) -> ( sent, cmd, Nothing ))
 
 
-expired : Result Failure a -> Maybe Event
+expired : Result Remote.Problem a -> Maybe Event
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Event.Expired
 
             else

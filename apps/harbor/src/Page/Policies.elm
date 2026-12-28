@@ -5,7 +5,7 @@ the order of the steps. The administrator turns them on and off, moves them and 
 manager and the auditor read the same page.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Policies as Policies exposing (Policies, Policy)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -30,6 +30,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Page.PolicyForm as PolicyForm
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -38,13 +39,13 @@ type alias Model =
     , modal : Modal.State
     , form : Maybe PolicyForm.Model
     , busy : Bool
-    , sequence : Int
+    , wish : Wish
     , toast : Toast.State Msg
     }
 
 
 type Msg
-    = Loaded (Result Failure Policies)
+    = Loaded (Result Remote.Problem Policies)
     | Retry
     | SortMsg String Sortable.Msg
     | Turn Policy Bool
@@ -54,13 +55,13 @@ type Msg
     | ModalMsg Modal.Msg
     | Close
     | Save
-    | Answered Bool (Result Failure Outcome)
+    | Answered Bool (Result Remote.Problem Outcome)
     | ToastMsg Toast.Msg
 
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -70,7 +71,7 @@ init =
     , modal = Modal.init "policy-dialog"
     , form = Nothing
     , busy = False
-    , sequence = 0
+    , wish = Wish.first
     , toast = Toast.init "policies-toast"
     }
 
@@ -106,7 +107,7 @@ update ctx scope msg model =
         Loaded result ->
             case result of
                 Err failure ->
-                    ( { model | policies = Remote.settle model.policies (Err (Api.failureProblem failure)) }, Cmd.none, leave failure )
+                    ( { model | policies = Remote.settle model.policies (Err failure) }, Cmd.none, leave failure )
 
                 Ok policies ->
                     ( { model | policies = Remote.Loaded policies }, Cmd.none, Stay )
@@ -204,7 +205,7 @@ update ctx scope msg model =
                             ( { model | form = Just wrong }, Cmd.map FormMsg cmd, Stay )
 
                         Ok fields ->
-                            ( { model | busy = True, sequence = model.sequence + 1 }
+                            ( { model | busy = True }
                             , Policies.send scope
                                 (case form.policy of
                                     Just p ->
@@ -222,15 +223,15 @@ update ctx scope msg model =
                     ( model, Cmd.none, Stay )
 
         Answered fromDialog result ->
-            answered ctx scope fromDialog result { model | busy = False }
+            answered ctx scope fromDialog result { model | busy = False, wish = Wish.settle result model.wish }
 
         ToastMsg inner ->
             Toast.update inner model.toast |> (\( toast, cmd ) -> ( { model | toast = toast }, Cmd.map ToastMsg cmd, Stay ))
 
 
-leave : Failure -> Out
+leave : Remote.Problem -> Out
 leave failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         SignedOut failure
 
     else
@@ -239,12 +240,12 @@ leave failure =
 
 key : Context -> Model -> String
 key ctx model =
-    ctx.keySeed ++ "-policy-" ++ String.fromInt model.sequence
+    ctx.keySeed ++ "-policy-" ++ Wish.number model.wish
 
 
 command : Context -> (String -> String) -> Policy -> String -> List ( String, String ) -> Model -> ( Model, Cmd Msg )
 command ctx scope policy action fields model =
-    ( { model | busy = True, sequence = model.sequence + 1 }
+    ( { model | busy = True }
     , Policies.send scope { key = key ctx model, id = policy.id, action = action, revision = policy.revision, fields = fields } (Answered False)
     )
 
@@ -278,7 +279,7 @@ open ctx scope from policy model =
                 ( modal, cmd ) =
                     Modal.open from model.modal
             in
-            ( { model | form = Just form, modal = modal }, Cmd.batch [ Cmd.map FormMsg formCmd, Cmd.map ModalMsg cmd ], Stay )
+            ( { model | form = Just form, modal = modal, wish = Wish.next model.wish }, Cmd.batch [ Cmd.map FormMsg formCmd, Cmd.map ModalMsg cmd ], Stay )
 
         Nothing ->
             ( model, Cmd.none, Stay )
@@ -289,7 +290,7 @@ close model =
     Modal.close model.modal |> (\( modal, cmd ) -> ( { model | modal = modal, form = Nothing }, Cmd.map ModalMsg cmd ))
 
 
-answered : Context -> (String -> String) -> Bool -> Result Failure Outcome -> Model -> ( Model, Cmd Msg, Out )
+answered : Context -> (String -> String) -> Bool -> Result Remote.Problem Outcome -> Model -> ( Model, Cmd Msg, Out )
 answered ctx scope fromDialog result model =
     let
         toast attributes from =
@@ -313,8 +314,8 @@ answered ctx scope fromDialog result model =
         Err failure ->
             let
                 said =
-                    if failure.status == 409 then
-                        { failure | message = T.changed ctx.locale }
+                    if Remote.kind failure == Remote.conflict then
+                        Api.problem Remote.conflict { code = "conflict", message = T.changed ctx.locale, fields = Dict.empty }
 
                     else
                         failure
@@ -328,7 +329,7 @@ answered ctx scope fromDialog result model =
 
             else
                 -- The list is drawn again as the server has it.
-                toast [ Toast.title (T.notChanged ctx.locale), Toast.message said.message, Toast.tone Theme.Danger, Toast.key "refused" ] model
+                toast [ Toast.title (T.notChanged ctx.locale), Toast.message (Api.message ctx.locale said), Toast.tone Theme.Danger, Toast.key "refused" ] model
                     |> (\( next, cmd ) -> ( next, Cmd.batch [ cmd, load scope ], leave failure ))
 
 

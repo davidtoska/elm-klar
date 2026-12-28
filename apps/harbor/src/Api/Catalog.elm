@@ -20,12 +20,13 @@ module Api.Catalog exposing
 product page's `view` block, and the commands of the product form.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Allocation exposing (Claim)
 import Api.Records exposing (Action, Event, Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Money as Money exposing (Money)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Url.Builder
@@ -229,7 +230,7 @@ flowDecoder =
 
 {-| The first 25 records of a kind that match a text, as the options of a select.
 -}
-lookup : (String -> String) -> String -> String -> (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+lookup : (String -> String) -> String -> String -> (Result Remote.Problem (List (Select.Option String)) -> msg) -> Cmd msg
 lookup scope kind query toMsg =
     Api.get (scope (Url.Builder.relative [ "lookup", kind ] [ Url.Builder.string "q" query ]))
         (D.field "items" (D.list (D.map2 Select.option (text "id") (text "label"))))
@@ -238,7 +239,7 @@ lookup scope kind query toMsg =
 
 {-| `create` without an id, else `edit`. The command id is also the Idempotency-Key.
 -}
-send : (String -> String) -> { key : String, id : String, revision : Int, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, id : String, revision : Int, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
     let
         ( path, action ) =
@@ -248,14 +249,11 @@ send scope command toMsg =
             else
                 ( "products/" ++ command.id ++ "/commands", "edit" )
     in
-    Api.command command.key
+    Api.repeatable command.key
         (scope path)
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg

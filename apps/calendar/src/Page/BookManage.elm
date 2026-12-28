@@ -4,14 +4,14 @@ module Page.BookManage exposing (Model, Msg, enter, init, update, view)
 time for it, or no booking at all.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.PublicBooking as Public exposing (Booking)
-import Api.Write as Write
 import Browser.Dom as Dom
 import Context exposing (Visitor)
 import Copy.Book as Copy
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -22,7 +22,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.StatusPage as StatusPage
@@ -30,7 +30,6 @@ import Klar.Theme as Theme
 import Links
 import Page.Book.Picker as Picker
 import Task
-import WriteKey
 
 
 {-| What the page says above the booking: it was moved, a time was taken, or a write failed.
@@ -50,22 +49,22 @@ type alias Model =
     , busy : Bool
     , word : Word
     , dialog : ConfirmDialog.State
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotBooking String (Result Failure Booking)
+    = GotBooking String (Result Problem Booking)
     | Read
     | PickerMsg Picker.Msg
     | StartMove
     | StopMove
     | Move Int
-    | GotMoved (Result Failure Booking)
+    | GotMoved (KlarApi.Reply Booking)
     | AskCancel
     | DialogMsg ConfirmDialog.Msg
     | Cancel
-    | Cancelled (Result Failure Booking)
+    | Cancelled (KlarApi.Reply Booking)
     | NoOp
 
 
@@ -78,7 +77,7 @@ init seed =
     , busy = False
     , word = Silent
     , dialog = ConfirmDialog.init "book-cancel-dialog"
-    , keys = WriteKey.init ("book-manage-" ++ seed)
+    , keys = KlarApi.keys (seed ++ "-book-manage")
     }
 
 
@@ -117,7 +116,7 @@ update visitor msg model =
                         opened booking model
 
                     Err failure ->
-                        ( { model | booking = Remote.Failed (Api.toProblem failure) }, Cmd.none )
+                        ( { model | booking = Remote.Failed failure }, Cmd.none )
 
         Read ->
             enter model.token model
@@ -138,20 +137,22 @@ update visitor msg model =
             ( { model | moving = False, word = Silent }, focusOn "book-move" )
 
         Move ms ->
-            Write.send visitor.now GotMoved (Public.move model.token { startMs = ms, zone = Picker.zoneName model.picker }) model.keys
+            Api.write (Public.move model.token { startMs = ms, zone = Picker.zoneName model.picker }) GotMoved model.keys
                 |> Tuple.mapFirst (\keys -> { model | keys = keys, busy = True })
 
-        GotMoved (Ok booking) ->
-            opened booking { model | word = Moved, keys = WriteKey.confirm model.keys }
-                |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, focusOn "book-move" ])
+        GotMoved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok booking ) ->
+                    opened booking { model | word = Moved, keys = keys }
+                        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, focusOn "book-move" ])
 
-        GotMoved (Err failure) ->
-            if failure.code == "slotTaken" then
-                Picker.refresh model.picker
-                    |> Tuple.mapBoth (\picker -> { model | busy = False, word = Taken, picker = picker, keys = WriteKey.confirm model.keys }) (\cmd -> Cmd.batch [ Cmd.map PickerMsg cmd, focusOn "book-word" ])
+                ( keys, Err failure ) ->
+                    if KlarApi.code failure == "slotTaken" then
+                        Picker.refresh model.picker
+                            |> Tuple.mapBoth (\picker -> { model | busy = False, word = Taken, picker = picker, keys = keys }) (\cmd -> Cmd.batch [ Cmd.map PickerMsg cmd, focusOn "book-word" ])
 
-            else
-                ( { model | busy = False, word = Wrong (Api.message l (Api.toProblem failure)) }, Cmd.none )
+                    else
+                        ( { model | busy = False, word = Wrong (Api.message l failure) }, Cmd.none )
 
         AskCancel ->
             ConfirmDialog.open "book-cancel" model.dialog |> Tuple.mapBoth (\dialog -> { model | dialog = dialog }) (Cmd.map DialogMsg)
@@ -160,20 +161,22 @@ update visitor msg model =
             ConfirmDialog.update inner model.dialog |> Tuple.mapBoth (\dialog -> { model | dialog = dialog }) (Cmd.map DialogMsg)
 
         Cancel ->
-            Write.send visitor.now Cancelled (Public.cancel model.token) model.keys
+            Api.writeAnew (Public.cancel model.token) Cancelled model.keys
                 |> Tuple.mapFirst (\keys -> { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog })
 
-        Cancelled (Ok booking) ->
-            let
-                ( dialog, closing ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | booking = Remote.Loaded booking, dialog = dialog, moving = False, word = Silent, keys = WriteKey.confirm model.keys }
-            , Cmd.batch [ Cmd.map DialogMsg closing, focusOn "book-again" ]
-            )
+        Cancelled reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok booking ) ->
+                    let
+                        ( dialog, closing ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | booking = Remote.Loaded booking, dialog = dialog, moving = False, word = Silent, keys = keys }
+                    , Cmd.batch [ Cmd.map DialogMsg closing, focusOn "book-again" ]
+                    )
 
-        Cancelled (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none )
+                ( keys, Err failure ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed failure model.dialog }, Cmd.none )
 
         NoOp ->
             ( model, Cmd.none )

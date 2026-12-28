@@ -5,7 +5,7 @@ a purchase with its lines, its days and what was reported late. Each action is a
 `Dialog`. The home is `Page.Portal`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Vendor as Vendor exposing (Offer, Purchase, Request)
 import Context exposing (Context)
 import Copy.Portal as P
@@ -53,8 +53,8 @@ type alias Model =
 
 
 type Msg
-    = RequestReply String (Result Failure Request)
-    | PurchaseReply String (Result Failure Purchase)
+    = RequestReply String (Result Remote.Problem Request)
+    | PurchaseReply String (Result Remote.Problem Purchase)
     | OpenOffer Request
     | OpenDay Purchase
     | OpenDelay
@@ -67,7 +67,7 @@ type Msg
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -139,8 +139,8 @@ loadPurchase env =
 update : Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update env msg model =
     let
-        config form send =
-            { locale = env.locale, form = form, seed = env.seed, done = T.sent env.locale, send = send }
+        config about form send =
+            { locale = env.locale, form = form, seed = env.seed, done = T.sent env.locale, record = about.id, revision = about.revision, send = send }
 
         did put wrap load ( dialog, cmd, out ) =
             case out of
@@ -178,7 +178,7 @@ update env msg model =
         OfferMsg inner ->
             case Remote.toMaybe model.request of
                 Just request ->
-                    Dialog.update (config (Forms.offerForm request.currency) (Forms.offerSend env.scope request)) inner model.offer
+                    Dialog.update (config request (Forms.offerForm request.currency) (Forms.offerSend env.scope request)) inner model.offer
                         |> did (\d -> { model | offer = d }) OfferMsg (loadRequest env)
 
                 Nothing ->
@@ -187,14 +187,14 @@ update env msg model =
         DayMsg inner ->
             onPurchase
                 (\purchase ->
-                    Dialog.update (config Forms.dayForm (Forms.daySend env.scope purchase)) inner model.day
+                    Dialog.update (config purchase Forms.dayForm (Forms.daySend env.scope purchase)) inner model.day
                         |> did (\d -> { model | day = d }) DayMsg (loadPurchase env)
                 )
 
         DelayMsg inner ->
             onPurchase
                 (\purchase ->
-                    Dialog.update (config Forms.reasonForm (Forms.reasonSend env.scope purchase)) inner model.delay
+                    Dialog.update (config purchase Forms.reasonForm (Forms.reasonSend env.scope purchase)) inner model.delay
                         |> did (\d -> { model | delay = d }) DelayMsg (loadPurchase env)
                 )
 
@@ -233,7 +233,7 @@ ask remote cmd =
             Cmd.none
 
 
-answered : Env -> String -> Result Failure a -> Remote a -> (Remote a -> Model) -> Model -> ( Model, Cmd Msg, Out )
+answered : Env -> String -> Result Remote.Problem a -> Remote a -> (Remote a -> Model) -> Model -> ( Model, Cmd Msg, Out )
 answered env id result current put model =
     if id /= env.record then
         ( model, Cmd.none, Stay )
@@ -244,11 +244,11 @@ answered env id result current put model =
                 ( put (Remote.Loaded value), Cmd.none, Stay )
 
             Err failure ->
-                if failure.status == 401 then
+                if Api.endsSession failure then
                     ( model, Cmd.none, SignedOut failure )
 
                 else
-                    ( put (Remote.settle current (Err (Api.failureProblem failure))), Cmd.none, Stay )
+                    ( put (Remote.settle current (Err failure)), Cmd.none, Stay )
 
 
 overlays : Context -> Screen -> Model -> List (Overlay.Overlay Msg)

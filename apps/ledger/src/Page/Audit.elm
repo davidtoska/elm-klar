@@ -6,7 +6,6 @@ with a 403, which the table shows as its failure state. The search, the filters,
 page stand in the address (`/audit?search=BL-000041&entity=bill`), as in the other lists.
 -}
 
-import Api
 import Api.Reports
 import Copy
 import Copy.Reports as Reports
@@ -23,6 +22,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
@@ -30,7 +30,6 @@ import Klar.Table as Table
 import Page.ListKit as ListKit
 import Route
 import Ui exposing (Effect(..))
-import Url.Builder
 
 
 type alias Model =
@@ -45,7 +44,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Api.Reports.AuditRow)
-    | Answer ServerList.Request (Result Api.Failure (ServerList.Answer Api.Reports.AuditRow))
+    | Answer ServerList.Request (Result Remote.Problem (ServerList.Answer Api.Reports.AuditRow))
     | EntityMsg (Select.Msg String)
     | RangeMsg DateRangePicker.Msg
     | Open Api.Reports.AuditRow
@@ -150,7 +149,7 @@ filters model =
     [ ( "entity", Select.value model.entity |> Maybe.withDefault "" ), ( "from", from ), ( "to", to ) ]
 
 
-{-| `followRule`, since the list writes its own parameters into the address.
+{-| `followRule`, since the list writes its own parameters into the address; it sends them itself as well.
 -}
 follow : Model -> ServerList.Step Int Api.Reports.AuditRow -> ( Model, Cmd Msg, Effect )
 follow model step =
@@ -159,7 +158,7 @@ follow model step =
             ListKit.followRule
                 { path = "audit"
                 , route = Route.Audit
-                , params = ServerList.params step.state
+                , params = []
                 , decoder = Api.Reports.auditRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answer
@@ -314,29 +313,7 @@ view settings model =
 -}
 exportUrl : Model -> String
 exportUrl model =
-    let
-        query =
-            ServerList.query model.list
-
-        search =
-            if String.isEmpty (String.trim query.search) then
-                []
-
-            else
-                [ Url.Builder.string "q" (String.trim query.search) ]
-    in
-    Url.Builder.absolute [ "api", "audit", "export.csv" ]
-        (search
-            ++ List.filterMap
-                (\( n, v ) ->
-                    if v == "" then
-                        Nothing
-
-                    else
-                        Just (Url.Builder.string n v)
-                )
-                (filters model)
-        )
+    ListKit.exportUrl "audit" (filters model) model.list
 
 
 {-| The drawer of a row: who did what, and the fields of an edit as a before and after.
@@ -362,6 +339,6 @@ overlays settings model =
 
                   else
                     Diff.viewStatic [ Diff.ariaLabel (Reports.auditChanges locale), Diff.settings settings ]
-                        (Diff.fields (List.map (\c -> { label = c.field, before = c.from, after = c.to }) row.changes))
+                        (Diff.fields (List.map (Copy.Trail.change locale row.entity) row.changes))
                 ]
             ]

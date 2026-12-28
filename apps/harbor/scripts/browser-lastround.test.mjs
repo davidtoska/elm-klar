@@ -344,13 +344,16 @@ test('An action the server refuses without naming a field keeps the focus', { ti
   }
   await signOut(page);
   const quality = await apiLogin(server.url, jamie);
-  ok(await command(server.url, quality, 'incidents', 'harbor-incident-demo', 'hold-batch', { batch: 'harbor-batch-003', reason: 'Wet' }));
+  // Which batches have goods in them depends on the day.
+  const batch = ok(await getApi(server.url, quality, 'stock?status=available&pageSize=100')).items[0]?.id;
+  assert.ok(batch, 'an available batch');
+  ok(await command(server.url, quality, 'incidents', 'harbor-incident-demo', 'hold-batch', { batch, reason: 'Wet' }));
   await harborSignIn(page, server.url, jamie, '/#/harbor/incidents/harbor-incident-demo');
   await english(page);
   await page.click('#action-resolve');
   await page.text('#field-reason', 'Done');
   await refused('1 batch is still on hold for this incident. Release it first.');
-  await page.evaluate('location.hash = "#/harbor/stock/harbor-batch-003"');
+  await page.evaluate(`location.hash = "#/harbor/stock/${batch}"`);
   await page.click('button', 'Leave'); // what was typed is not saved, so the page asks first
   // harbor-f3-4.
   await page.wait('/^Available\\s+0$/.test(document.querySelector("#batch-available")?.innerText.trim() ?? "")', 'nothing of a held batch is available');
@@ -392,6 +395,8 @@ test('A form with errors gives the focus to the first one, and a message that is
   await page.wait('!!document.querySelector("#limit-amount")', 'the limits');
   await page.text('#limit-amount', '20000');
   await page.key('Tab');
+  // The error moves the button, so a press waits for it.
+  await page.wait('(e => !!e && getComputedStyle(e).position !== "absolute")(document.querySelector("#limit-amount-error"))', 'the error under the amount');
   await page.click('#limits-save');
   await focusOn(page, 'limit-amount');
   await page.text('#limit-amount', '750');

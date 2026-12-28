@@ -20,6 +20,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -53,9 +54,12 @@ type alias State =
     , counts : Dict String Int
     , saved : List Inbox.Saved
     , toasts : Toast.State Msg
-    , writes : Int
+    , keys : KlarApi.Keys
     , busy : Bool
     , held : Maybe Int
+
+    -- The ticket and the time of the last snooze (`Api.snoozeUntil`).
+    , snoozed : Maybe ( Int, Int )
     }
 
 
@@ -71,9 +75,9 @@ type Asked
 type Msg
     = QueueMsg WorkQueue.Msg
     | TabsMsg (Tabs.Msg String)
-    | Got String Asked (Result Api.Failure (Api.Page Inbox.Item))
-    | GotCounts (Result Api.Failure (Dict String Int))
-    | GotSaved (Result Api.Failure (List Inbox.Saved))
+    | Got String Asked (Result Remote.Problem (Api.Page Inbox.Item))
+    | GotCounts (Result Remote.Problem (Dict String Int))
+    | GotSaved (Result Remote.Problem (List Inbox.Saved))
     | LoadMore
     | Retry
     | Move Int
@@ -83,10 +87,10 @@ type Msg
     | Solve
     | Snooze
     | TakeNext
-    | Took (Result Api.Failure Inbox.Took)
-    | Changed Before (Result Api.Failure Api.Detail)
+    | Took (KlarApi.Reply Inbox.Took)
+    | Changed Before (KlarApi.Reply Api.Detail)
     | Undo Int Api.Ticket Before
-    | Undone (Result Api.Failure Api.Detail)
+    | Undone (KlarApi.Reply Api.Detail)
     | ToastMsg Toast.Msg
     | Focused
     | FocusQueue
@@ -106,8 +110,8 @@ queueId =
     "inbox-queue"
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { view = "needsReply"
     , queue = WorkQueue.init queueId
     , tabs = Tabs.init "inbox-tabs" "needsReply"
@@ -118,9 +122,10 @@ init =
     , counts = Dict.empty
     , saved = []
     , toasts = Toast.init "inbox-toasts"
-    , writes = 0
+    , keys = keys
     , busy = False
     , held = Nothing
+    , snoozed = Nothing
     }
 
 
@@ -235,8 +240,8 @@ focusQueue queue =
 answered : Msg -> Maybe Api.Detail
 answered msg =
     case msg of
-        Changed _ result ->
-            Result.toMaybe result
+        Changed _ reply ->
+            KlarApi.result reply |> Result.toMaybe
 
         _ ->
             Nothing
@@ -376,11 +381,11 @@ step context writing msg state =
                                 ( next, Cmd.none, Nothing )
 
                     Err error ->
-                        if Api.expired error then
+                        if KlarApi.sessionEnded error then
                             ( state, Cmd.none, Just SessionEnded )
 
                         else
-                            ( { state | items = Remote.settle state.items (Err error.problem), loadingMore = False }, Cmd.none, Nothing )
+                            ( { state | items = Remote.settle state.items (Err error), loadingMore = False }, Cmd.none, Nothing )
 
         GotCounts result ->
             ( { state | counts = Result.withDefault state.counts result }, Cmd.none, Nothing )
@@ -429,67 +434,70 @@ step context writing msg state =
                 (\t ->
                     let
                         until =
-                            Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) (Settings.now context.settings)) + 24 * 3600 * 1000
+                            Api.snoozeUntil context.settings t.id state.snoozed
 
-                        ( key, keyed ) =
-                            freshKey context state
+                        ( next, cmd ) =
+                            snooze l t.id (Just until) (Changed (Row.beforeOf t |> (\before -> { before | snoozing = True }))) { state | snoozed = Just ( t.id, until ) }
                     in
-                    ( { keyed | busy = True }
-                    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt t.id ++ "/snooze") (E.object [ ( "snoozedUntilAt", E.int until ) ]) Api.detail (Changed (Row.beforeOf t |> (\before -> { before | snoozing = True })))
-                    , Nothing
-                    )
+                    ( { next | busy = True }, cmd, Nothing )
                 )
 
         TakeNext ->
             let
-                ( key, keyed ) =
-                    freshKey context state
+                ( next, cmd ) =
+                    Api.write l { method = "POST", url = "/api/inbox/next", body = Nothing } Inbox.took Took state
             in
-            ( { keyed | busy = True }, Api.write l "POST" key "/api/inbox/next" (E.object []) Inbox.took Took, Nothing )
+            ( { next | busy = True }, cmd, Nothing )
 
-        Took (Ok (Just ticket)) ->
-            toast Theme.Success
-                (Copy.p l ("Sak #" ++ String.fromInt ticket.id ++ " er din nå.") ("Ticket #" ++ String.fromInt ticket.id ++ " is yours now."))
-                Nothing
-                { state | busy = False }
-                |> (\( next, cmd, _ ) -> ( next, cmd, Just (Address (Inbox "mine" (Just ticket.id))) ))
+        Took reply ->
+            case idle (Api.settle reply state) of
+                ( rested, Ok (Just ticket) ) ->
+                    toast Theme.Success
+                        (Copy.p l ("Sak #" ++ String.fromInt ticket.id ++ " er din nå.") ("Ticket #" ++ String.fromInt ticket.id ++ " is yours now."))
+                        Nothing
+                        rested
+                        |> (\( next, cmd, _ ) -> ( next, cmd, Just (Address (Inbox "mine" (Just ticket.id))) ))
 
-        Took (Ok Nothing) ->
-            toast Theme.Info (Copy.p l "Ingen saker å ta i køene dine." "Nothing to take in your queues.") Nothing { state | busy = False }
+                ( rested, Ok Nothing ) ->
+                    toast Theme.Info (Copy.p l "Ingen saker å ta i køene dine." "Nothing to take in your queues.") Nothing rested
 
-        Took (Err error) ->
-            failed error { state | busy = False }
+                ( rested, Err error ) ->
+                    failed l error rested
 
-        Changed before (Ok detail) ->
-            changed context writing before detail { state | busy = False }
+        Changed before reply ->
+            case idle (Api.settle reply state) of
+                ( rested, Ok detail ) ->
+                    changed context writing before detail rested
 
-        Changed _ (Err error) ->
-            failed error { state | busy = False }
+                ( rested, Err error ) ->
+                    failed l error rested
 
         Undo id ticket before ->
             let
-                ( key, keyed ) =
-                    freshKey context state
+                ( next, cmd ) =
+                    if before.snoozing then
+                        snooze l id Nothing Undone state
+
+                    else
+                        Api.write l { method = "PUT", url = "/api/tickets/" ++ String.fromInt id, body = Just (Row.change ticket before) } Api.detail Undone state
             in
             if ticket.id /= id then
                 ( state, Cmd.none, Nothing )
 
-            else if not before.snoozing then
-                ( keyed, Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt id) (Row.change ticket before) Api.detail Undone, Nothing )
-
             else
-                -- a snooze: clear it
-                ( keyed, Api.write l "POST" key ("/api/tickets/" ++ String.fromInt id ++ "/snooze") (E.object [ ( "snoozedUntilAt", E.null ) ]) Api.detail Undone, Nothing )
+                ( next, cmd, Nothing )
 
-        Undone (Ok detail) ->
-            let
-                ( next, cmd ) =
-                    refresh l state
-            in
-            ( next, cmd, address next (Just detail.ticket.id) )
+        Undone reply ->
+            case Api.settle reply state of
+                ( settled, Ok detail ) ->
+                    let
+                        ( next, cmd ) =
+                            refresh l settled
+                    in
+                    ( next, cmd, address next (Just detail.ticket.id) )
 
-        Undone (Err error) ->
-            failed error state
+                ( settled, Err error ) ->
+                    failed l error settled
 
         ToastMsg inner ->
             let
@@ -546,31 +554,43 @@ only wanted value =
         Nothing
 
 
-freshKey : Context -> State -> ( String, State )
-freshKey context state =
-    ( context.keySeed ++ "-i" ++ String.fromInt (state.writes + 1), { state | writes = state.writes + 1 } )
+{-| The write has its answer: the keys work again.
+-}
+idle : ( State, a ) -> ( State, a )
+idle =
+    Tuple.mapFirst (\state -> { state | busy = False })
+
+
+{-| Until when a ticket is snoozed, or nothing to wake it. It says how the ticket shall be, so it may be
+sent twice.
+-}
+snooze : Locale -> Int -> Maybe Int -> (KlarApi.Reply Api.Detail -> Msg) -> State -> ( State, Cmd Msg )
+snooze l id until =
+    Api.writeAnew l
+        { method = "POST"
+        , url = "/api/tickets/" ++ String.fromInt id ++ "/snooze"
+        , body = Just (E.object [ ( "snoozedUntilAt", Maybe.map E.int until |> Maybe.withDefault E.null ) ])
+        }
+        Api.detail
 
 
 write : Context -> State -> Api.Ticket -> { status : String, assigneeId : Maybe Int, waitingOn : String } -> ( State, Cmd Msg, Maybe Out )
 write context state ticket wanted =
     let
-        ( key, keyed ) =
-            freshKey context state
+        ( next, cmd ) =
+            Api.write (Context.locale context) { method = "PUT", url = "/api/tickets/" ++ String.fromInt ticket.id, body = Just (Row.change ticket wanted) } Api.detail (Changed (Row.beforeOf ticket)) state
     in
-    ( { keyed | busy = True }
-    , Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (Row.change ticket wanted) Api.detail (Changed (Row.beforeOf ticket))
-    , Nothing
-    )
+    ( { next | busy = True }, cmd, Nothing )
 
 
-failed : Api.Failure -> State -> ( State, Cmd Msg, Maybe Out )
-failed error state =
-    if Api.expired error then
+failed : Locale -> Remote.Problem -> State -> ( State, Cmd Msg, Maybe Out )
+failed l error state =
+    if KlarApi.sessionEnded error then
         ( state, Cmd.none, Just SessionEnded )
 
     else
         -- What is refused on a field (a solve without a contact reason) says why: the toast repeats it.
-        toast Theme.Danger (Maybe.withDefault error.message (List.head (Dict.values error.fields))) Nothing state
+        toast Theme.Danger (Dict.values (KlarApi.fields error) |> List.head |> Maybe.withDefault (Api.message l error)) Nothing state
 
 
 toast : Theme.Tone -> String -> Maybe ( String, Msg ) -> State -> ( State, Cmd Msg, Maybe Out )

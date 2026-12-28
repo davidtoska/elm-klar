@@ -22,6 +22,7 @@ import Dict exposing (Dict)
 import Fmt
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -31,6 +32,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.ShowMore as ShowMore
 import Klar.Text as Text
@@ -50,7 +52,7 @@ type alias State =
 
 type Msg
     = LoadEarlier
-    | GotEarlier Int (Result Api.Failure Api.MessagePage)
+    | GotEarlier Int (Result Remote.Problem Api.MessagePage)
     | Cut Int ShowMore.Msg
 
 
@@ -201,7 +203,7 @@ update l msg state =
                 ( state, Cmd.none, False )
 
             else
-                ( { state | loadingEarlier = False, failed = True }, Cmd.none, Api.expired error )
+                ( { state | loadingEarlier = False, failed = True }, Cmd.none, KlarApi.sessionEnded error )
 
         Cut id inner ->
             case Dict.get id state.cuts of

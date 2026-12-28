@@ -117,7 +117,7 @@ viewPrint : Model -> Session -> Html Msg
 viewPrint model session =
     let
         context =
-            Context.fromSession model.settings model.seed session
+            Context.fromSession model.settings session
     in
     case model.page of
         PrintPage page ->
@@ -181,55 +181,55 @@ viewShell model session =
                    )
                 ++ (case model.page of
                         GuardianPage page ->
-                            List.map (Overlay.map GuardianMsg) (Page.Guardian.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map GuardianMsg) (Page.Guardian.overlays (Context.fromSession model.settings session) page)
 
                         StaffMemberPage page ->
-                            List.map (Overlay.map StaffMemberMsg) (Page.StaffMember.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map StaffMemberMsg) (Page.StaffMember.overlays (Context.fromSession model.settings session) page)
 
                         StaffPage page ->
-                            List.map (Overlay.map StaffMsg) (Page.Staff.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map StaffMsg) (Page.Staff.overlays (Context.fromSession model.settings session) page)
 
                         RoomsPage page ->
-                            List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings session) page)
 
                         AdminPage page ->
-                            List.map (Overlay.map AdminMsg) (Page.Admin.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map AdminMsg) (Page.Admin.overlays (Context.fromSession model.settings session) page)
 
                         TimetablePage page ->
-                            List.map (Overlay.map TimetableMsg) (Page.Timetable.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map TimetableMsg) (Page.Timetable.overlays (Context.fromSession model.settings session) page)
 
                         StudentPage page ->
-                            List.map (Overlay.map StudentMsg) (Page.Student.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map StudentMsg) (Page.Student.overlays (Context.fromSession model.settings session) page)
 
                         AbsenceLogPage page ->
                             List.map (Overlay.map AbsenceLogMsg) (Page.AbsenceLog.overlays model.settings page)
 
                         MessagesPage page ->
-                            List.map (Overlay.map MessagesMsg) (Page.Messages.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map MessagesMsg) (Page.Messages.overlays (Context.fromSession model.settings session) page)
 
                         CoverPage page ->
-                            List.map (Overlay.map CoverMsg) (Page.Cover.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map CoverMsg) (Page.Cover.overlays (Context.fromSession model.settings session) page)
 
                         TermCalendarPage page ->
-                            List.map (Overlay.map TermCalendarMsg) (Page.TermCalendar.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map TermCalendarMsg) (Page.TermCalendar.overlays (Context.fromSession model.settings session) page)
 
                         AdmissionsPage page ->
-                            List.map (Overlay.map AdmissionsMsg) (Page.Admissions.overlays (Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow) page)
+                            List.map (Overlay.map AdmissionsMsg) (Page.Admissions.overlays (Context.fromSession model.settings session |> Context.withNarrow model.narrow) page)
 
                         NoticesPage page ->
-                            List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings session) page)
 
                         ReportCardsPage page ->
-                            List.map (Overlay.map ReportCardsMsg) (Page.ReportCards.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map ReportCardsMsg) (Page.ReportCards.overlays (Context.fromSession model.settings session) page)
 
                         FeesPage page ->
-                            List.map (Overlay.map FeesMsg) (Page.Fees.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map FeesMsg) (Page.Fees.overlays (Context.fromSession model.settings session) page)
 
                         ReportCardPage page ->
-                            List.map (Overlay.map ReportCardMsg) (Page.ReportCard.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map ReportCardMsg) (Page.ReportCard.overlays (Context.fromSession model.settings session) page)
 
                         SectionPage page ->
-                            List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings model.seed session) page)
+                            List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings session) page)
 
                         _ ->
                             []
@@ -259,7 +259,7 @@ viewPage : Model -> Session -> Html Msg
 viewPage model session =
     let
         context =
-            Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow
+            Context.fromSession model.settings session |> Context.withNarrow model.narrow
     in
     case Route.permission model.route of
         Just permission ->

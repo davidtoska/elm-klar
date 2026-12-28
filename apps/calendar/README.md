@@ -2,8 +2,22 @@
 
 An Elm calendar with a Go HTTP server and SQLite persistence. It supports day,
 week, month and agenda views, shared calendars, invitations, recurrence and
-ICS/Google-calendar import. The app uses public Klar modules; transport and
-calendar-specific behavior stay here, outside the library.
+ICS/Google-calendar import. The app uses public Klar modules; calendar-specific
+behavior stays here, outside the library.
+
+Sending: `src/Transport.elm` is the only module that knows `elm/http` (and the prefix the app is mounted under);
+`Klar.Api` makes the requests and reads every answer to a `Remote.Problem`. `src/Api.elm` has what is the calendar's own:
+the requests of the Google-shaped routes, whose errors `fromGoogle` turns into the usual form, and three ways to
+write. `Api.write` is for what adds something or carries a version: pressed again after a lost answer it has the same
+`Idempotency-Key`. `Api.writeAnew` is for a press that says how things shall be (preferences, saved views, read, an
+answer to an invitation, a calendar on or off the list): it has a new key each time, and the handler looks first, so the
+second one is not logged (`Ctx.unchanged`). `Klar.Api.newKeys` gives a dialog keys of its own each time it opens.
+Every answer to a write is a `KlarApi.Reply`; `KlarApi.settle` gives the result and the keys to keep.
+
+Who an answer is for: `Main.update` marks every command with the sign-in it was sent in (`App.Mark`). An answer that
+another person asked for is dropped, a late 401 does not end the session that began after it, and `Session.forget`
+empties the pages, also when another person signs in after a session that ended. The same person finds the page and the
+draft as they were.
 
 The **Company workspace** at `#/workplace` extends the calendar into a large
 dummy company: 5,006 employees, 30,000 tasks, twelve projects and eight departments,
@@ -212,7 +226,7 @@ three 22.2 MB. Reaching the plan's 130 MB takes fewer rows, not tighter packing.
 
 ### How a list page is built (N8b, the pattern for lists)
 
-`#/events` is the first `ServerList` page; copy it for people, rooms, users and the audit trail. Server: `events_api.go` answers `GET api/events` in the list contract (`items`, `total`, `page`, `pageSize`; `q`, `sort` of `start|title|calendar|organizer`, `dir`, the filters `response`, `calendar`, `hasRoom`, `repeats`, `organizer` (`me` or an address), `conflict` and `period` of `upcoming|today|week|month|past`, or `from` and `to`; a bad value is a 422 that names the parameter). The rows are the masked occurrences of `occurrencesFor`, so the inclusion rule and R10 are the calendar's own and a search never finds a private title; `GET api/events/export.csv` runs the same filters on all matching rows, needs `export.csv` and guards a cell that starts with `=`, `+`, `-`, `@`. Client: `Page/Events.elm` holds the whole list in one `ServerList.State String Row`. The functions to copy: `follow` (the one place that turns a `ServerList.Step` into the request, the address and the stored views), `enter` and `addressChanged` (the page opened, or its address changed; only `enter` may ask again, or the list loops through its own `replaceUrl`), `fieldsOf` (the filters: the same fields draw the filter bar and `Api.Events.parameters` reads the rule back with `Rule.valuesOf`), `builtinViews` (four locked saved views; the person's own are stored whole through `api/saved-views/events` with a `WriteKey`) and `tableAttributes` (aria label, search, the sortable columns, empty and no-match states, `Table.onRetry`). `Api/Events.elm` is the one place that maps the list's request to an address (`Api.listUrl`) and the answer to rows. The CSV is fetched when the person asks and offered as a `Link.download`.
+`#/events` is the first `ServerList` page; copy it for people, rooms, users and the audit trail. Server: `events_api.go` answers `GET api/events` in the list contract (`items`, `total`, `page`, `pageSize`; `q`, `sort` of `start|title|calendar|organizer`, `dir`, the filters `response`, `calendar`, `hasRoom`, `repeats`, `organizer` (`me` or an address), `conflict` and `period` of `upcoming|today|week|month|past`, or `from` and `to`; a bad value is a 422 that names the parameter). The rows are the masked occurrences of `occurrencesFor`, so the inclusion rule and R10 are the calendar's own and a search never finds a private title; `GET api/events/export.csv` runs the same filters on all matching rows, needs `export.csv` and guards a cell that starts with `=`, `+`, `-`, `@`. Client: `Page/Events.elm` holds the whole list in one `ServerList.State String Row`. The functions to copy: `follow` (the one place that turns a `ServerList.Step` into the request, the address and the stored views), `enter` and `addressChanged` (the page opened, or its address changed; only `enter` may ask again, or the list loops through its own `replaceUrl`), `fieldsOf` (the filters: the same fields draw the filter bar and `Api.Events.parameters` reads the rule back with `Rule.valuesOf`), `builtinViews` (four locked saved views; the person's own are stored whole through `api/saved-views/events`; nothing is sent before they are read, and a refused save is read back) and `tableAttributes` (aria label, search, the sortable columns, empty and no-match states, `Table.onRetry`). `Api/Events.elm` is the one place that maps the list's request to an address (`Api.listUrl`) and the answer to rows. The CSV is fetched when the person asks and offered as a `Link.download`.
 
 ### How a detail page is built (N8c, the pattern for detail pages)
 
@@ -220,7 +234,7 @@ three 22.2 MB. Reaching the plan's 130 MB takes fewer rows, not tighter packing.
 
 ### How a queue page is built (N15a, the pattern for inboxes)
 
-`#/invitations` is the first `WorkQueue` page; copy it for room requests. Server: `replies.go` (one row per thing to decide, with everything its pane shows, and one write that takes many, all or nothing). Client: `Page/Inbox.elm` (`follow` loads the context when another row is open, `send` allows one write at a time under a `WriteKey`, `replied` marks the row and opens the next unanswered, `shortcuts` gives the page's keys to the shell through `App.pageShortcuts`). `Page/Event/Reply.elm` is the same reply on the event page, with the question "this event or all" for a series.
+`#/invitations` is the first `WorkQueue` page; copy it for room requests. Server: `replies.go` (one row per thing to decide, with everything its pane shows, and one write that takes many, all or nothing). Client: `Page/Inbox.elm` (`follow` loads the context when another row is open, `send` allows one write at a time, `replied` marks the row and opens the next unanswered, `shortcuts` gives the page's keys to the shell through `App.pageShortcuts`). `Page/Event/Reply.elm` is the same reply on the event page, with the question "this event or all" for a series.
 
 ### Rooms and the facilities role (N12)
 
@@ -296,7 +310,7 @@ The page of an own calendar has "Subscribe from other programs": an address for 
 
 ### How a form page is built (N9, the pattern for forms)
 
-`#/event/new` and `#/event/<calendar>/<event>/edit` are the first form page; copy it for rooms, sites, people and booking pages. `Page/EventEdit.elm` holds one `Form.State ()`, the stored record as `base` (the common ancestor of a merge), `latest` (the server's version after a 409), a `ConflictResolver.State` and a `WriteKey.State`. The functions to copy: `form` (the `Spec` with a `serverKey` per server field name), `fill` (a stored record into a clean form), `toBody` (the form's values and the version it was loaded at), `update`'s `Save` (ignored while a save is in flight; the key comes from `WriteKey.for`, so a repeated request replays) and `Saved` (`Form.finish` with `Api.toSubmission`, so a 422 lands on its fields; a 409 fetches the stored version through `GET .../edit`, an alert above the form says so once and takes the focus, and `ConflictResolver` shows both; `Page/EventEdit/Merge.elm` has one list with every value a save sends, `Merged` takes theirs where it was chosen and makes the stored version the new base), and `editor` (the `h1` in `PageHeader` outside `RemoteView`, `Form.summary`, the fields, `Submission.view` with retry). `Api/EventEdit.elm` is the one place that knows the editor's JSON. `tests/EventEditTest.elm` runs `Check.roundTrip` over the form.
+`#/event/new` and `#/event/<calendar>/<event>/edit` are the first form page; copy it for rooms, sites, people and booking pages. `Page/EventEdit.elm` holds one `Form.State ()`, the stored record as `base` (the common ancestor of a merge), `latest` (the server's version after a 409), a `ConflictResolver.State` and the `KlarApi.Keys` of its writes. The functions to copy: `form` (the `Spec` with a `serverKey` per server field name), `fill` (a stored record into a clean form), `toBody` (the form's values and the version it was loaded at), `update`'s `Save` (ignored while a save is in flight; `Api.write` gives the same key to the same request until it is answered, so a repeated one replays) and `Saved` (`Form.finish` with `KlarApi.submissionError`, so a 422 lands on its fields; a 409 fetches the stored version through `GET .../edit`, an alert above the form says so once and takes the focus, and `ConflictResolver` shows both; `Page/EventEdit/Merge.elm` has one list with every value a save sends, `Merged` takes theirs where it was chosen and makes the stored version the new base), and `editor` (the `h1` in `PageHeader` outside `RemoteView`, `Form.summary`, the fields, `Submission.view` with retry). `Api/EventEdit.elm` is the one place that knows the editor's JSON. `tests/EventEditTest.elm` runs `Check.roundTrip` over the form.
 
 "More options" in the quick dialog opens this page with everything the dialog holds: `Event/Carried.elm` writes the query of `#/event/new` (`title`, `allDay`, `start`, `end`, `rrule`, `calendar`, `color`, one `guest` for each, `location`, `description`), and `Fields.prefill` and `enter` read it. A field added to the dialog is added in both; `tests/CarriedTest.elm` compares what the editor would save. What cannot be carried over (an end before its start, a guest who is no address) is told in the dialog, which stays open. `scripts/browser-quick.test.mjs` holds the same in a browser.
 

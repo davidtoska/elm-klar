@@ -169,6 +169,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 
 - [Klar.Remote](Klar.Remote.md): The state of data that comes from a backend: not asked for yet, loading, failed, here, or kept (old data while it is refreshed, or after a refresh failed).
 - [Klar.RemoteView](Klar.RemoteView.md): The body of a card, a dialog or a drawer that shows one piece of remote data.
+- [Klar.Api](Klar.Api.md): The client side of a klar-go server: what to send, how to read every answer, and the `Idempotency-Key` of every write.
 - [Klar.Search](Klar.Search.md): Text matching for search fields, selects and command palettes: forgiving about case and accents, and ranked, so the best match comes first.
 - [Klar.Format](Klar.Format.md): Formatting numbers, sizes, dates and times for people, in the conventions of a `Locale`.
 - [Klar.Shortcut](Klar.Shortcut.md): Global keyboard shortcuts for the whole application, including sequences of two keys such as `g` then `m`.

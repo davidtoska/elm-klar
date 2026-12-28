@@ -14,6 +14,7 @@ import Copy.Reports as Reports
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -48,12 +49,13 @@ type alias Model =
     , pending : Maybe ( Action, Api.Reports.Period )
     , text : String
     , fieldError : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotPeriods String (Result Api.Failure ( List Api.Reports.Period, Int ))
+    = GotPeriods String (Result Remote.Problem ( List Api.Reports.Period, Int ))
     | Reload
     | StatusChosen String
     | TableMsg Table.Msg
@@ -62,7 +64,7 @@ type Msg
     | Confirm
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
-    | Done (Result Api.Failure Api.Reports.Period)
+    | Done (KlarApi.Reply Api.Reports.Period)
     | NoOp
 
 
@@ -92,7 +94,8 @@ init seed status =
       , pending = Nothing
       , text = ""
       , fieldError = Nothing
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
+      , openings = KlarApi.keys seed
       }
     , load status
     )
@@ -158,10 +161,13 @@ update settings msg model =
 
         Ask action period ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     ConfirmDialog.open ("period-" ++ actionPath action ++ "-" ++ String.fromInt period.id) (ConfirmDialog.clearFailure model.dialog)
             in
-            ( { model | dialog = dialog, pending = Just ( action, period ), text = "", fieldError = Nothing }
+            ( { model | dialog = dialog, pending = Just ( action, period ), text = "", fieldError = Nothing, keys = keys, openings = openings }
             , Cmd.map DialogMsg cmd
             , NoEffect
             )
@@ -183,9 +189,6 @@ update settings msg model =
             case model.pending of
                 Just ( action, period ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
                         body =
                             case action of
                                 DoRequest ->
@@ -196,55 +199,50 @@ update settings msg model =
 
                                 DoReject ->
                                     Encode.object [ ( "reason", Encode.string model.text ) ]
+
+                        ( keys, send ) =
+                            Ui.write (Settings.locale settings)
+                                { method = "POST", url = "/api/periods/" ++ String.fromInt period.id ++ "/" ++ actionPath action, body = Just body }
+                                Api.Reports.periodDecoder
+                                Done
+                                model.keys
                     in
-                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys, fieldError = Nothing }
-                    , Api.requestIn (Settings.locale settings)
-                        { method = "POST"
-                        , path = "/api/periods/" ++ String.fromInt period.id ++ "/" ++ actionPath action
-                        , key = key
-                        , body = Just body
-                        , decoder = Api.Reports.periodDecoder
-                        , toMsg = Done
-                        }
-                    , NoEffect
-                    )
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys, fieldError = Nothing }, send, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Done (Ok period) ->
-            let
-                replaced =
-                    model.periods
-                        |> Remote.map
-                            (List.map
-                                (\p ->
-                                    if p.id == period.id then
-                                        period
+        Done reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok period ) ->
+                    let
+                        replaced =
+                            model.periods
+                                |> Remote.map
+                                    (List.map
+                                        (\p ->
+                                            if p.id == period.id then
+                                                period
 
-                                    else
-                                        p
-                                )
-                            )
+                                            else
+                                                p
+                                        )
+                                    )
 
-                ( closed, cmd, effect ) =
-                    closeDialog { model | periods = replaced, keys = Api.settleKey (Ok period) model.keys }
-            in
-            ( closed, Cmd.batch [ cmd, load model.status ], effect )
+                        ( closed, cmd, effect ) =
+                            closeDialog { model | periods = replaced, keys = keys }
+                    in
+                    ( closed, Cmd.batch [ cmd, load model.status ], effect )
 
-        Done (Err failure) ->
-            ( { model
-                | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog
-                , fieldError = Api.fieldMessage "reason" failure
-                , keys = Api.settleKey (Err failure) model.keys
-              }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+                ( keys, Err failure ) ->
+                    ( { model
+                        | dialog = ConfirmDialog.setFailed failure model.dialog
+                        , fieldError = Api.fieldMessage "reason" failure
+                        , keys = keys
+                      }
+                    , Cmd.none
+                    , Ui.unauthorized failure
+                    )
 
 
 closeDialog : Model -> ( Model, Cmd Msg, Effect )

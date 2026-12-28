@@ -2,7 +2,8 @@ module Flags exposing (Flags, decode)
 
 {-| What `boot.js` hands to `Main.init`: a seed for the idempotency keys, the language of the browser
 and the stored preferences. Anything missing or malformed falls back to the defaults; a person who has not
-chosen a mode gets the one of the device, on the pages before the sign-in too.
+chosen a mode gets the one of the device, on the pages before the sign-in too. `browser` is the settings of
+somebody who has chosen nothing.
 -}
 
 import Json.Decode as Decode
@@ -13,7 +14,7 @@ import Klar.Theme as Theme
 
 
 type alias Flags =
-    { seed : String, settings : Settings }
+    { seed : String, settings : Settings, browser : Settings }
 
 
 decode : Decode.Value -> Flags
@@ -32,6 +33,7 @@ decode raw =
     , settings =
         Decode.decodeValue (Settings.preferencesDecoder fallback) flags.preferences
             |> Result.withDefault fallback
+    , browser = fallback
     }
 
 

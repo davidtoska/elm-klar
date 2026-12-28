@@ -7,8 +7,10 @@ import Api
 import File exposing (File)
 import Http
 import Json.Decode as D exposing (Decoder)
-import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
+import Transport
 
 
 {-| One line of the file. `problems` is empty when the row will be imported.
@@ -45,11 +47,15 @@ row =
         (D.field "problems" (D.list (D.field "message" D.string)))
 
 
-check : Locale -> String -> File -> (Result Api.Failure Check -> msg) -> Cmd msg
-check l key file receive =
-    Api.upload l key ("import-" ++ key) "/api/customer-imports" [ Http.filePart "file" file ] checkDecoder receive
+check : Locale -> String -> File -> (Result Remote.Problem Check -> msg) -> Cmd msg
+check l key file =
+    Transport.upload l
+        { url = "/api/customer-imports", key = key, tracker = "import-" ++ key, parts = [ Http.filePart "file" file ] }
+        checkDecoder
 
 
-confirm : Locale -> String -> Int -> (Result Api.Failure Done -> msg) -> Cmd msg
-confirm l key id receive =
-    Api.write l "POST" key ("/api/customer-imports/" ++ String.fromInt id ++ "/confirm") (E.object []) (D.map2 Done (D.field "created" D.int) (D.field "skipped" D.int)) receive
+confirm : Locale -> Int -> (KlarApi.Reply Done -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+confirm l id =
+    Api.write l
+        { method = "POST", url = "/api/customer-imports/" ++ String.fromInt id ++ "/confirm", body = Nothing }
+        (D.map2 Done (D.field "created" D.int) (D.field "skipped" D.int))

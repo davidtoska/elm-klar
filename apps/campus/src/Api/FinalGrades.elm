@@ -32,6 +32,7 @@ type alias Row =
 
 type alias Book =
     { sectionId : Int
+    , version : Int
     , name : String
     , term : String
     , gradeStatus : String
@@ -47,6 +48,7 @@ bookDecoder : Decoder Book
 bookDecoder =
     Decode.succeed Book
         |> req "sectionId" Decode.int
+        |> req "version" Decode.int
         |> req "name" Decode.string
         |> req "term" Decode.string
         |> req "gradeStatus" Decode.string

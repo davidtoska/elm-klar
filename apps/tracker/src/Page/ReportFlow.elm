@@ -11,7 +11,7 @@ issues took, and what has been in progress longest. Three answers from the serve
 own loading, failure and retry; the client only draws.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Flow as Wire exposing (Aging, AgingIssue, Cycle, Flow)
 import Context exposing (Context, Out(..))
 import Copy
@@ -19,6 +19,7 @@ import Copy.Flow as T
 import Copy.Releases as CopyReleases
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -54,12 +55,12 @@ type alias Model =
 
 
 type Msg
-    = ProjectsGot (Result Failure (List Api.Project))
+    = ProjectsGot (Result Remote.Problem (List Api.Project))
     | ProjectMsg (Select.Msg String)
     | PeriodMsg DateRangePicker.Msg
-    | FlowGot Int (Result Failure Flow)
-    | CycleGot Int (Result Failure Cycle)
-    | AgingGot Int (Result Failure Aging)
+    | FlowGot Int (Result Remote.Problem Flow)
+    | CycleGot Int (Result Remote.Problem Cycle)
+    | AgingGot Int (Result Remote.Problem Aging)
     | TableMsg Table.Msg
     | Reload
 
@@ -121,16 +122,11 @@ load model =
             ( model, Cmd.none )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expired : Result Failure a -> List Out
+expired : Result Remote.Problem a -> List Out
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 [ SessionEnded ]
 
             else
@@ -178,7 +174,7 @@ update msg model =
                         List.head projects |> Maybe.map .key
 
                 ( loaded, cmd ) =
-                    load { model | projects = settle model.projects result, project = Select.setValue chosen model.project }
+                    load { model | projects = Remote.settle model.projects result, project = Select.setValue chosen model.project }
             in
             ( loaded, cmd, expired result )
 
@@ -197,13 +193,13 @@ update msg model =
             reloaded (Cmd.map PeriodMsg cmd) { model | period = period } (DateRangePicker.value period /= DateRangePicker.value model.period)
 
         FlowGot generation result ->
-            answer generation { model | flow = settle model.flow result } (Result.map (always ()) result)
+            answer generation { model | flow = Remote.settle model.flow result } (Result.map (always ()) result)
 
         CycleGot generation result ->
-            answer generation { model | cycle = settle model.cycle result } (Result.map (always ()) result)
+            answer generation { model | cycle = Remote.settle model.cycle result } (Result.map (always ()) result)
 
         AgingGot generation result ->
-            answer generation { model | aging = settle model.aging result } (Result.map (always ()) result)
+            answer generation { model | aging = Remote.settle model.aging result } (Result.map (always ()) result)
 
         TableMsg inner ->
             let

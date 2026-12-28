@@ -7,7 +7,6 @@ Teacher load shows every teacher's weekly lessons against their maximum, the ove
 first. Read-only; the change itself is the timetable's (S10).
 -}
 
-import Api
 import Api.Timetable exposing (Clash, ClashReport, TeacherLoad)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -45,7 +44,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure ClashReport)
+    = Got (Result Remote.Problem ClashReport)
     | Retry
     | TabsMsg (Tabs.Msg Tab)
     | ClashTableMsg Table.Msg

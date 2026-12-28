@@ -132,12 +132,20 @@ func resolveNote(c *Ctx) (any, error) {
 	if in.Resolved {
 		flag = 1
 	}
-	res, err := c.DB.Exec(`UPDATE tenant_notes SET resolved=?,edited_at=? WHERE id=? AND tenant_id=? AND parent_id IS NULL`, flag, stamp(c.Now()), in.NoteID, id)
+	var before int
+	err = c.DB.QueryRow(`SELECT resolved FROM tenant_notes WHERE id=? AND tenant_id=? AND parent_id IS NULL`, in.NoteID, id).Scan(&before)
+	if err == sql.ErrNoRows {
+		return nil, c.NotFound()
+	}
 	if err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, c.NotFound()
+	if before == flag {
+		items, err := listNoteItems(c.DB, id)
+		return c.asItIs(map[string]any{"items": items}, err)
+	}
+	if _, err := c.DB.Exec(`UPDATE tenant_notes SET resolved=?,edited_at=? WHERE id=?`, flag, stamp(c.Now()), in.NoteID); err != nil {
+		return nil, err
 	}
 	word := " reopened "
 	if in.Resolved {

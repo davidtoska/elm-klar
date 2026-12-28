@@ -5,6 +5,8 @@ module Copy.Admin exposing
     , allLabel
     , auditHint
     , auditTitle
+    , changedField
+    , changedValue
     , changesTitle
     , createUser
     , deactivate
@@ -379,6 +381,57 @@ entityName l entity =
             other
 
 
+{-| The name of a changed field in an audit row: a field of an issue, or one of the person's preferences.
+-}
+changedField : Locale -> String -> String
+changedField l field =
+    case field of
+        "locale" ->
+            Copy.language l
+
+        "mode" ->
+            Copy.theme l
+
+        "density" ->
+            Copy.density l
+
+        _ ->
+            Copy.fieldName l field
+
+
+{-| A value in an audit row. The preferences are stored as codes and shown as the words of Settings.
+-}
+changedValue : Locale -> String -> String -> String
+changedValue l field value =
+    case ( field, value ) of
+        ( "locale", "nb" ) ->
+            "Norsk"
+
+        ( "locale", "en" ) ->
+            "English"
+
+        ( "mode", "light" ) ->
+            Copy.light l
+
+        ( "mode", "dark" ) ->
+            Copy.dark l
+
+        ( "mode", "system" ) ->
+            Copy.system l
+
+        ( "density", "comfortable" ) ->
+            Copy.comfortable l
+
+        ( "density", "normal" ) ->
+            Copy.normalDensity l
+
+        ( "density", "compact" ) ->
+            Copy.compact l
+
+        _ ->
+            value
+
+
 actionName : Locale -> String -> String
 actionName l action =
     case action of
@@ -387,6 +440,9 @@ actionName l action =
 
         "update" ->
             pick l "Updated" "Endret"
+
+        "preferences.update" ->
+            pick l "Changed preferences" "Endret innstillinger"
 
         "delete" ->
             pick l "Deleted" "Slettet"

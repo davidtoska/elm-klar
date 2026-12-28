@@ -4,9 +4,8 @@ module Api.People exposing (Detail, Hour, Person, csv, detail, fetch, options, p
 the change of the person's own working hours.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Csv as Csv
-import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Remote exposing (Problem)
@@ -105,12 +104,13 @@ parameters fields rule =
 
 fetch : List (Rule.Field Person) -> ServerList.Request -> (Result Problem (ServerList.Answer Person) -> msg) -> Cmd msg
 fetch fields request toMsg =
-    Api.call { method = "GET", path = Api.listUrl "people" (parameters fields request.rule) request, key = Nothing, body = Nothing }
+    Api.get
+        (Api.listUrl "people" (parameters fields) request)
         (Decode.map2 ServerList.Answer
             (Decode.field "items" (Decode.list personDecoder))
             (Decode.map Just (Decode.field "total" Decode.int))
         )
-        (Result.mapError Api.toProblem >> toMsg)
+        toMsg
 
 
 csv : List (Rule.Field Person) -> { query : Table.Query, rule : Rule.Rule } -> (Result Problem String -> msg) -> Cmd msg
@@ -120,20 +120,23 @@ csv fields current toMsg =
 
 {-| The departments, as the guest picker names them.
 -}
-options : (Result Failure (List String) -> msg) -> Cmd msg
+options : (Result Problem (List String) -> msg) -> Cmd msg
 options =
-    Api.call { method = "GET", path = "api/people?groups=1&q=", key = Nothing, body = Nothing }
+    Api.get
+        "api/people?groups=1&q="
         (Decode.field "groups" (Decode.list (Decode.map2 Tuple.pair (Decode.field "kind" Decode.string) (Decode.field "name" Decode.string)))
             |> Decode.map (List.filter (\( kind, _ ) -> kind == "department") >> List.map Tuple.second)
         )
 
 
-detail : String -> (Result Failure Detail -> msg) -> Cmd msg
+detail : String -> (Result Problem Detail -> msg) -> Cmd msg
 detail email =
-    Api.call { method = "GET", path = Builder.relative [ "api", "people", email ] [], key = Nothing, body = Nothing } detailDecoder
+    Api.get
+        (Builder.relative [ "api", "people", email ] [])
+        detailDecoder
 
 
-saveHours : String -> Int -> List Hour -> Request Detail
+saveHours : String -> Int -> List Hour -> Api.Write Detail
 saveHours email version hours =
     { method = "PATCH"
     , path = Builder.relative [ "api", "people", email, "working-hours" ] []

@@ -15,6 +15,7 @@ import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
@@ -98,20 +99,20 @@ type alias Model =
     , people : Remote (List Level)
     , chosen : Maybe String
     , sending : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | GotServices String (Result Api.Failure (List (Select.Option String)))
+    | GotServices String (Result Remote.Problem (List (Select.Option String)))
     | RetryServices
-    | GotPolicy String (Result Api.Failure (Maybe Int))
-    | GotPeople String (Result Api.Failure (List Level))
+    | GotPolicy String (Result Remote.Problem (Maybe Int))
+    | GotPeople String (Result Remote.Problem (List Level))
     | RetryPeople
     | Next
     | Previous
-    | Declared (Result Api.Failure Incidents.Detail)
+    | Declared (KlarApi.Reply Incidents.Detail)
 
 
 {-| `?service=payments&title=...` (the alert inbox) fills the first step.
@@ -143,7 +144,7 @@ init ctx query =
                 Remote.Loading
       , chosen = service
       , sending = False
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , case service of
         Just key ->
@@ -162,7 +163,7 @@ searchServices : Locale -> String -> String -> Cmd Msg
 searchServices l typed q =
     Api.get l
         (Catalogue.pickerUrl q)
-        (Catalogue.answerDecoder Catalogue.serviceRowDecoder |> D.map (.rows >> List.map (\r -> Select.option r.key (r.name ++ " (" ++ r.key ++ ")"))))
+        (KlarApi.pageDecoder Catalogue.serviceRowDecoder |> D.map (.rows >> List.map (\r -> Select.option r.key (r.name ++ " (" ++ r.key ++ ")"))))
         (GotServices typed)
 
 
@@ -190,9 +191,9 @@ nonEmpty s =
         D.succeed s
 
 
-failed : Api.Failure -> List Out
+failed : Remote.Problem -> List Out
 failed failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -250,7 +251,7 @@ update ctx msg model =
                         ( { model | services = Remote.Loaded options }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | services = Remote.Failed (Api.toProblem failure) }, Cmd.none, failed failure )
+                        ( { model | services = Remote.Failed failure }, Cmd.none, failed failure )
 
         RetryServices ->
             ( { model | services = Remote.refresh model.services }, searchServices l (Form.query fields.service model.form) (Form.query fields.service model.form), [] )
@@ -268,7 +269,7 @@ update ctx msg model =
                         ( { model | people = Remote.Loaded [] }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | people = Remote.Failed (Api.toProblem failure) }, Cmd.none, failed failure )
+                        ( { model | people = Remote.Failed failure }, Cmd.none, failed failure )
 
         GotPeople key result ->
             if Just key /= model.chosen then
@@ -280,7 +281,7 @@ update ctx msg model =
                         ( { model | people = Remote.Loaded levels }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | people = Remote.Failed (Api.toProblem failure) }, Cmd.none, failed failure )
+                        ( { model | people = Remote.Failed failure }, Cmd.none, failed failure )
 
         RetryPeople ->
             ( { model | people = Remote.Loading }, Maybe.map (loadPolicy l) model.chosen |> Maybe.withDefault Cmd.none, [] )
@@ -296,7 +297,11 @@ update ctx msg model =
                 in
                 case next.submit of
                     Just values ->
-                        ( { model | form = next.state, sending = True }, Cmd.batch [ Cmd.map FormMsg next.cmd, declare ctx model values ], [] )
+                        let
+                            ( keys, cmd ) =
+                                declare ctx model values
+                        in
+                        ( { model | form = next.state, sending = True, keys = keys }, Cmd.batch [ Cmd.map FormMsg next.cmd, cmd ], [] )
 
                     Nothing ->
                         ( { model | form = next.state }, Cmd.map FormMsg next.cmd, [] )
@@ -304,21 +309,28 @@ update ctx msg model =
         Previous ->
             Form.back form model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, [] ))
 
-        Declared (Ok detail) ->
+        Declared reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> declared l result { model | keys = keys })
+
+
+declared : Locale -> Result Remote.Problem Incidents.Detail -> Model -> ( Model, Cmd Msg, List Out )
+declared l result model =
+    case result of
+        Ok detail ->
             ( { model | sending = False, form = Form.markClean model.form }
             , Cmd.none
             , [ Notify Theme.Success (pick l "Declared INC-" "Erklærte INC-" ++ String.fromInt detail.row.number), Go (Route.Incident detail.row.number) ]
             )
 
-        Declared (Err failure) ->
+        Err failure ->
             let
                 problems =
-                    Dict.toList failure.fields |> List.map (problemOf l)
+                    Dict.toList (KlarApi.fields failure) |> List.map (problemOf l)
 
                 ( state, cmd ) =
                     Form.rejected
                         (if List.isEmpty problems then
-                            [ { field = "_", label = pick l "Declare" "Erklær", message = failure.message, step = Nothing } ]
+                            [ { field = "_", label = pick l "Declare" "Erklær", message = Api.explain l failure, step = Nothing } ]
 
                          else
                             problems
@@ -326,7 +338,7 @@ update ctx msg model =
                         form
                         model.form
             in
-            ( { model | sending = False, counter = model.counter + 1, form = state }, Cmd.map FormMsg cmd, failed failure )
+            ( { model | sending = False, form = state }, Cmd.map FormMsg cmd, failed failure )
 
 
 problemOf : Locale -> ( String, String ) -> Form.Problem Step
@@ -353,14 +365,11 @@ onStep step p =
     { p | step = Just step }
 
 
-{-| The same key for every press of one declaration; a refused one takes the next.
--}
-declare : Context -> Model -> Values -> Cmd Msg
+declare : Context -> Model -> Values -> ( KlarApi.Keys, Cmd Msg )
 declare ctx model v =
     Api.send (Settings.locale ctx.settings)
         "POST"
         "/incidents"
-        (ctx.keySeed ++ "-declare-" ++ String.fromInt model.counter)
         (Just
             (E.object
                 [ ( "title", E.string v.title )
@@ -373,6 +382,7 @@ declare ctx model v =
         )
         Incidents.detailDecoder
         Declared
+        model.keys
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }

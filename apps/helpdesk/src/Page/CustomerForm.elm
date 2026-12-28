@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -174,17 +175,17 @@ type alias State =
     , knownOrgs : List ( Int, String )
     , conflict : Maybe Api.Customer
     , resolver : ConflictResolver.State
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Customer)
-    | GotCustomer Int (Result Api.Failure Api.Customer)
-    | GotOrgs String (Result Api.Failure (Api.Page Api.Organisation))
+    | Saved Submission.Ticket (KlarApi.Reply Api.Customer)
+    | GotCustomer Int (Result Remote.Problem Api.Customer)
+    | GotOrgs String (Result Remote.Problem (Api.Page Api.Organisation))
     | ConflictMsg ConflictResolver.Msg
     | ApplyMerged
     | Focused
@@ -192,8 +193,8 @@ type Msg
     | Retry
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { form = Form.init (form l)
     , target = Nothing
     , loaded = Remote.NotAsked
@@ -202,8 +203,8 @@ init l =
     , knownOrgs = []
     , conflict = Nothing
     , resolver = ConflictResolver.init "customer-conflict"
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -223,10 +224,10 @@ open l target state =
     else
         let
             fresh =
-                init l
+                init state.forms l |> Api.newKeys
 
             base =
-                { fresh | target = Just target, orgs = Remote.Loading, writes = state.writes }
+                { fresh | target = Just target, orgs = Remote.Loading }
         in
         case target of
             New ->
@@ -246,8 +247,8 @@ searchOrgs l query =
         (GotOrgs query)
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     let
         f =
             fields l
@@ -262,13 +263,13 @@ update l seed msg state =
                     Form.query f.org next
             in
             if query /= Form.query f.org state.form then
-                ( { state | form = next, key = Nothing, search = query, orgs = Remote.refresh state.orgs }
+                ( { state | form = next, search = query, orgs = Remote.refresh state.orgs }
                 , Cmd.batch [ Cmd.map FormMsg cmd, searchOrgs l query ]
                 , Stay
                 )
 
             else
-                ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd, Stay )
+                ( { state | form = next }, Cmd.map FormMsg cmd, Stay )
 
         Save ->
             let
@@ -281,14 +282,6 @@ update l seed msg state =
 
                 Just request ->
                     let
-                        ( key, writes ) =
-                            case state.key of
-                                Just existing ->
-                                    ( existing, state.writes )
-
-                                Nothing ->
-                                    ( seed ++ "-cust-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
                         version =
                             Remote.toMaybe state.loaded |> Maybe.map .version |> Maybe.withDefault 0
 
@@ -299,17 +292,17 @@ update l seed msg state =
 
                                 _ ->
                                     ( "POST", "/api/customers" )
-                    in
-                    ( { state | form = attempt.state, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l method key path (encode version request.values) Api.customer (Saved request.ticket)
-                        ]
-                    , Stay
-                    )
 
-        Saved ticket result ->
+                        ( next, cmd ) =
+                            Api.write l { method = method, url = path, body = Just (encode version request.values) } Api.customer (Saved request.ticket) state
+                    in
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
+
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 created =
                     state.target == Just New
 
@@ -321,24 +314,24 @@ update l seed msg state =
                         Text.customerSaved l
 
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> done) |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> done) |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok customer ->
-                    ( { state | form = Form.markClean next, key = Nothing, conflict = Nothing }, Cmd.map FormMsg cmd, Done customer )
+                    ( { settled | form = Form.markClean next, conflict = Nothing }, Cmd.map FormMsg cmd, Done customer )
 
                 Err error ->
-                    ( { state
+                    ( { settled
                         | form = next
                         , conflict =
-                            if error.status == 409 then
-                                Remote.extension "current" Api.customer error.problem
+                            if Remote.kind error == Remote.conflict then
+                                Remote.extension "current" Api.customer error
 
                             else
-                                state.conflict
+                                settled.conflict
                       }
                     , -- The question stands above the form: it has the focus.
-                      if error.status == 409 then
+                      if Remote.kind error == Remote.conflict then
                         Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "customer-conflict" Focused ]
 
                       else
@@ -356,7 +349,7 @@ update l seed msg state =
                         ( { state | loaded = Remote.settle state.loaded (Ok customer), form = fillCustomer l customer state.form }, Cmd.none, Stay )
 
                     Err error ->
-                        ( { state | loaded = Remote.settle state.loaded (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | loaded = Remote.settle state.loaded (Err error) }, Cmd.none, expired error )
 
         GotOrgs query result ->
             if query /= state.search then
@@ -368,7 +361,7 @@ update l seed msg state =
                         ( { state | knownOrgs = List.map (\o -> ( o.id, o.name )) page.items ++ state.knownOrgs, orgs = Remote.settle state.orgs (Ok (List.map (\o -> Select.option o.id o.name |> Select.withDescription o.domain) page.items)) }, Cmd.none, Stay )
 
                     Err error ->
-                        ( { state | orgs = Remote.settle state.orgs (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | orgs = Remote.settle state.orgs (Err error) }, Cmd.none, expired error )
 
         Focused ->
             ( state, Cmd.none, Stay )
@@ -393,10 +386,9 @@ update l seed msg state =
                                 , loaded = Remote.Loaded theirs
                                 , conflict = Nothing
                                 , resolver = ConflictResolver.reset state.resolver
-                                , key = Nothing
                             }
                     in
-                    update l seed Save next
+                    update l Save next
 
                 _ ->
                     ( state, Cmd.none, Stay )
@@ -417,9 +409,9 @@ update l seed msg state =
                     ( state, Cmd.none, Stay )
 
 
-expired : Api.Failure -> Out
+expired : Remote.Problem -> Out
 expired error =
-    if Remote.kind error.problem == Remote.unauthorized then
+    if KlarApi.sessionEnded error then
         Expired
 
     else

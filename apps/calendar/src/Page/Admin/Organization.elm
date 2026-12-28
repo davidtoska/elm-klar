@@ -4,16 +4,16 @@ module Page.Admin.Organization exposing (Model, Msg, enter, init, isDirty, overl
 name, address, time zone and holiday country of each), and the defaults that apply to everybody.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit
 import Api.Organization as Organization exposing (Organization, Site)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Settings as Copy
 import Discard
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
@@ -29,7 +29,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Switch as Switch
@@ -37,7 +37,6 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.People.HourRows as HourRows
 import Page.People.Hours as Hours
-import WriteKey
 
 
 
@@ -144,18 +143,19 @@ type alias Model =
     , editing : Maybe Site
     , siteForm : Form.State ()
     , siteElsewhere : Bool
-    , keys : WriteKey.State
-    , siteKeys : WriteKey.State
+    , keys : KlarApi.Keys
+    , siteKeys : KlarApi.Keys
+    , siteOpenings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotOrg (Result Failure Organization)
-    | GotSites (Result Failure (List Site))
-    | GotZones (Result Failure (List String))
+    = GotOrg (Result Problem Organization)
+    | GotSites (Result Problem (List Site))
+    | GotZones (Result Problem (List String))
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure Organization)
+    | Saved Submission.Ticket (KlarApi.Reply Organization)
     | ShowSaved Organization
     | Edit Site
     | ModalMsg Modal.Msg
@@ -163,15 +163,15 @@ type Msg
     | DiscardMsg Discard.Msg
     | SiteFormMsg Form.Msg
     | SaveSite
-    | SavedSite Submission.Ticket (Result Failure Site)
+    | SavedSite Submission.Ticket (KlarApi.Reply Site)
     | ShowSavedSite Site
     | SiteSavedSeen
     | Told
     | Retry
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { org = Remote.NotAsked
     , form = Form.init form
     , elsewhere = Nothing
@@ -183,8 +183,9 @@ init =
     , editing = Nothing
     , siteForm = Form.init siteForm
     , siteElsewhere = False
-    , keys = WriteKey.init "organization"
-    , siteKeys = WriteKey.init "site"
+    , keys = KlarApi.keys (seed ++ "-organization")
+    , siteKeys = KlarApi.keys (seed ++ "-site")
+    , siteOpenings = KlarApi.keys (seed ++ "-site-dialog")
     }
 
 
@@ -200,9 +201,9 @@ enter model =
     )
 
 
-settled : Result Failure a -> Remote a -> Remote a
+settled : Result Problem a -> Remote a -> Remote a
 settled result remote =
-    Remote.settle remote (Result.mapError Api.toProblem result)
+    Remote.settle remote result
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -249,9 +250,9 @@ update ctx msg model =
                 ( Just request, Just org ) ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now
-                                (Saved request.ticket)
+                            Api.write
                                 (Organization.save { hours = List.map HourRows.hourOf request.values.hours, speedy = request.values.speedy, version = org.version })
+                                (Saved request.ticket)
                                 model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
@@ -259,8 +260,11 @@ update ctx msg model =
                 _ ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 elsewhere =
                     Hours.stored Organization.decoder result
 
@@ -268,11 +272,11 @@ update ctx msg model =
                     Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused (elsewhere /= Nothing) l)) form model.form
 
                 next =
-                    { model | form = state }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok org ->
-                    ( { next | org = Remote.Loaded org, elsewhere = Nothing, keys = WriteKey.confirm model.keys }, Cmd.map FormMsg cmd, [ SettingsChanged ] )
+                    ( { next | org = Remote.Loaded org, elsewhere = Nothing }, Cmd.map FormMsg cmd, [ SettingsChanged ] )
 
                 Err failure ->
                     case elsewhere of
@@ -289,8 +293,11 @@ update ctx msg model =
             let
                 ( modal, cmd ) =
                     Modal.open (editId site) model.modal
+
+                ( openings, keys ) =
+                    KlarApi.newKeys model.siteOpenings
             in
-            ( { model | modal = modal, editing = Just site, siteForm = fillSite site, siteElsewhere = False, siteSaved = Nothing }, Cmd.map ModalMsg cmd, [] )
+            ( { model | siteOpenings = openings, siteKeys = keys, modal = modal, editing = Just site, siteForm = fillSite site, siteElsewhere = False, siteSaved = Nothing }, Cmd.map ModalMsg cmd, [] )
 
         ModalMsg inner ->
             Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] ))
@@ -322,8 +329,7 @@ update ctx msg model =
                 ( Just request, Just site ) ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now
-                                (SavedSite request.ticket)
+                            Api.write
                                 ((if isNew site then
                                     Organization.addSite
 
@@ -332,6 +338,7 @@ update ctx msg model =
                                  )
                                     (typed request.values site)
                                 )
+                                (SavedSite request.ticket)
                                 model.siteKeys
                     in
                     ( { model | siteForm = attempt.state, siteKeys = keys }, Cmd.batch [ Cmd.map SiteFormMsg attempt.cmd, cmd ], [] )
@@ -339,8 +346,11 @@ update ctx msg model =
                 _ ->
                     ( { model | siteForm = attempt.state }, Cmd.map SiteFormMsg attempt.cmd, [] )
 
-        SavedSite ticket result ->
+        SavedSite ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.siteKeys
+
                 elsewhere =
                     Hours.stored Organization.siteDecoder result
 
@@ -348,7 +358,7 @@ update ctx msg model =
                     Form.finish ticket (Result.map (\site -> Copy.siteSaved l site.name) result |> Result.mapError (Hours.refused (elsewhere /= Nothing) l)) siteForm model.siteForm
 
                 next =
-                    { model | siteForm = state }
+                    { model | siteForm = state, siteKeys = keys }
             in
             case result of
                 Ok site ->
@@ -356,7 +366,7 @@ update ctx msg model =
                         ( modal, closing ) =
                             Modal.close model.modal
                     in
-                    ( { next | modal = modal, siteSaved = Just site.name, siteKeys = WriteKey.confirm model.siteKeys } |> replace site
+                    ( { next | modal = modal, siteSaved = Just site.name } |> replace site
                     , Cmd.batch [ Cmd.map SiteFormMsg cmd, Cmd.map ModalMsg closing ]
                     , [ SettingsChanged ]
                     )
@@ -400,9 +410,9 @@ replace site model =
     { model | sites = Remote.map (List.filter (\s -> s.id /= site.id) >> (::) site >> List.sortBy (.name >> String.toLower)) model.sites }
 
 
-lost : Failure -> List Out
+lost : Problem -> List Out
 lost failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionLost ]
 
     else

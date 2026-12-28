@@ -5,7 +5,7 @@ day the goods arrive by the lane between the two warehouses. It loads its own ch
 knows the product can open it. A sent transfer leaves a notice with its address.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Allocation as Allocation exposing (Options)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -33,6 +33,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Route
+import Wish exposing (Wish)
 
 
 type alias Fields =
@@ -79,19 +80,19 @@ type alias Model =
     , options : Remote Options
     , form : Form.State ()
     , pending : Maybe Submission.Ticket
-    , sequence : Int
+    , wish : Wish
     , sent : Maybe String
     }
 
 
 type Msg
-    = Came String (Result Failure Options)
+    = Came String (Result Remote.Problem Options)
     | FormMsg Form.Msg
     | ModalMsg Modal.Msg
     | Close
     | Again
     | Send
-    | Answered (Result Failure Outcome)
+    | Answered (Result Remote.Problem Outcome)
     | Dismiss
     | NoOp
 
@@ -99,12 +100,12 @@ type Msg
 type Out
     = Stay
     | Sent
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : String -> Model
 init id =
-    { modal = Modal.init id, id = id, product = "", title = "", from = Nothing, options = Remote.NotAsked, form = Form.init form, pending = Nothing, sequence = 0, sent = Nothing }
+    { modal = Modal.init id, id = id, product = "", title = "", from = Nothing, options = Remote.NotAsked, form = Form.init form, pending = Nothing, wish = Wish.first, sent = Nothing }
 
 
 isDirty : Model -> Bool
@@ -112,7 +113,7 @@ isDirty model =
     Modal.isOpen model.modal && Form.isDirty model.form
 
 
-{-| As new, but the sequence goes on, so no command id is used twice.
+{-| As new, but the wish goes on, so no command id is used twice.
 -}
 reset : Model -> Model
 reset model =
@@ -120,7 +121,7 @@ reset model =
         new =
             init model.id
     in
-    { new | sequence = model.sequence + 1 }
+    { new | wish = Wish.next model.wish }
 
 
 {-| `opener` is the id of the button that opened it, `from` the warehouse of the row it was pressed on.
@@ -131,7 +132,7 @@ open env opener about model =
         ( modal, cmd ) =
             Modal.open opener model.modal
     in
-    ( { model | modal = modal, product = about.product, title = about.title, from = about.from, options = Remote.Loading, form = Form.init form, pending = Nothing, sent = Nothing }
+    ( { model | modal = modal, product = about.product, title = about.title, from = about.from, options = Remote.Loading, form = Form.init form, pending = Nothing, wish = Wish.next model.wish, sent = Nothing }
     , Cmd.batch [ Cmd.map ModalMsg cmd, load env about.product ]
     )
 
@@ -145,7 +146,7 @@ update : Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update env msg model =
     let
         signedOut failure =
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 SignedOut failure
 
             else
@@ -171,7 +172,7 @@ update env msg model =
                         ( { model | options = Remote.Loaded options, form = Form.init form |> Form.set fields.from first |> Form.markClean }, Cmd.none, Stay )
 
                     Err failure ->
-                        ( { model | options = Remote.settle model.options (Err (Api.failureProblem failure)) }, Cmd.none, signedOut failure )
+                        ( { model | options = Remote.settle model.options (Err failure) }, Cmd.none, signedOut failure )
 
         FormMsg inner ->
             Form.update form inner model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, Stay ))
@@ -205,7 +206,7 @@ update env msg model =
                 , Maybe.map2
                     (\request options ->
                         Allocation.send env.scope
-                            { key = String.join "-" [ env.seed, model.id, String.fromInt model.sequence ]
+                            { key = String.join "-" [ env.seed, model.id, Wish.number model.wish ]
                             , kind = "products"
                             , id = options.id
                             , revision = options.revision
@@ -237,19 +238,13 @@ update env msg model =
                                 ( modal, closing ) =
                                     Modal.close model.modal
                             in
-                            ( { model | form = state, pending = Nothing, modal = modal, sequence = model.sequence + 1, sent = Just outcome.record }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closing ], Sent )
+                            ( { model | form = state, pending = Nothing, modal = modal, wish = Wish.next model.wish, sent = Just outcome.record }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closing ], Sent )
 
                         Err failure ->
-                            -- A lost answer keeps the command id, so a second press sends the same command.
                             ( { model
                                 | form = state
                                 , pending = Nothing
-                                , sequence =
-                                    if failure.status == 0 then
-                                        model.sequence
-
-                                    else
-                                        model.sequence + 1
+                                , wish = Wish.settle (Err failure) model.wish
                               }
                             , Cmd.map FormMsg cmd
                             , signedOut failure

@@ -23,11 +23,12 @@ module Api.Sourcing exposing
 two pages, the last offers for a product and the commands of the two forms.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Event, Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Money as Money exposing (Money)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 
 
@@ -303,7 +304,7 @@ amount key =
 
 {-| `create` without an id, else `edit`. The command id is also the Idempotency-Key.
 -}
-send : (String -> String) -> String -> { key : String, id : String, revision : Int, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> String -> { key : String, id : String, revision : Int, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope kind command toMsg =
     let
         ( path, action ) =
@@ -313,15 +314,12 @@ send scope kind command toMsg =
             else
                 ( kind ++ "/" ++ command.id ++ "/commands", "edit" )
     in
-    Api.command command.key
+    Api.repeatable command.key
         (scope path)
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg
 

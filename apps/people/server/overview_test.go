@@ -7,17 +7,17 @@ func TestAuditSearchPreferences(t *testing.T) {
 	if got := r.employee.get("/api/audit"); got.status != 403 {
 		t.Fatalf("employee read the audit log: %d", got.status)
 	}
-	prefs := r.employee.write("PUT", "/api/me/preferences", preferences{"nb", "dark", "compact"})
+	prefs := r.employee.write("PUT", "/api/preferences", preferences{"nb", "dark", "compact"})
 	if prefs.status != 200 {
 		t.Fatalf("preferences: %d %v", prefs.status, prefs.body)
 	}
-	if got := r.employee.write("PUT", "/api/me/preferences", preferences{"nb", "dark", "normal"}); got.status != 200 {
+	if got := r.employee.write("PUT", "/api/preferences", preferences{"nb", "dark", "normal"}); got.status != 200 {
 		t.Fatalf("density normal: %d %v", got.status, got.body)
 	}
 	if got := r.employee.get("/api/me"); got.body["preferences"].(map[string]any)["locale"] != "nb" {
 		t.Fatalf("preferences were not stored: %v", got.body)
 	}
-	if got := r.employee.write("PUT", "/api/me/preferences", preferences{"xx", "neon", "huge"}); got.status != 422 || fieldOf(got, "locale") == "" || fieldOf(got, "mode") == "" || fieldOf(got, "density") == "" {
+	if got := r.employee.write("PUT", "/api/preferences", preferences{"xx", "neon", "huge"}); got.status != 422 || fieldOf(got, "locale") == "" || fieldOf(got, "mode") == "" || fieldOf(got, "density") == "" {
 		t.Fatalf("invalid preferences: %d %v", got.status, got.body)
 	}
 	log := r.hr.get("/api/audit?entity=preferences")

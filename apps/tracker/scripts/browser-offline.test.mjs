@@ -265,12 +265,12 @@ test('a lost connection is told in Norwegian to who reads Norwegian (tracker-g1-
   try {
     const english = '/The connection was|Can.t reach|could not be/.test(document.body.innerText)';
     const steps = [
-      ['/issues', 'main tbody tr', 'Forbindelsen ble brutt.', async () => { await page.click('[id^=issues-rowmenu-][id$=-trigger]'); await page.wait('!!document.querySelector("[role=menuitem]")', 'the menu'); await page.click('[role=menuitem]', 'Tildel meg'); }],
-      ['/issues/WEB-14', '#issue-priority', 'Ikke lagret: Forbindelsen ble brutt.', async () => { await page.click('#issue-priority'); await page.click('[role=option]:not([aria-selected=true])'); }],
-      ['/issues/WEB-15', '#issue-thread-draft', 'Forbindelsen ble brutt.', async () => { await page.text('#issue-thread-draft', 'Uten nett'); await page.click('main button', 'Publiser kommentar'); }],
-      ['/projects/WEB/settings/labels', '#label-name', 'Forbindelsen ble brutt.', async () => { await page.text('#label-name', 'ny'); await page.click('#label-add'); }],
-      ['/projects/WEB/workflow', '#status-name', 'Forbindelsen ble brutt.', async () => { await page.text('#status-name', 'Venter'); await page.click('#workflow-save'); }],
-      ['/triage', '#triage-accept', 'Forbindelsen ble brutt.', () => page.click('#triage-accept')],
+      ['/issues', 'main tbody tr', 'Kunne ikke nå serveren.', async () => { await page.click('[id^=issues-rowmenu-][id$=-trigger]'); await page.wait('!!document.querySelector("[role=menuitem]")', 'the menu'); await page.click('[role=menuitem]', 'Tildel meg'); }],
+      ['/issues/WEB-14', '#issue-priority', 'Ikke lagret: Kunne ikke nå serveren.', async () => { await page.click('#issue-priority'); await page.click('[role=option]:not([aria-selected=true])'); }],
+      ['/issues/WEB-15', '#issue-thread-draft', 'Kunne ikke nå serveren.', async () => { await page.text('#issue-thread-draft', 'Uten nett'); await page.click('main button', 'Publiser kommentar'); }],
+      ['/projects/WEB/settings/labels', '#label-name', 'Kunne ikke nå serveren.', async () => { await page.text('#label-name', 'ny'); await page.click('#label-add'); }],
+      ['/projects/WEB/workflow', '#status-name', 'Kunne ikke nå serveren.', async () => { await page.text('#status-name', 'Venter'); await page.click('#workflow-save'); }],
+      ['/triage', '#triage-accept', 'Kunne ikke nå serveren.', () => page.click('#triage-accept')],
       ['/issues/new', '#issue-title', 'Ingen kontakt med tjenesten', async () => { await page.text('#issue-title', 'Uten nett'); await page.click('#issue-save'); }],
     ];
     for (const [route, control, said, act] of steps) {

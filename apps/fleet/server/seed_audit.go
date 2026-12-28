@@ -32,21 +32,23 @@ func (sd *seeder) seedAudit() {
 		SELECT MIN(s.starts_at,?),u.id,u.name,'shift.confirm','shift',s.id,'Confirmed shift of '||dr.name,'{}','' FROM shifts s JOIN drivers dr ON dr.id=s.driver_id JOIN depots d ON d.id=s.depot_id `+who+`
 		WHERE s.status='confirmed' AND s.starts_at>=?`, stamp(localInstant(addDays(sd.today, -1), 900)), stamp(localInstant(cut, 0)))
 
-	// Notifications: open and acknowledged exceptions are unread, older ones read.
+	// Notifications: open and acknowledged exceptions are unread, older ones read, and Dana is told of
+	// the drafts without a driver. The rows are written from the oldest on, since the id is the order of
+	// the inbox.
 	limit := 12
 	if sd.spec.name == "full" {
 		limit = 150
 	}
-	for _, p := range []struct{ email, depots string }{{"dana@fleet.test", "('OSL','KRS')"}, {"bjorn@fleet.test", "('BGO','SVG')"}} {
-		sd.exec(fmt.Sprintf(`INSERT INTO notifications(user_id,kind,entity,entity_id,title,body,at,read_at)
-			SELECT u.id,'exception','exception',e.id,e.number||' '||e.kind,COALESCE(o.number,r.code,''),e.opened_at,
+	told := func(depots string) string {
+		return fmt.Sprintf(`SELECT * FROM (SELECT u.id,e.opened_at AS at,'exception' AS kind,json_object('number',e.number,'code',e.kind,'ref',COALESCE(o.number,r.code,'')),'exception',e.id AS entity_id,
 			CASE WHEN e.status='resolved' THEN strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',e.opened_at,'+2 hours') END
 			FROM exceptions e JOIN depots d ON d.id=e.depot_id JOIN users u ON u.email=? LEFT JOIN orders o ON o.id=e.order_id LEFT JOIN routes r ON r.id=e.route_id
-			WHERE d.code IN %s ORDER BY (e.status<>'resolved') DESC, e.id DESC LIMIT %d`, p.depots, limit), p.email)
+			WHERE d.code IN %s ORDER BY (e.status<>'resolved') DESC, e.id DESC LIMIT %d)`, depots, limit)
 	}
-	sd.exec(`INSERT INTO notifications(user_id,kind,entity,entity_id,title,body,at,read_at)
-		SELECT u.id,'route','route',r.id,'Route '||r.code||' needs a driver','Draft with no driver',?,NULL FROM routes r JOIN users u ON u.email='dana@fleet.test'
-		WHERE r.planned_on=? AND r.driver_id IS NULL AND r.depot_id=?`, stamp(localInstant(sd.today, 540)), sd.today, sd.depots[0].id)
+	sd.exec(`INSERT INTO klar_notifications(user_id,at,kind,params,entity,entity_id,read_at) `+told("('OSL','KRS')")+` UNION ALL `+told("('BGO','SVG')")+` UNION ALL
+		SELECT u.id,?,'route',json_object('route',r.code,'state','needsDriver'),'route',r.id,NULL FROM routes r JOIN users u ON u.email='dana@fleet.test'
+		WHERE r.planned_on=? AND r.driver_id IS NULL AND r.depot_id=? ORDER BY at,kind,entity_id`,
+		"dana@fleet.test", "bjorn@fleet.test", stamp(localInstant(sd.today, 540)), sd.today, sd.depots[0].id)
 
 	// Each list's views are the array the client's SavedViews.encode writes (F22).
 	views := map[string]string{
@@ -55,7 +57,6 @@ func (sd *seeder) seedAudit() {
 		"exceptions": `[{"v":1,"name":"Open exceptions","rule":{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"status","operator":"is","values":["open"]}]},"note":"Exceptions nobody has resolved","default":false,"shared":false,"query":{"v":1,"search":"","sort":[{"column":"dueAt","descending":false}],"filters":[],"page":1,"pageSize":25},"key":null,"locked":false,"layout":null}]`,
 	}
 	for list, js := range views {
-		sd.exec("INSERT INTO saved_views(user_id,list,json,updated_at) SELECT id,?,?,? FROM users WHERE email='dana@fleet.test'",
-			list, js, stamp(localInstant(sd.today, 480)))
+		sd.exec("INSERT INTO klar_saved_views(user_id,list,views) SELECT id,?,? FROM users WHERE email='dana@fleet.test'", list, js)
 	}
 }

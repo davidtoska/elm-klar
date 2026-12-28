@@ -11,6 +11,7 @@ import Api.Ratings as Ratings
 import Context exposing (Context, Out(..))
 import Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
 import Klar.Format as Format
@@ -32,7 +33,7 @@ type alias State =
 
 
 type Msg
-    = Got String (Result Api.Failure (List Ratings.Agent))
+    = Got String (Result Remote.Problem (List Ratings.Agent))
     | TableMsg Table.Msg
     | OpenList String
     | Retry
@@ -63,9 +64,9 @@ update context msg state =
                         ( { state | agents = Remote.settle state.agents (Ok agents) }, Cmd.none, Nothing )
 
                     Err failure ->
-                        ( { state | agents = Remote.settle state.agents (Err failure.problem) }
+                        ( { state | agents = Remote.settle state.agents (Err failure) }
                         , Cmd.none
-                        , if Api.expired failure then
+                        , if KlarApi.sessionEnded failure then
                             Just SessionEnded
 
                           else

@@ -57,8 +57,9 @@ func TestFlagOverrides(t *testing.T) {
 	if r := marte.send("DELETE", overridePath(key, "production", tid), nil); r.code != 200 || ts.count("flag_overrides") != before {
 		t.Errorf("delete: %d %s", r.code, r.body)
 	}
-	if r := marte.send("DELETE", overridePath(key, "production", tid), nil); r.code != 404 {
-		t.Errorf("delete twice: %d", r.code)
+	logged := ts.count("klar_audit")
+	if r := marte.send("DELETE", overridePath(key, "production", tid), nil); r.code != 200 || ts.count("klar_audit") != logged {
+		t.Errorf("delete twice: %d %s", r.code, r.body)
 	}
 	if ev := evalOf(t, marte, key, "production", tid); ev["reason"] == "override" {
 		t.Errorf("still overridden: %v", ev)

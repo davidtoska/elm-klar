@@ -11,8 +11,10 @@ import Api.Tickets as Tickets exposing (QueueInfo)
 import Context exposing (Context, Out(..))
 import Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Page.Reports.Agents as Agents
 import Page.Reports.Csat as Csat
@@ -45,7 +47,7 @@ type Msg
     | VolumeMsg Volume.Msg
     | CsatMsg Csat.Msg
     | AgentsMsg Agents.Msg
-    | GotQueues (Result Api.Failure (List QueueInfo))
+    | GotQueues (Result Remote.Problem (List QueueInfo))
 
 
 init : State
@@ -160,7 +162,7 @@ update context kind msg state =
         GotQueues (Err failure) ->
             ( state
             , Cmd.none
-            , if Api.expired failure then
+            , if KlarApi.sessionEnded failure then
                 Just SessionEnded
 
               else

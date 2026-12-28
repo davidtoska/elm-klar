@@ -6,11 +6,11 @@ query lives in the address, a filter on the class of the answer, and a `Drawer` 
 -}
 
 import Api
-import Api.Json as Json
 import Api.Requests as Requests exposing (Row)
 import Context exposing (Context, Out(..))
 import Copy.Requests as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
@@ -31,6 +31,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import Url.Builder
 
@@ -48,12 +49,12 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered Int ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | Answered Int ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | Open Row
     | DrawerMsg Drawer.Msg
     | ViewerMsg JsonViewer.Msg
     | CloseDrawer
-    | GotDetail String (Result Api.Failure Requests.Detail)
+    | GotDetail String (Result Remote.Problem Requests.Detail)
 
 
 init : Model
@@ -101,11 +102,11 @@ update context msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                            follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                     Ok answer ->
                         follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -118,15 +119,9 @@ update context msg model =
             ( { model | drawer = drawer, openId = Just row.id, detail = Remote.Loading, viewer = JsonViewer.expandAll model.viewer }
             , Cmd.batch
                 [ Cmd.map DrawerMsg cmd
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "GET"
-                    , path = Url.Builder.absolute [ "api", "tenants", String.fromInt model.tenantId, "api-requests", row.id ] []
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Requests.detailDecoder
-                    , toMsg = GotDetail row.id
-                    }
+                , Transport.send (Settings.locale context.settings)
+                    (KlarApi.get (Url.Builder.absolute [ "api", "tenants", String.fromInt model.tenantId, "api-requests", row.id ] []) Requests.detailDecoder)
+                    (GotDetail row.id)
                 ]
             , []
             )
@@ -162,11 +157,11 @@ update context msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
 
 follow : Context -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, List Out )
@@ -191,15 +186,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl path (Requests.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Requests.decoder
-                        , toMsg = Answered model.tenantId request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl path (Requests.listParams (fields locale) request) request) (KlarApi.pageDecoder Requests.decoder))
+                        (Answered model.tenantId request)
                 )
                 step.requests
         )

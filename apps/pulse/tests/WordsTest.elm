@@ -9,16 +9,24 @@ import Copy.Admin as Admin
 import Copy.Incidents as Incidents
 import Copy.OnCall as OnCall
 import Copy.Paging as Paging
-import Dict
 import Expect
+import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
 import Test exposing (Test, describe, test)
 import Ui
 
 
-failure : Api.Failure
-failure =
-    { status = 422, code = "validation", message = "Some fields need attention.", fields = Dict.fromList [ ( "q", "Unknown key: levle" ) ], current = Nothing }
+{-| What a page tells about a refusal with this answer.
+-}
+refusal : String -> String
+refusal body =
+    case (KlarApi.get "/api/x" D.value).read (KlarApi.Answered 422 body) of
+        Err problem ->
+            Api.explain Locale.en problem
+
+        Ok _ ->
+            "not a refusal"
 
 
 hit : Search.Hit
@@ -30,9 +38,9 @@ suite : Test
 suite =
     describe "Words"
         [ test "a refusal names the field's fault, not that a field needs attention" <|
-            \_ -> Expect.equal "Unknown key: levle" (Api.sentence failure)
+            \_ -> Expect.equal "Unknown key: levle" (refusal """{"code":"validation","message":"Some fields need attention.","fields":{"q":"Unknown key: levle"}}""")
         , test "a refusal without a field is the server's sentence" <|
-            \_ -> Expect.equal "Some fields need attention." (Api.sentence { failure | fields = Dict.empty })
+            \_ -> Expect.equal "Some fields need attention." (refusal """{"code":"validation","message":"Some fields need attention."}""")
         , test "a search hit is told in the words of its page" <|
             \_ ->
                 Expect.equal [ "INC-1000 · SEV1 · Resolved", "INC-1000 · SEV1 · Løst", "INC-1000 · Publisert", "Kritisk" ]

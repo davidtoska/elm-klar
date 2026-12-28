@@ -5,7 +5,7 @@ gender, women's pay in percent of men's as a chart, the CSV and the printed vers
 printed page (`Page.PrintEquality`) shares this model.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Equality as Equality exposing (Report)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -31,7 +31,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Maybe Int) (Result Failure Report)
+    = Got (Maybe Int) (Result Remote.Problem Report)
     | YearMsg (Select.Msg Int)
     | TableMsg Table.Msg
     | Download Int
@@ -55,7 +55,7 @@ update ctx msg model =
         Got year result ->
             if year == model.year then
                 ( { model
-                    | report = Ui.settle model.report result
+                    | report = Remote.settle model.report result
                     , select =
                         case result of
                             Ok report ->

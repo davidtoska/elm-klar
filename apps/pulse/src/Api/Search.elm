@@ -3,12 +3,13 @@ module Api.Search exposing (Answer, Hit, Kind(..), hitDetail, hitRoute, request)
 {-| `GET /api/search?q=`: up to ten services, incidents, postmortems and alert rules; a list the role may not read is absent.
 -}
 
-import Api exposing (Failure)
+import Api
 import Copy.Alerts as Alerts
 import Copy.Incidents as Incidents
 import Copy.Postmortems as Postmortems
 import Json.Decode as D
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Route exposing (Route)
 import Url.Builder
 
@@ -33,7 +34,7 @@ type alias Answer =
     }
 
 
-request : Locale -> String -> (Result Failure Answer -> msg) -> Cmd msg
+request : Locale -> String -> (Result Remote.Problem Answer -> msg) -> Cmd msg
 request locale text toMsg =
     Api.get locale ("/search" ++ Url.Builder.toQuery [ Url.Builder.string "q" text ]) decoder toMsg
 

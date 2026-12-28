@@ -6,7 +6,6 @@ number, dates, KID and bank account, the lines, the VAT per rate and the total. 
 asks Main to call `window.print()` through the `printPage` port; it is left out of the printed page.
 -}
 
-import Api
 import Api.Customers
 import Api.Invoices
 import Copy.Invoice as C
@@ -36,9 +35,9 @@ type alias Model =
 
 
 type Msg
-    = GotInvoice (Result Api.Failure Api.Invoices.Invoice)
-    | GotCustomer (Result Api.Failure Api.Customers.Detail)
-    | GotCompany (Result Api.Failure Api.Invoices.Company)
+    = GotInvoice (Result Remote.Problem Api.Invoices.Invoice)
+    | GotCustomer (Result Remote.Problem Api.Customers.Detail)
+    | GotCompany (Result Remote.Problem Api.Invoices.Company)
     | PrintClicked
     | Reload
 

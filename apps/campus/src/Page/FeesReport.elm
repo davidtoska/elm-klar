@@ -4,7 +4,6 @@ module Page.FeesReport exposing (Model, Msg, init, update, view)
 currency at a time, since two are never added. The chart and the table read the same rows.
 -}
 
-import Api
 import Api.Billing as Data exposing (Report)
 import Context exposing (Context)
 import Copy.Fees as Words
@@ -32,7 +31,7 @@ type alias Model =
 
 
 type Msg
-    = Got String (Result Api.Failure Report)
+    = Got String (Result Remote.Problem Report)
     | In String
     | Retry
     | TableMsg Table.Msg

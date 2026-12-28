@@ -4,7 +4,6 @@ module Page.MessageDetail exposing (Model, Msg, init, update, view, viewMessage)
 the recipients with the time they read it. Nothing on this page changes the message.
 -}
 
-import Api
 import Api.Messages as Messages exposing (Message, Recipient)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -33,7 +32,7 @@ type alias Model =
 
 
 type Msg
-    = GotRecipients (Result Api.Failure (List Recipient))
+    = GotRecipients (Result Remote.Problem (List Recipient))
     | Reload
     | TableMsg Table.Msg
 

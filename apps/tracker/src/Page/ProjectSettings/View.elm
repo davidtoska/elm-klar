@@ -4,7 +4,7 @@ module Page.ProjectSettings.View exposing (body, deleteLabelId, removeMemberId, 
 take the keyboard back.
 -}
 
-import Api exposing (Failure, Label, ProjectDetail)
+import Api exposing (Label, ProjectDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Admin as CopyAdmin

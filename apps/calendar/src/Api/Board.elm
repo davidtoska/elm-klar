@@ -5,12 +5,13 @@ rooms, only their bookings), `GET api/room-requests` and
 `POST api/room-requests/<cal>/<id>/decide`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Occurrences as Served exposing (Occurrence)
 import Api.Rooms exposing (Room)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -68,7 +69,7 @@ type alias Request =
     }
 
 
-board : Query -> (Result Failure Board -> msg) -> Cmd msg
+board : Query -> (Result Problem Board -> msg) -> Cmd msg
 board query =
     read
         ([ Builder.string "date" (Date.toIso query.date)
@@ -90,14 +91,16 @@ board query =
 
 {-| The day of one room.
 -}
-roomDay : { room : String, date : Date, zone : String } -> (Result Failure Board -> msg) -> Cmd msg
+roomDay : { room : String, date : Date, zone : String } -> (Result Problem Board -> msg) -> Cmd msg
 roomDay query =
     read [ Builder.string "date" (Date.toIso query.date), Builder.string "zone" query.zone, Builder.string "room" query.room ]
 
 
-read : List Builder.QueryParameter -> (Result Failure Board -> msg) -> Cmd msg
+read : List Builder.QueryParameter -> (Result Problem Board -> msg) -> Cmd msg
 read query =
-    Api.call { method = "GET", path = Builder.relative [ "api", "rooms", "board" ] query, key = Nothing, body = Nothing } boardDecoder
+    Api.get
+        (Builder.relative [ "api", "rooms", "board" ] query)
+        boardDecoder
 
 
 boardDecoder : Decoder Board
@@ -126,14 +129,10 @@ requestsPage =
     50
 
 
-requests : Int -> (Result Failure { items : List Request, total : Int } -> msg) -> Cmd msg
+requests : Int -> (Result Problem { items : List Request, total : Int } -> msg) -> Cmd msg
 requests page =
-    Api.call
-        { method = "GET"
-        , path = Builder.relative [ "api", "room-requests" ] [ Builder.int "page" page, Builder.int "pageSize" requestsPage ]
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "room-requests" ] [ Builder.int "page" page, Builder.int "pageSize" requestsPage ])
         (Decode.map2 (\items total -> { items = items, total = total })
             (Decode.field "items" (Decode.list requestDecoder))
             (Decode.field "total" Decode.int)
@@ -169,9 +168,11 @@ requestDecoder =
 
 {-| The decision as a request; `roomId` is the other room of a move, else empty.
 -}
-decide : Request -> { decision : String, reason : String, roomId : String } -> { path : String, body : Encode.Value }
+decide : Request -> { decision : String, reason : String, roomId : String } -> Api.Write Int
 decide request answer =
-    { path = Builder.relative [ "api", "room-requests", request.calendarId, request.eventId, "decide" ] []
+    { method = "POST"
+    , decoder = Decode.field "declined" Decode.int
+    , path = Builder.relative [ "api", "room-requests", request.calendarId, request.eventId, "decide" ] []
     , body =
         Encode.object
             [ ( "decision", Encode.string answer.decision )
@@ -184,18 +185,14 @@ decide request answer =
 
 {-| The rooms of the same site that are free then and have a seat for everybody.
 -}
-freeRooms : Request -> (Result Failure (List Room) -> msg) -> Cmd msg
+freeRooms : Request -> (Result Problem (List Room) -> msg) -> Cmd msg
 freeRooms request =
-    Api.call
-        { method = "GET"
-        , path =
-            Builder.relative [ "api", "rooms", "free" ]
-                [ Builder.int "from" request.startMs
-                , Builder.int "to" request.endMs
-                , Builder.int "seats" request.people
-                , Builder.string "site" request.siteId
-                ]
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "rooms", "free" ]
+            [ Builder.int "from" request.startMs
+            , Builder.int "to" request.endMs
+            , Builder.int "seats" request.people
+            , Builder.string "site" request.siteId
+            ]
+        )
         (Decode.field "items" (Decode.list Api.Rooms.roomDecoder))

@@ -56,6 +56,7 @@ type problemBody struct {
 	Fields        map[string]string `json:"fields"`
 	Current       any               `json:"current"`
 	ChangedFields []string          `json:"changedFields"`
+	Matches       int               `json:"matches"`
 }
 
 // The seed is built once per binary and size into a template file; each test gets a copy.

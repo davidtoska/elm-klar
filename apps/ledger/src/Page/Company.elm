@@ -5,7 +5,6 @@ amount from which a bill needs two approvals. A save on a record someone else ch
 `ConflictResolver` over all the fields; `isDirty` feeds the application's `LeaveGuard`.
 -}
 
-import Api
 import Api.Json exposing (nokMoney, req)
 import Copy
 import Copy.Customers as Words
@@ -15,6 +14,7 @@ import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
@@ -244,16 +244,16 @@ type alias Model =
     , form : Form.State ()
     , latest : Maybe Company
     , conflict : ConflictResolver.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Company)
+    = Got (Result Remote.Problem Company)
     | Reload
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Company)
+    | Saved Submission.Ticket (KlarApi.Reply Company)
     | ConflictMsg ConflictResolver.Msg
     | Merged
 
@@ -264,7 +264,7 @@ init seed =
       , form = Form.init form
       , latest = Nothing
       , conflict = ConflictResolver.init "company-conflict"
-      , keys = Api.initKeys (seed ++ "-company")
+      , keys = KlarApi.keys (seed ++ "-company")
       }
     , load
     )
@@ -325,31 +325,33 @@ update settings msg model =
                     attempt =
                         Form.submit locale form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
                     version =
                         Remote.toMaybe model.company |> Maybe.map .version |> Maybe.withDefault 0
 
                     send r =
-                        Api.requestIn locale
-                            { method = "PUT", path = "/api/company", key = key, body = Just (encode version r.values), decoder = decoder, toMsg = Saved r.ticket }
+                        Ui.write locale { method = "PUT", url = "/api/company", body = Just (encode version r.values) } decoder (Saved r.ticket) model.keys
+
+                    ( keys, sent ) =
+                        Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
                 in
                 ( { model | form = attempt.state, keys = keys, latest = Nothing, conflict = ConflictResolver.reset model.conflict }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> S.saved locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> S.saved locale) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 next =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok saved ->
@@ -358,8 +360,8 @@ update settings msg model =
                 Err failure ->
                     ( { next
                         | latest =
-                            if failure.status == 409 then
-                                Api.current decoder failure
+                            if Remote.kind failure == Remote.conflict then
+                                Remote.extension "current" decoder failure
 
                             else
                                 Nothing

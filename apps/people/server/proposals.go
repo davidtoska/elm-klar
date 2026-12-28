@@ -118,7 +118,7 @@ func (s *Server) changeRequestFor(q *req, db DB, id int64) (*changeRequest, erro
 		if pending && !mine {
 			if _, err := s.scheduleChange(q, db, e, c.payload.Change, true); err != nil {
 				var problem *apiErr
-				if !errors.As(localized(q.R, err), &problem) {
+				if !errors.As(localized(norwegian(q), err), &problem) {
 					return nil, err
 				}
 				c.Problem = problemText(problem)
@@ -524,7 +524,7 @@ func (s *Server) applyRequest(q *req, db DB, c *changeRequest, now string) error
 	in := *c.payload.Change
 	if _, err := s.scheduleChange(q, db, e, &in, false); err != nil {
 		var problem *apiErr
-		if errors.As(localized(q.R, err), &problem) {
+		if errors.As(localized(norwegian(q), err), &problem) {
 			return httpErr(409, problem.Code, problemText(problem))
 		}
 		return err

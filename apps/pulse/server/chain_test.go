@@ -5,6 +5,8 @@ import (
 	"math/rand/v2"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The chain of plan 5.4 (S17): alerts open incidents, people are paged, nobody answering escalates.
@@ -58,7 +60,7 @@ func TestAlertOpensIncident(t *testing.T) {
 	if k := x.scalar(`SELECT COUNT(*) FROM incident_events e JOIN incidents i ON i.id=e.incident_id WHERE i.number=? AND e.kind='alert'`, n); k < 1 {
 		t.Fatal("no alert event")
 	}
-	if k := x.scalar(`SELECT COUNT(*) FROM notifications WHERE kind='page' AND entity_id=? AND user_id=(SELECT id FROM users WHERE name='Aisha Rahman')`, fmt.Sprint(n)); k != 1 {
+	if k := x.scalar(`SELECT COUNT(*) FROM klar_notifications WHERE kind='page' AND entity='incident' AND entity_id=? AND user_id=(SELECT id FROM users WHERE name='Aisha Rahman')`, n); k != 1 {
 		t.Fatalf("notifications %d", k)
 	}
 	// the person's session and /changes know about the page
@@ -263,10 +265,79 @@ func TestOverviewMe(t *testing.T) {
 	if len(items) == 0 || list["unread"].(float64) < 1 {
 		t.Fatalf("notifications: %v", list)
 	}
-	id := int64(items[0].(map[string]any)["id"].(float64))
-	expect(t, x.send("engineer", "POST", "/api/notifications/read", map[string]any{}), 200)
-	expect(t, x.send("viewer", "POST", fmt.Sprintf("/api/notifications/%d/dismiss", id), map[string]any{}), 404)
-	expect(t, x.send("engineer", "POST", fmt.Sprintf("/api/notifications/%d/dismiss", id), map[string]any{}), 200)
+	newest := items[0].(map[string]any)
+	params, _ := newest["params"].(map[string]any)
+	if newest["kind"] != "page" || newest["entity"] != "incident" || newest["entityId"] != float64(n) || params["incident"] != incidentLabel(n) || params["subject"] == "" || params["body"] != nil {
+		t.Fatalf("the newest notice: %v", newest)
+	}
+	if m["unreadNotifications"] != list["unread"] || m["newestNotification"] != newest["id"] {
+		t.Fatalf("overview/me says %v and %v, the inbox %v and %v", m["unreadNotifications"], m["newestNotification"], list["unread"], newest["id"])
+	}
+	ids := map[string]any{"ids": []any{newest["id"]}}
+	x.login("viewer") // signing in writes its row before the count
+	audited := x.count("klar_audit")
+	// Somebody else's notice is ignored, whatever is asked for it.
+	for _, what := range []string{"read", "dismiss"} {
+		other := asMap(t, x.send("viewer", "POST", "/api/notifications/"+what, ids))
+		if len(other["items"].([]any)) != 0 {
+			t.Fatalf("%s as another person: %v", what, other)
+		}
+	}
+	if again := asMap(t, x.get("engineer", "/api/notifications")); again["unread"] != list["unread"] || len(again["items"].([]any)) != len(items) {
+		t.Fatalf("another person changed the inbox: %v", again)
+	}
+	if read := asMap(t, x.send("engineer", "POST", "/api/notifications/read", ids)); read["unread"] != list["unread"].(float64)-1 || len(read["items"].([]any)) != len(items) {
+		t.Fatalf("read: %v", read)
+	}
+	if left := asMap(t, x.send("engineer", "POST", "/api/notifications/dismiss", ids)); len(left["items"].([]any)) != len(items)-1 {
+		t.Fatalf("dismissed: %v", left)
+	}
+	if n := x.count("klar_audit"); n != audited {
+		t.Errorf("reading and dismissing wrote %d audit rows", n-audited)
+	}
+}
+
+// Both polls say how many notices are unread and which is the newest, also when nothing was written since
+// the last one: a mark in another session changes them.
+func TestPollsFollowTheInbox(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	lead := x.idOf("Marcus Lindqvist")
+	poll := func() (unread, newest int64) {
+		t.Helper()
+		changes := asMap(t, x.get("lead", fmt.Sprintf("/api/changes?since=%d", x.scalar(`SELECT MAX(id) FROM klar_audit`))))
+		me := asMap(t, x.get("lead", "/api/overview/me"))
+		if changes["unread"] != me["unreadNotifications"] || changes["newestNotification"] != me["newestNotification"] || me["newestNotification"] == nil {
+			t.Fatalf("changes %v, me %v", changes, me)
+		}
+		return int64(me["unreadNotifications"].(float64)), int64(me["newestNotification"].(float64))
+	}
+	x.login("lead")
+	unread, seeded := poll()
+	if unread != 1 || seeded == 0 {
+		t.Fatalf("the seed's notice: %d %d", unread, seeded)
+	}
+	if err := klar.Notify(x.store.db, testNow, klar.Notification{Kind: "page"}, lead); err != nil {
+		t.Fatal(err)
+	}
+	unread, newest := poll()
+	if unread != 2 || newest <= seeded {
+		t.Fatalf("a new notice: %d %d", unread, newest)
+	}
+	first := x.cookies["lead"]
+	delete(x.cookies, "lead")
+	expect(t, x.send("lead", "POST", "/api/notifications/read", map[string]any{"ids": []int64{newest}}), 200)
+	if x.cookies["lead"] == first {
+		t.Fatal("not another session")
+	}
+	x.cookies["lead"] = first
+	if unread, same := poll(); unread != 1 || same != newest {
+		t.Fatalf("after the mark: %d %d", unread, same)
+	}
+	expect(t, x.send("lead", "POST", "/api/notifications/dismiss", map[string]any{"ids": []int64{newest}}), 200)
+	if unread, older := poll(); unread != 1 || older != seeded {
+		t.Fatalf("after the dismissal: %d %d", unread, older)
+	}
 }
 
 func TestThreeHundredSteps(t *testing.T) {

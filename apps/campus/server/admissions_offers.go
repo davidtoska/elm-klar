@@ -66,8 +66,9 @@ func (s *Server) documentsPut(c *Ctx) (any, error) {
 // Waitlisted with a score, in one intake and level, and there must be a place for each.
 func (s *Server) bulkOffer(c *Ctx) (any, error) {
 	var in struct {
-		IDs  []int64 `json:"ids"`
-		Note string  `json:"decisionNote"`
+		IDs      []int64 `json:"ids"`
+		Versions []int64 `json:"versions"` // of the applicants the person looked at, in the same order; may be left out
+		Note     string  `json:"decisionNote"`
 	}
 	if err := c.Decode(&in); err != nil {
 		return nil, err
@@ -76,6 +77,9 @@ func (s *Server) bulkOffer(c *Ctx) (any, error) {
 	v := c.Fields()
 	if len(in.IDs) == 0 || len(in.IDs) > maxBoardCards {
 		v.Add("ids", "Choose 1 to 200 applicants.", "Velg 1 til 200 søkere.")
+	}
+	if len(in.Versions) > 0 && len(in.Versions) != len(in.IDs) {
+		v.Add("versions", "Give one version for each applicant.", "Oppgi én versjon for hver søker.")
 	}
 	if in.Note == "" {
 		v.Add("decisionNote", "Say why the places are offered.", "Skriv hvorfor plassene tilbys.")
@@ -87,7 +91,7 @@ func (s *Server) bulkOffer(c *Ctx) (any, error) {
 	}
 	var list []application
 	seen := map[int64]bool{}
-	for _, id := range in.IDs {
+	for i, id := range in.IDs {
 		if seen[id] {
 			continue
 		}
@@ -100,6 +104,9 @@ func (s *Server) bulkOffer(c *Ctx) (any, error) {
 			from := stageName(p.Stage)
 			return nil, c.Fail(409, "invalidTransition", fmt.Sprintf("%s is in %s; only Interview and Waitlisted can be offered a place.", p.name(), from[0]),
 				fmt.Sprintf("%s står i %s; bare Intervju og Venteliste kan få tilbud.", p.name(), from[1]))
+		}
+		if len(in.Versions) > 0 && in.Versions[i] != p.Version {
+			return nil, changedFirst(c, "application", p)
 		}
 		if p.Score == nil {
 			return nil, c.Invalid("ids", p.name()+" has no score yet.", p.name()+" har ingen poengsum ennå.")

@@ -17,6 +17,7 @@ import Html.Events
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
@@ -28,6 +29,7 @@ import Klar.StatusPage as StatusPage
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 import Url
 
 
@@ -38,19 +40,19 @@ type alias Model =
     , password : PasswordInput.State
     , repeat : PasswordInput.State
     , submitting : Bool
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , mismatch : Bool
     }
 
 
 type Msg
-    = GotPreview String (Result Api.Failure Preview)
+    = GotPreview String (Result Remote.Problem Preview)
     | Retry
     | NameChanged String
     | PasswordMsg PasswordInput.Msg
     | RepeatMsg PasswordInput.Msg
     | Submit
-    | Got (Result Api.Failure Api.Session.Session)
+    | Got (Result Remote.Problem Api.Session.Session)
     | Ignored
 
 
@@ -76,15 +78,7 @@ path token =
 -}
 load : Settings -> String -> Cmd Msg
 load settings token =
-    Api.request
-        { locale = Settings.locale settings
-        , method = "GET"
-        , path = path token
-        , key = ""
-        , body = Nothing
-        , decoder = Invitations.previewDecoder
-        , toMsg = GotPreview token
-        }
+    Transport.send (Settings.locale settings) (KlarApi.get (path token) Invitations.previewDecoder) (GotPreview token)
 
 
 {-| The session the accept answered with is the third part.
@@ -101,7 +95,7 @@ update settings msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | preview = Remote.settle model.preview (Result.mapError Api.toProblem result) }, Cmd.none, Nothing )
+                ( { model | preview = Remote.settle model.preview result }, Cmd.none, Nothing )
 
         Retry ->
             ( { model | preview = Remote.refresh model.preview }, load settings model.token, Nothing )
@@ -132,21 +126,16 @@ update settings msg model =
 
             else
                 ( { model | submitting = True, failure = Nothing, mismatch = False }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = path model.token
-                    , key = "accept"
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "name", Encode.string model.name )
-                                , ( "password", Encode.string (PasswordInput.value model.password) )
-                                ]
-                            )
-                    , decoder = Api.Session.sessionDecoder
-                    , toMsg = Got
-                    }
+                , Transport.send locale
+                    (KlarApi.query (path model.token)
+                        (Encode.object
+                            [ ( "name", Encode.string model.name )
+                            , ( "password", Encode.string (PasswordInput.value model.password) )
+                            ]
+                        )
+                        Api.Session.sessionDecoder
+                    )
+                    Got
                 , Nothing
                 )
 
@@ -156,10 +145,10 @@ update settings msg model =
         Got (Err failure) ->
             let
                 refused =
-                    List.member failure.code [ "invitationUsed", "invitationExpired", "invitationRevoked", "notFound" ]
+                    List.member (KlarApi.code failure) [ "invitationUsed", "invitationExpired", "invitationRevoked", "notFound" ]
 
                 state =
-                    case failure.code of
+                    case KlarApi.code failure of
                         "invitationUsed" ->
                             "accepted"
 
@@ -271,7 +260,7 @@ form settings model preview =
             , case model.failure of
                 Just failure ->
                     if List.isEmpty (List.filterMap (\n -> fieldError n) [ "name", "password" ]) then
-                        Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] failure.message
+                        Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] (Api.message locale failure)
 
                     else
                         Html.text ""

@@ -11,9 +11,9 @@ import Api
 import Api.OnCall as OnCall exposing (Schedule, Shifts)
 import Context exposing (Context, Out(..))
 import Copy.OnCall as Copy
-import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.Ids as Ids
@@ -26,7 +26,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Page.Schedule.Override as Override
@@ -57,13 +56,13 @@ type alias Model =
     , view : View
     , override : Override.Model
     , saving : Maybe ( Int, TimeGrid.When )
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotSchedule (Result Api.Failure Schedule)
-    | GotShifts (Result Api.Failure Shifts)
+    = GotSchedule (Result Remote.Problem Schedule)
+    | GotShifts (Result Remote.Problem Shifts)
     | GridMsg TimeGrid.Msg
     | TableMsg Table.Msg
     | SetView View
@@ -73,7 +72,7 @@ type Msg
     | OpenNew
     | OpenEvent String
     | OverrideMsg Override.Msg
-    | Moved (Result Api.Failure OnCall.Override)
+    | Moved (KlarApi.Reply OnCall.Override)
     | Retry
 
 
@@ -95,9 +94,9 @@ init ctx id =
             , grid = grid
             , table = Table.init "schedule-shifts"
             , view = Week
-            , override = Override.init
+            , override = Override.init ctx.keySeed
             , saving = Nothing
-            , counter = 0
+            , keys = KlarApi.keys ctx.keySeed
             }
     in
     ( model
@@ -141,9 +140,9 @@ refetch ctx model =
     ( { model | shifts = Remote.refresh model.shifts }, fetch ctx model, [] )
 
 
-failed : Api.Failure -> List Out
+failed : Remote.Problem -> List Out
 failed failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -189,17 +188,15 @@ update ctx msg model =
                 Just ( eventId, when ) ->
                     case ( overrideOf model eventId, when ) of
                         ( Just o, TimeGrid.Timed t ) ->
-                            ( { moved | saving = Just ( o.id, when ), counter = model.counter + 1 }
-                            , Cmd.batch
-                                [ gridCmd
-                                , OnCall.updateOverride l
-                                    (ctx.keySeed ++ "-move-" ++ String.fromInt model.counter)
-                                    o.id
-                                    { userId = Maybe.map .id o.user |> Maybe.withDefault 0, startsAt = t.start, endsAt = t.end, reason = o.reason, version = o.version }
-                                    Moved
-                                ]
-                            , []
-                            )
+                            let
+                                ( keys, sent ) =
+                                    OnCall.updateOverride l
+                                        o.id
+                                        { userId = Maybe.map .id o.user |> Maybe.withDefault 0, startsAt = t.start, endsAt = t.end, reason = o.reason, version = o.version }
+                                        Moved
+                                        model.keys
+                            in
+                            ( { moved | saving = Just ( o.id, when ), keys = keys }, Cmd.batch [ gridCmd, sent ], [] )
 
                         _ ->
                             ( moved, gridCmd, [] )
@@ -211,14 +208,8 @@ update ctx msg model =
                     else
                         ( moved, gridCmd, [] )
 
-        Moved (Ok _) ->
-            refetch ctx { model | saving = Nothing } |> addOut (Notify Theme.Success (named "Override moved." "Vaktbyttet er flyttet." l))
-
-        Moved (Err failure) ->
-            ( { model | saving = Nothing }
-            , Cmd.none
-            , Notify Theme.Danger (problemText l failure) :: failed failure
-            )
+        Moved reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasMoved ctx l result { model | keys = keys })
 
         TableMsg inner ->
             let
@@ -280,6 +271,19 @@ update ctx msg model =
                 ( next, Cmd.map OverrideMsg cmd, outs )
 
 
+wasMoved : Context -> Locale -> Result Remote.Problem OnCall.Override -> Model -> ( Model, Cmd Msg, List Out )
+wasMoved ctx l result model =
+    case result of
+        Ok _ ->
+            refetch ctx { model | saving = Nothing } |> addOut (Notify Theme.Success (named "Override moved." "Vaktbyttet er flyttet." l))
+
+        Err failure ->
+            ( { model | saving = Nothing }
+            , Cmd.none
+            , Notify Theme.Danger (Api.explain l failure) :: failed failure
+            )
+
+
 opened : Model -> ( Override.Model, Cmd Override.Msg ) -> ( Model, Cmd Msg, List Out )
 opened model ( override, cmd ) =
     ( { model | override = override }, Cmd.map OverrideMsg cmd, [] )
@@ -305,20 +309,6 @@ endedOut ended =
 addOut : Out -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
 addOut out ( m, c, outs ) =
     ( m, c, out :: outs )
-
-
-problemText : Locale -> Api.Failure -> String
-problemText l failure =
-    case Dict.values failure.fields of
-        first :: _ ->
-            first
-
-        [] ->
-            if String.isEmpty failure.message then
-                named "The override was not moved." "Vaktbyttet ble ikke flyttet." l
-
-            else
-                failure.message
 
 
 overrideOf : Model -> String -> Maybe OnCall.Override

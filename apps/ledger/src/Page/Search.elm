@@ -5,7 +5,6 @@ row opens its record. The text lives in the address, so a reload and the palette
 item land here with the same answer.
 -}
 
-import Api
 import Api.Shell as Shell exposing (Hit)
 import Context exposing (Context)
 import Copy
@@ -36,7 +35,7 @@ type alias Model =
 type Msg
     = Typed String
     | Submit
-    | Got String (Result Api.Failure (List Hit))
+    | Got String (Result Remote.Problem (List Hit))
     | Retry
 
 

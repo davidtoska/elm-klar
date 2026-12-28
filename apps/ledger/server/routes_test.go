@@ -123,9 +123,9 @@ func TestReadOneNotification(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first := h.count(`SELECT MIN(id) FROM notifications WHERE user_id=? AND read_at IS NULL`, anna)
+	first := h.count(`SELECT MIN(id) FROM klar_notifications WHERE user_id=? AND read_at IS NULL`, anna)
 	unread := h.get("accountant", "/api/notifications").num("unread")
-	if r := h.send("accountant", "POST", fmt.Sprintf("/api/notifications/%d/read", first), nil); r.status != 200 || r.num("unread") != unread-1 {
+	if r := h.send("accountant", "POST", "/api/notifications/read", map[string]any{"ids": []int{first}}); r.status != 200 || r.num("unread") != unread-1 {
 		t.Fatalf("read: %d %v, %v were unread", r.status, r.body, unread)
 	}
 }

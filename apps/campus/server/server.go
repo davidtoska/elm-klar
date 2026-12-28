@@ -25,6 +25,13 @@ func handle(h handler) klar.Handler[*User] {
 	return func(c *klar.Ctx[*User]) (any, error) { return h(&Ctx{c}) }
 }
 
+// asItIs answers a press that finds things as it wants them: pressed again after its answer was lost, or
+// after a colleague did it. Nothing is changed, and nothing is told in the log.
+func (c *Ctx) asItIs(out any, err error) (any, error) {
+	c.NoAudit()
+	return out, err
+}
+
 // Store is the database outside a request: seeding and tests.
 type Store struct{ db *sql.DB }
 
@@ -57,6 +64,11 @@ func newServer(database string, now func() time.Time, demo bool, publicDir strin
 		return nil, err
 	}
 	s.app, s.store = app, &Store{app.DB()}
+	// What klar-go keeps for each person: its routes are PUT /api/preferences, /api/saved-views/{list}
+	// and /api/notifications, open to everybody who is signed in and always about themselves.
+	app.ServePreferences(nil)
+	app.ServeViews("students", "absence-log")
+	app.ServeNotifications()
 	s.routes()
 	return s, nil
 }

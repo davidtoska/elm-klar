@@ -23,13 +23,13 @@ import Klar.Link as Link
 import Klar.Menu as Menu
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote
-import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Tag as Tag
 import Klar.Text as Text
 import Lists
+import Page.ListViews as ListViews
 import Page.Orders.Bulk as Bulk
 import StatusRule
 import Ui
@@ -107,13 +107,7 @@ view config =
                 )
             ]
         , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
-            [ ServerList.viewSavedViews (config.toMsg << Lists.Table)
-                [ SavedViews.label (BulkWords.viewsLabel locale)
-                , SavedViews.remote (Remote.map (\_ -> []) config.page.views)
-                , SavedViews.onRetry (config.toMsg Lists.RetryViews)
-                , SavedViews.settings settings
-                ]
-                config.page.list
+            [ ListViews.view { label = BulkWords.viewsLabel, list = config.toMsg << Lists.Table, views = config.toMsg << Lists.ViewsMsg } settings config.page.views config.page.list
             , customerChip config
             , importChip config
             , failedOnChip config

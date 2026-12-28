@@ -5,7 +5,7 @@ module Page.ReviewCycleForm exposing (Model, Msg, init, isDirty, update, view)
 `GET /api/employees` for the same query, and the stored audience is read back as text.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Review as Review exposing (Cycle)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
@@ -13,6 +13,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
@@ -94,18 +95,18 @@ type alias Model =
     , asked : String
     , saved : String
     , conflict : Maybe (List Conflict.Change)
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | RulesMsg RuleBuilder.Msg
-    | GotCycle (Result Failure Cycle)
-    | GotDepartments (Result Failure (List Api.Department))
-    | GotCount String (Result Failure Int)
+    | GotCycle (Result Remote.Problem Cycle)
+    | GotDepartments (Result Remote.Problem (List Api.Department))
+    | GotCount String (Result Remote.Problem Int)
     | Save
-    | Replied Submission.Ticket (Result Failure Cycle)
+    | Replied Submission.Ticket (KlarApi.Reply Cycle)
     | RetryCount
     | NoOp
 
@@ -129,7 +130,7 @@ init ctx id =
             , asked = ""
             , saved = ""
             , conflict = Nothing
-            , writes = Api.noWrites
+            , keys = Context.keys ctx "review-cycle"
             }
     in
     ( model
@@ -218,14 +219,14 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, ended failure )
+                    ( { model | source = Remote.Failed failure }, Cmd.none, ended failure )
 
         GotCount asked result ->
             if asked /= model.asked then
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | count = Ui.settle model.count result }, Cmd.none, [] )
+                ( { model | count = Remote.settle model.count result }, Cmd.none, [] )
 
         RetryCount ->
             ( { model | count = Remote.refresh model.count }, askCount ctx model.asked, [] )
@@ -255,7 +256,7 @@ update ctx msg model =
                             payload =
                                 body (query ctx model) (Remote.toMaybe model.source |> Maybe.andThen identity) request.values
 
-                            ( method, path ) =
+                            ( method, url ) =
                                 case model.id of
                                     Just n ->
                                         ( "PUT", "/api/review-cycles/" ++ String.fromInt n )
@@ -263,36 +264,33 @@ update ctx msg model =
                                     Nothing ->
                                         ( "POST", "/api/review-cycles" )
 
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed "review-cycle" payload model.writes
+                            ( keys, cmd ) =
+                                Api.write (Ui.lang ctx) { method = method, url = url, body = Just payload } Review.cycleDecoder (Replied request.ticket) model.keys
                         in
-                        ( { model | form = attempt.state, writes = writes }
-                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Api.send (Ui.lang ctx) method path key payload Review.cycleDecoder (Replied request.ticket) ]
-                        , []
-                        )
+                        ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
                     ( Nothing, _ ) ->
                         ( { marked | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError KlarApi.submissionError) form model.form
             in
             case result of
                 Ok c ->
-                    ( { model | form = Form.markClean state, writes = writes, saved = model.asked }, Cmd.map FormMsg cmd, [ Go (Route.ReviewCycle c.id) ] )
+                    ( { model | form = Form.markClean state, keys = keys, saved = model.asked }, Cmd.map FormMsg cmd, [ Go (Route.ReviewCycle c.id) ] )
 
                 Err failure ->
-                    case ( Remote.toMaybe model.source |> Maybe.andThen identity, Api.current Review.cycleDecoder failure ) of
+                    case ( Remote.toMaybe model.source |> Maybe.andThen identity, Remote.extension "current" Review.cycleDecoder failure ) of
                         ( Just old, Just c ) ->
-                            conflicted ctx old c { model | form = state, writes = writes }
+                            conflicted ctx old c { model | form = state, keys = keys }
 
                         _ ->
-                            ( { model | form = state, writes = writes, conflict = Nothing }, Cmd.map FormMsg cmd, ended failure )
+                            ( { model | form = state, keys = keys, conflict = Nothing }, Cmd.map FormMsg cmd, ended failure )
 
         NoOp ->
             ( model, Cmd.none, [] )
@@ -357,9 +355,9 @@ conflicted ctx old c model =
         )
 
 
-ended : Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

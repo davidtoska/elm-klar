@@ -1,6 +1,9 @@
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"reflect"
+)
 
 // profile is what a person may change about themselves (PUT /api/me) and what the session
 // answer carries as `profile`.
@@ -77,6 +80,9 @@ func saveProfile(c *Ctx) (any, error) {
 	}
 	if err = f.Err(); err != nil {
 		return nil, err
+	}
+	if reflect.DeepEqual(in, before) {
+		return c.asItIs(in, nil)
 	}
 	off, err := json.Marshal(in.NotificationsOff)
 	if err != nil {

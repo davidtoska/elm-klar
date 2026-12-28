@@ -69,13 +69,13 @@ view model =
                 Html.map AcceptMsg (Page.AcceptInvitation.view model.settings model.accept)
 
             ( Route.Invite _, SignedIn _ ) ->
-                Page.AcceptInvitation.signedInView model.settings SignOutClicked
+                withToasts model (Page.AcceptInvitation.signedInView model.settings SignOutClicked)
 
             ( Route.SsoLogin _, SignedOut ) ->
                 Html.map ProviderMsg (Page.SsoLogin.view model.settings model.provider)
 
             ( Route.SsoLogin _, SignedIn _ ) ->
-                Page.SsoLogin.signedInView model.settings SignOutClicked
+                withToasts model (Page.SsoLogin.signedInView model.settings SignOutClicked)
 
             ( _, Checking ) ->
                 Layout.container [ Layout.maxWidth 420, Layout.padding 6 ]
@@ -95,6 +95,13 @@ view model =
                 viewShell model signedIn
         ]
     }
+
+
+{-| A page without the shell that offers a sign-out: one that failed is told in a toast here too.
+-}
+withToasts : Model -> Html Msg -> Html Msg
+withToasts model page =
+    Overlay.host { attributes = [], page = [ page ], overlays = [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ] }
 
 
 viewShell : Model -> Session -> Html Msg
@@ -122,7 +129,11 @@ viewShell model signedIn =
                 model.shell
             )
          , AppShell.actions
-            [ Html.map BellMsg (Bell.view model.settings model.bell)
+            [ if signedIn.impersonation == Nothing then
+                Html.map BellMsg (Bell.view model.settings model.bell)
+
+              else
+                Html.text ""
             , Live.button model.settings LiveToggled model.live
             ]
          , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts locale) model.shortcuts)
@@ -152,8 +163,13 @@ viewShell model signedIn =
          , AppShell.contentMaxWidth 1400
          , AppShell.overlays
             (List.map (Overlay.map PagesMsg) (Pages.overlays (contextOf model signedIn) model.route model.pages)
-                ++ [ Overlay.map BellMsg (Bell.overlay model.settings model.bell)
-                   , Palette.overlay (contextOf model signedIn) PaletteMsg PaletteRun model.palette
+                ++ (if signedIn.impersonation == Nothing then
+                        [ Overlay.map BellMsg (Bell.overlay model.settings model.bell) ]
+
+                    else
+                        []
+                   )
+                ++ [ Palette.overlay (contextOf model signedIn) PaletteMsg PaletteRun model.palette
                    , ShortcutHelp.view HelpMsg [ ShortcutHelp.title (ShellTexts.helpTitle locale), ShortcutHelp.settings model.settings ] (shortcuts locale) model.help
                    , Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts
                    , LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard

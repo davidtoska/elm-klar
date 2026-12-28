@@ -5,7 +5,6 @@ facts that matter at the door, then the later stops, then the recorded ones. Eac
 its own address (`/my-route/stops/:id`), where the outcome is recorded.
 -}
 
-import Api exposing (Failure)
 import Api.Driver as Driver exposing (Sheet, Stop)
 import Clock
 import Context exposing (Context)
@@ -24,7 +23,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.PageHeader as PageHeader
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -67,7 +66,7 @@ type alias Config msg =
     , onReload : msg
     , onMove : String -> msg
     , moving : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , outbox : Outbox.Model
     , onSendNow : msg
     , onDismiss : msg

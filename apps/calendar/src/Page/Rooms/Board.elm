@@ -6,7 +6,7 @@ another room or time through the same `Move` the calendar uses, so a meeting wit
 series asks first. A refusal lets the event spring back and says why.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Board as Board exposing (Board, Booking)
 import Api.EventEdit as EventEdit
 import Api.Occurrences as Served
@@ -17,6 +17,7 @@ import Dict
 import Discard
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CheckboxGroup as CheckboxGroup
 import Klar.Date as Date exposing (Date)
@@ -26,12 +27,13 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Pagination as Pagination
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.TextInput as TextInput
@@ -43,7 +45,6 @@ import Page.Rooms.Booking exposing (Draft, askOf, keyOf, mayBook, movable, newEv
 import Route
 import Time
 import Ui
-import WriteKey
 
 
 type alias Model =
@@ -65,13 +66,14 @@ type alias Model =
     , title : String
     , titleMissing : Bool
     , saving : Bool
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     , move : Move.Model
     }
 
 
 type Msg
-    = Got Int (Result Failure Board)
+    = Got Int (Result Problem Board)
     | Retry
     | GridMsg TimeGrid.Msg
     | SiteMsg (Select.Msg String)
@@ -87,13 +89,13 @@ type Msg
     | CloseDialog
     | TitleTyped String
     | Book
-    | Booked String (Result Failure EventEdit.Saved)
+    | Booked String (KlarApi.Reply EventEdit.Saved)
     | MoveMsg Move.Msg
     | Open String
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { site = ""
     , date = Date.fromEpochDay 0
     , floor = Nothing
@@ -112,8 +114,9 @@ init =
     , title = ""
     , titleMissing = False
     , saving = False
-    , keys = WriteKey.init "rooms-board"
-    , move = Move.init
+    , keys = KlarApi.keys (seed ++ "-rooms-board")
+    , openings = KlarApi.keys (seed ++ "-rooms-board-dialog")
+    , move = Move.init (seed ++ "-rooms")
     }
 
 
@@ -228,7 +231,7 @@ update ctx msg model =
                         result |> Result.map .site |> Result.withDefault model.site
                 in
                 ( { model
-                    | board = Remote.settle model.board (Result.mapError Api.toProblem result)
+                    | board = Remote.settle model.board result
                     , site = site
                     , siteSelect = Select.setValue (Just site) model.siteSelect
                   }
@@ -373,13 +376,17 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Booked title (Ok saved) ->
+        Booked title reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 room =
                     model.draft |> Maybe.andThen (\d -> roomOf d.room model)
 
+                -- Refused: the draft goes too, so the event springs back, and the day is read again.
                 ( closed, cmd ) =
-                    closeDialog { model | saving = False, keys = WriteKey.confirm model.keys }
+                    closeDialog { model | saving = False, keys = keys }
 
                 ( next, askCmd ) =
                     ask ctx closed
@@ -389,26 +396,20 @@ update ctx msg model =
             in
             ( next
             , Cmd.batch [ cmd, askCmd ]
-            , Notify Theme.Success
-                (if Maybe.map .policy room == Just "approval" then
-                    Copy.requested l name
+            , case result of
+                Ok saved ->
+                    Notify Theme.Success
+                        (if Maybe.map .policy room == Just "approval" then
+                            Copy.requested l name
 
-                 else
-                    Copy.booked l title name
-                )
-                :: List.map (Notify Theme.Warning) saved.warnings
+                         else
+                            Copy.booked l title name
+                        )
+                        :: List.map (Notify Theme.Warning) saved.warnings
+
+                Err failure ->
+                    [ Notify Theme.Danger (reason l failure) ]
             )
-
-        Booked _ (Err failure) ->
-            -- Refused: the draft goes, so the event springs back, and the day is read again.
-            let
-                ( closed, cmd ) =
-                    closeDialog { model | saving = False, keys = WriteKey.confirm model.keys }
-
-                ( next, askCmd ) =
-                    ask ctx closed
-            in
-            ( next, Cmd.batch [ cmd, askCmd ], [ Notify Theme.Danger (reason failure) ] )
 
         MoveMsg inner ->
             case Move.update l inner model.move of
@@ -460,9 +461,9 @@ plain ( model, cmd ) =
     ( model, cmd, [] )
 
 
-reason : Failure -> String
-reason failure =
-    Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message
+reason : Locale -> Problem -> String
+reason l failure =
+    Dict.values (KlarApi.fields failure) |> List.head |> Maybe.withDefault (Api.message l failure)
 
 
 filtered : Context -> Bool -> Model -> Cmd Msg -> ( Model, Cmd Msg, List Out )
@@ -521,8 +522,11 @@ applyChange ctx change model =
                             let
                                 ( modal, cmd ) =
                                     Modal.open "rooms-today" model.modal
+
+                                ( openings, keys ) =
+                                    KlarApi.newKeys model.openings
                             in
-                            ( { model | modal = modal, title = "", titleMissing = False, draft = Just { key = Nothing, room = room, start = time.start, end = time.end, title = "" } }, Cmd.map ModalMsg cmd, [] )
+                            ( { model | openings = openings, keys = keys, modal = modal, title = "", titleMissing = False, draft = Just { key = Nothing, room = room, start = time.start, end = time.end, title = "" } }, Cmd.map ModalMsg cmd, [] )
 
                         Just id ->
                             case ( findBooking id model, model.draft ) of
@@ -530,7 +534,7 @@ applyChange ctx change model =
                                     if movable ctx booking then
                                         let
                                             ( move, cmd ) =
-                                                Move.start (Time.posixToMillis ctx.now) (askOf ctx booking room time) model.move
+                                                Move.start (askOf ctx booking room time) model.move
                                         in
                                         ( { model | move = move, draft = Just { key = Just id, room = room, start = time.start, end = time.end, title = booking.occurrence.title } }, Cmd.map MoveMsg cmd, [] )
 
@@ -571,10 +575,10 @@ book ctx draft model =
                 , version = Nothing
                 }
 
-        ( keys, key ) =
-            WriteKey.for "api/events" body (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
+        ( keys, cmd ) =
+            Api.write (EventEdit.save Nothing body) (Booked title) model.keys
     in
-    ( { model | saving = True, keys = keys, draft = Just { draft | title = title } }, EventEdit.save Nothing key body (Booked title), [] )
+    ( { model | saving = True, keys = keys, draft = Just { draft | title = title } }, cmd, [] )
 
 
 closeDialog : Model -> ( Model, Cmd Msg )

@@ -19,7 +19,7 @@ func (ts *testServer) searchItems(t *testing.T, c *client, q string) []map[strin
 func TestNotificationsOwnRows(t *testing.T) {
 	ts := newTestServer(t)
 	k, o, in := ts.as(kari), ts.as(ola), ts.as(ingrid)
-	if n := ts.count("notifications"); n != 12*len(demoAccounts) {
+	if n := ts.count("klar_notifications"); n != 12*len(demoAccounts) {
 		t.Errorf("%d seeded notifications", n)
 	}
 	list := k.get("/api/notifications").obj(t)
@@ -33,24 +33,40 @@ func TestNotificationsOwnRows(t *testing.T) {
 		t.Error("Kari has no support-access notification")
 	}
 	// another person's id changes nothing
-	someone := ts.one(`SELECT id FROM notifications WHERE user_id=? AND read_at IS NULL LIMIT 1`, ts.userID(ola))
-	r := k.send("POST", "/api/notifications/read", map[string]any{"ids": []int64{someone}})
-	if r.code != 200 || r.obj(t)["changed"].(float64) != 0 {
-		t.Errorf("reading Ola's row as Kari: %d %s", r.code, r.body)
+	someone := ts.one(`SELECT id FROM klar_notifications WHERE user_id=? AND read_at IS NULL LIMIT 1`, ts.userID(ola))
+	for _, mark := range []string{"read", "dismiss"} {
+		r := k.send("POST", "/api/notifications/"+mark, map[string]any{"ids": []int64{someone}})
+		if r.code != 200 || len(r.items(t)) != 12 || r.obj(t)["unread"].(float64) != 4 {
+			t.Errorf("%s of Ola's row as Kari: %d %s", mark, r.code, r.body)
+		}
 	}
 	if o.get("/api/notifications").obj(t)["unread"].(float64) != 4 {
 		t.Error("Ola's unread count changed")
 	}
-	// own ids, then all
-	mine := ts.one(`SELECT id FROM notifications WHERE user_id=? AND read_at IS NULL LIMIT 1`, ts.userID(kari))
+	// own ids: one, then every one on the screen. The answer is the inbox, and none of it is audited.
+	audited := ts.count("klar_audit")
+	mine := ts.one(`SELECT id FROM klar_notifications WHERE user_id=? AND read_at IS NULL LIMIT 1`, ts.userID(kari))
 	if r := k.send("POST", "/api/notifications/read", map[string]any{"ids": []int64{mine}}); r.obj(t)["unread"].(float64) != 3 {
 		t.Errorf("one read: %s", r.body)
 	}
-	if r := k.send("POST", "/api/notifications/read", map[string]any{"all": true}); r.obj(t)["unread"].(float64) != 0 {
+	shown := []int64{}
+	for i, it := range k.get("/api/notifications").items(t) {
+		shown = append(shown, int64(it["id"].(float64)))
+		if i > 0 && shown[i] >= shown[i-1] {
+			t.Errorf("row %d is not older than the one above it: %v", i, shown)
+		}
+	}
+	if r := k.send("POST", "/api/notifications/read", map[string]any{"ids": shown}); r.obj(t)["unread"].(float64) != 0 || len(r.items(t)) != 12 {
 		t.Errorf("read all: %s", r.body)
 	}
-	if r := k.send("POST", "/api/notifications/read", map[string]any{}); r.code != 422 {
-		t.Errorf("empty read: %d", r.code)
+	if r := k.send("POST", "/api/notifications/read", map[string]any{"all": true}); r.code != 400 {
+		t.Errorf("the client names the rows it shows: %d", r.code)
+	}
+	if r := k.send("POST", "/api/notifications/dismiss", map[string]any{"ids": []int64{mine}}); r.code != 200 || len(r.items(t)) != 11 {
+		t.Errorf("dismissed: %d %s", r.code, r.body)
+	}
+	if n := ts.count("klar_audit"); n != audited {
+		t.Errorf("%d audit rows of a person's own bookkeeping", n-audited)
 	}
 	if r := ts.anon().get("/api/notifications"); r.code != 401 {
 		t.Errorf("signed out: %d", r.code)
@@ -65,7 +81,7 @@ func TestNotificationsOwnRows(t *testing.T) {
 		t.Errorf("Kari's unread went %v to %v", before, after["unread"])
 	}
 	first := after["items"].([]any)[0].(map[string]any)
-	if first["kind"] != "impersonationStarted" || first["params"].(map[string]any)["staff"] != "Ingrid Solberg" {
+	if first["kind"] != "impersonationStarted" || first["params"].(map[string]any)["staff"] != "Ingrid Solberg" || first["params"].(map[string]any)["tenantId"] != float64(ts.tenantID("nordlys")) {
 		t.Errorf("newest notification: %v", first)
 	}
 	if o.get("/api/notifications").obj(t)["unread"].(float64) != 4 {

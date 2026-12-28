@@ -5,7 +5,7 @@ due on a day and a dot on the days a vehicle is in the workshop. A day narrows t
 to what touches that day. The marks and the table are one answer of the server.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy.Maintenance as Words
 import Copy.WorkOrders as OrderWords
@@ -57,7 +57,7 @@ type alias Model =
 
 type Msg
     = CalendarMsg Calendar.Msg
-    | Got { from : Date, to : Date } (Result Failure Answer)
+    | Got { from : Date, to : Date } (Result Remote.Problem Answer)
     | Retry
     | AllDays
     | TableMsg Table.Msg
@@ -135,7 +135,7 @@ itemDecoder =
         |> D.andThen (\item -> D.map item (D.field "status" D.string))
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got _ (Err f) ->
@@ -164,7 +164,7 @@ update msg model =
 
         Got shown result ->
             if shown == Calendar.visibleRange model.calendar then
-                ( { model | answer = Remote.settle model.answer (Result.mapError Api.failureProblem result) }, Cmd.none )
+                ( { model | answer = Remote.settle model.answer result }, Cmd.none )
 
             else
                 ( model, Cmd.none )

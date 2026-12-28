@@ -14,7 +14,7 @@ module Page.Employee exposing (Model, Msg, Tab(..), init, overlays, showTab, sub
 
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Api.Checklist
 import Api.Employee exposing (Detail, Records, Report, TrailEntry, Viewing)
 import Browser.Navigation as Nav
@@ -22,7 +22,6 @@ import Context exposing (Context)
 import Copy
 import Copy.Employee as C
 import Copy.Labels as Labels
-import Copy.Leave as L
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar
@@ -90,12 +89,12 @@ type alias Model =
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
-    | GotRecords (Result Failure Records)
-    | GotReports (Result Failure (List Report))
-    | GotTrail (Result Failure (Page TrailEntry))
-    | GotSeen (Result Failure (List Viewing))
-    | GotTasks (Result Failure (Page Api.Checklist.RunRow))
+    = GotDetail (Result Remote.Problem Detail)
+    | GotRecords (Result Remote.Problem Records)
+    | GotReports (Result Remote.Problem (List Report))
+    | GotTrail (Result Remote.Problem (Page TrailEntry))
+    | GotSeen (Result Remote.Problem (List Viewing))
+    | GotTasks (Result Remote.Problem (Page Api.Checklist.RunRow))
     | LeaveMsg TimeOff.Msg
     | ReviewsMsg ReviewsTab.Msg
     | DocumentsMsg DocumentsTab.Msg
@@ -130,15 +129,15 @@ init ctx id tab =
             , seen = Remote.NotAsked
             , tasks = Remote.NotAsked
             , leave = TimeOff.init
-            , reviews = ReviewsTab.init id
-            , documents = DocumentsTab.init
+            , reviews = ReviewsTab.init ctx id
+            , documents = DocumentsTab.init ctx
             , jobTable = Table.init "job-records"
             , payTable = Table.init "pay-records"
-            , scheduled = Scheduled.init
+            , scheduled = Scheduled.init ctx
             , notice = Nothing
             , menu = Menu.init ("employee-actions-" ++ String.fromInt id)
-            , terminate = Terminate.init id
-            , pending = PendingChanges.init
+            , terminate = Terminate.init ctx id
+            , pending = PendingChanges.init ctx
             }
     in
     ( model, Cmd.batch [ get ctx (path id) Api.Employee.detailDecoder GotDetail, Cmd.map PendingMsg (PendingChanges.load ctx id) ] )
@@ -167,7 +166,7 @@ path id =
     "/api/employees/" ++ String.fromInt id
 
 
-get : Context -> String -> Decoder a -> (Result Failure a -> Msg) -> Cmd Msg
+get : Context -> String -> Decoder a -> (Result Remote.Problem a -> Msg) -> Cmd Msg
 get ctx url decoder toMsg =
     Api.get (Ui.lang ctx) url decoder toMsg
 
@@ -268,7 +267,7 @@ update ctx msg model =
         GotDetail result ->
             let
                 ( next, cmd ) =
-                    loadTab ctx { model | detail = Ui.settle model.detail result }
+                    loadTab ctx { model | detail = Remote.settle model.detail result }
             in
             ( next
             , if Remote.toMaybe model.detail == Nothing then
@@ -288,19 +287,19 @@ update ctx msg model =
             ( { model | pending = pending }, Cmd.map PendingMsg cmd, ended )
 
         GotRecords result ->
-            ( { model | records = Ui.settle model.records result }, Cmd.none, Ui.expired result )
+            ( { model | records = Remote.settle model.records result }, Cmd.none, Ui.expired result )
 
         GotReports result ->
-            ( { model | reports = Ui.settle model.reports result }, Cmd.none, Ui.expired result )
+            ( { model | reports = Remote.settle model.reports result }, Cmd.none, Ui.expired result )
 
         GotTrail result ->
-            ( { model | trail = Ui.settle model.trail result }, Cmd.none, Ui.expired result )
+            ( { model | trail = Remote.settle model.trail result }, Cmd.none, Ui.expired result )
 
         GotSeen result ->
-            ( { model | seen = Ui.settle model.seen result }, Cmd.none, Ui.expired result )
+            ( { model | seen = Remote.settle model.seen result }, Cmd.none, Ui.expired result )
 
         GotTasks result ->
-            ( { model | tasks = Ui.settle model.tasks result }, Cmd.none, Ui.expired result )
+            ( { model | tasks = Remote.settle model.tasks result }, Cmd.none, Ui.expired result )
 
         LeaveMsg inner ->
             TimeOff.update inner model.leave |> (\( l, ended ) -> loadTab ctx { model | leave = l } |> (\( m, c ) -> ( m, c, ended )))

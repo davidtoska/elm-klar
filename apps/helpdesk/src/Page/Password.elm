@@ -8,9 +8,9 @@ one you have), or, for an administrator, a new one for somebody else
 import Api
 import Copy
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -54,38 +54,38 @@ form =
 leaving them in error, also forgets the form's.
 -}
 type alias State =
-    { form : Form.State (), changed : Bool, key : Maybe String, writes : Int }
+    { form : Form.State (), changed : Bool, keys : KlarApi.Keys, forms : KlarApi.Keys }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure ())
+    | Saved Submission.Ticket (KlarApi.Reply ())
 
 
-init : State
-init =
-    { form = Form.init form, changed = False, key = Nothing, writes = 0 }
+init : KlarApi.Keys -> State
+init keys =
+    { form = Form.init form, changed = False, keys = keys, forms = keys }
 
 
-{-| An empty form that goes on from the writes of the one before it.
+{-| An empty form with keys that the one before it did not have.
 -}
 reopened : State -> State
 reopened state =
-    { init | writes = state.writes }
+    init state.forms |> Api.newKeys
 
 
 {-| The third part is `True` when the session ended.
 -}
-update : Locale -> String -> Target -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed target msg state =
+update : Locale -> Target -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l target msg state =
     case msg of
         FormMsg inner ->
             let
                 ( next, cmd ) =
                     Form.update form inner state.form
             in
-            ( { state | form = next, changed = state.changed && not (Form.isDirty next), key = Nothing }, Cmd.map FormMsg cmd, False )
+            ( { state | form = next, changed = state.changed && not (Form.isDirty next) }, Cmd.map FormMsg cmd, False )
 
         Save ->
             let
@@ -98,42 +98,40 @@ update l seed target msg state =
 
                 Just request ->
                     let
-                        writes =
-                            state.writes + 1
-
-                        key =
-                            Maybe.withDefault (seed ++ "-password-" ++ who ++ "-" ++ String.fromInt writes) state.key
-
-                        ( path, who, body ) =
+                        ( path, body ) =
                             case target of
                                 Own ->
-                                    ( "/api/me/password", "own", [ ( "current", E.string (Maybe.withDefault "" request.values.current) ) ] )
+                                    ( "/api/me/password", [ ( "current", E.string (Maybe.withDefault "" request.values.current) ) ] )
 
                                 Person id ->
-                                    ( "/api/users/" ++ String.fromInt id ++ "/password", String.fromInt id, [] )
-                    in
-                    ( { state | form = attempt.state, changed = False, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l "PUT" key path (E.object (( "password", E.string request.values.password ) :: body)) (D.succeed ()) (Saved request.ticket)
-                        ]
-                    , False
-                    )
+                                    ( "/api/users/" ++ String.fromInt id ++ "/password", [] )
 
-        Saved ticket result ->
+                        ( next, cmd ) =
+                            Api.write l
+                                { method = "PUT", url = path, body = Just (E.object (( "password", E.string request.values.password ) :: body)) }
+                                Api.empty
+                                (Saved request.ticket)
+                                state
+                    in
+                    ( { next | form = attempt.state, changed = False }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
+
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.toSubmission) form state.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) form settled.form
 
                 f =
                     Form.fields form
             in
             case result of
                 Ok () ->
-                    ( { state | form = next |> Form.set f.current "" |> Form.set f.password "" |> Form.markClean |> Form.revert form, changed = True, key = Nothing }, Cmd.map FormMsg cmd, False )
+                    ( { settled | form = next |> Form.set f.current "" |> Form.set f.password "" |> Form.markClean |> Form.revert form, changed = True }, Cmd.map FormMsg cmd, False )
 
                 Err error ->
-                    ( { state | form = next }, Cmd.map FormMsg cmd, Api.expired error )
+                    ( { settled | form = next }, Cmd.map FormMsg cmd, KlarApi.sessionEnded error )
 
 
 view : Settings -> Target -> State -> Html Msg

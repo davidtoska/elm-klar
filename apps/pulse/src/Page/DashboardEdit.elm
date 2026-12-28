@@ -11,9 +11,9 @@ import Context exposing (Context, Out(..))
 import Copy.Dashboards as Copy
 import Explore
 import Html exposing (Html)
-import Json.Decode as D
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -62,12 +62,12 @@ type alias Model =
     , saving : Bool
     , problem : Maybe String
     , theirs : Maybe Dashboard
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Dashboard)
+    = Got (Result Remote.Problem Dashboard)
     | Reload
     | TitleTyped String
     | DescriptionTyped String
@@ -79,13 +79,13 @@ type Msg
     | Undo
     | Redo
     | Save
-    | Saved (Result Api.Failure Dashboard)
+    | Saved (KlarApi.Reply Dashboard)
     | UseTheirs
     | KeepMine
     | AskDelete
     | ConfirmMsg ConfirmDialog.Msg
     | DeleteConfirmed
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
     | Focused
 
 
@@ -101,7 +101,7 @@ init ctx id =
       , saving = False
       , problem = Nothing
       , theirs = Nothing
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , Dashboards.get (Settings.locale ctx.settings) id Got
     , []
@@ -175,7 +175,7 @@ update ctx msg model =
             load ctx dashboard model
 
         Got (Err failure) ->
-            ( { model | dashboard = Remote.settle model.dashboard (Err (Api.toProblem failure)) }, Cmd.none, Teams.ended failure )
+            ( { model | dashboard = Remote.settle model.dashboard (Err failure) }, Cmd.none, Teams.ended failure )
 
         Reload ->
             ( { model | dashboard = Remote.Loading }, Dashboards.get l model.id Got, [] )
@@ -243,23 +243,8 @@ update ctx msg model =
                     Nothing ->
                         save ctx model
 
-        Saved (Ok dashboard) ->
-            ( { model | saving = False, history = History.markSaved model.history }
-            , Cmd.none
-            , [ Notify Theme.Success (Copy.saved l dashboard.row.title), Go (Route.Dashboard model.id) ]
-            )
-
-        Saved (Err failure) ->
-            let
-                stopped =
-                    { model | saving = False }
-            in
-            case Maybe.andThen (D.decodeValue Dashboards.decoder >> Result.toMaybe) failure.current of
-                Just dashboard ->
-                    ( { stopped | theirs = Just dashboard }, Cmd.none, [] ) |> andFocus "dashboard-conflict"
-
-                Nothing ->
-                    ( { stopped | problem = Just failure.message }, Cmd.none, Teams.ended failure )
+        Saved reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasSaved l result { model | keys = keys })
 
         UseTheirs ->
             case model.theirs of
@@ -284,23 +269,53 @@ update ctx msg model =
             ConfirmDialog.update inner model.confirm |> (\( confirm, cmd ) -> ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] ))
 
         DeleteConfirmed ->
-            ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-            , Dashboards.delete l (ctx.keySeed ++ "-dashboard-delete-" ++ String.fromInt model.counter) model.id Deleted
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Dashboards.delete l model.id Deleted model.keys
+            in
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
-        Deleted (Ok ()) ->
+        Deleted reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> deleted l result { model | keys = keys })
+
+        Focused ->
+            ( model, Cmd.none, [] )
+
+
+deleted : Locale -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, List Out )
+deleted l result model =
+    case result of
+        Ok () ->
             -- nothing is left to save, so the way out does not ask
             ( { model | history = History.markSaved model.history }
             , Cmd.none
             , [ Notify Theme.Success (Copy.deleted l (History.saved model.history).title), Go Route.Dashboards ]
             )
 
-        Deleted (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, Teams.ended failure )
+        Err failure ->
+            ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, Teams.ended failure )
 
-        Focused ->
-            ( model, Cmd.none, [] )
+
+wasSaved : Locale -> Result Remote.Problem Dashboard -> Model -> ( Model, Cmd Msg, List Out )
+wasSaved l result model =
+    case result of
+        Ok dashboard ->
+            ( { model | saving = False, history = History.markSaved model.history }
+            , Cmd.none
+            , [ Notify Theme.Success (Copy.saved l dashboard.row.title), Go (Route.Dashboard model.id) ]
+            )
+
+        Err failure ->
+            let
+                stopped =
+                    { model | saving = False }
+            in
+            case Remote.extension "current" Dashboards.decoder failure of
+                Just dashboard ->
+                    ( { stopped | theirs = Just dashboard }, Cmd.none, [] ) |> andFocus "dashboard-conflict"
+
+                Nothing ->
+                    ( { stopped | problem = Just (Api.explain l failure) }, Cmd.none, Teams.ended failure )
 
 
 andFocus : String -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
@@ -318,15 +333,15 @@ save ctx model =
     let
         draft =
             History.present model.history
+
+        ( keys, cmd ) =
+            Dashboards.save (Settings.locale ctx.settings)
+                model.id
+                { title = String.trim draft.title, description = String.trim draft.description, version = model.version, panels = draft.panels }
+                Saved
+                model.keys
     in
-    ( { model | saving = True, problem = Nothing, counter = model.counter + 1 }
-    , Dashboards.save (Settings.locale ctx.settings)
-        (ctx.keySeed ++ "-dashboard-" ++ String.fromInt model.counter)
-        model.id
-        { title = String.trim draft.title, description = String.trim draft.description, version = model.version, panels = draft.panels }
-        Saved
-    , []
-    )
+    ( { model | saving = True, problem = Nothing, keys = keys }, cmd, [] )
 
 
 badTitle : String -> Bool

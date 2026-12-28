@@ -130,39 +130,90 @@ func TestNotificationsAreOwn(t *testing.T) {
 	if err := notifyUsers(h.store.db, "2026-12-13T08:00:00Z", []int64{anna}, "invoice.paid", map[string]any{"number": "INV-1"}, "invoice", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := notifyUsers(h.store.db, "2026-12-13T08:00:00Z", []int64{kari, kari}, "vat.filed", map[string]any{"term": "T5"}, "vat_return", 1); err != nil {
-		t.Fatal(err)
+	// A person named twice gets the notice once; the next one is another notice.
+	for _, users := range [][]int64{{kari, kari}, {kari}} {
+		if err := notifyUsers(h.store.db, "2026-12-13T08:00:00Z", users, "vat.filed", map[string]any{"term": "T5"}, "vat_return", 1); err != nil {
+			t.Fatal(err)
+		}
 	}
 	mine := h.get("accountant", "/api/notifications")
 	if len(mine.items()) != 1 || mine.num("unread") != 1 {
 		t.Fatalf("anna sees one: %v", mine.body)
 	}
 	var kariFirst int64
-	_ = h.store.db.QueryRow(`SELECT MIN(id) FROM notifications WHERE user_id=?`, kari).Scan(&kariFirst)
+	_ = h.store.db.QueryRow(`SELECT MIN(id) FROM klar_notifications WHERE user_id=?`, kari).Scan(&kariFirst)
 	for _, p := range []string{"read", "dismiss"} {
-		if r := h.send("accountant", "POST", fmt.Sprintf("/api/notifications/%d/%s", kariFirst, p), map[string]any{}); r.status != 404 {
-			t.Errorf("%s of another person's row: %d", p, r.status)
+		if r := h.send("accountant", "POST", "/api/notifications/"+p, map[string]any{"ids": []int64{kariFirst}}); r.status != 200 || len(r.items()) != 1 || r.num("unread") != 1 {
+			t.Errorf("%s of another person's row: %d %v", p, r.status, r.body)
 		}
 	}
-	if h.count(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, kari) != 2 {
+	if h.count(`SELECT COUNT(*) FROM klar_notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, kari) != 2 {
 		t.Error("Kari's rows changed")
 	}
-	if r := h.send("accountant", "POST", "/api/notifications/read-all", map[string]any{}); r.status != 200 {
-		t.Fatalf("read-all: %d", r.status)
+	var mineID int64
+	_ = h.store.db.QueryRow(`SELECT id FROM klar_notifications WHERE user_id=?`, anna).Scan(&mineID)
+	audited := h.count(`SELECT COUNT(*) FROM klar_audit`)
+	if r := h.send("accountant", "POST", "/api/notifications/read", map[string]any{"ids": []int64{mineID, kariFirst}}); r.status != 200 || r.num("unread") != 0 {
+		t.Fatalf("read: %d %v", r.status, r.body)
 	}
-	if h.count(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL`, kari) != 2 {
-		t.Error("read-all touched another person")
+	if h.count(`SELECT COUNT(*) FROM klar_notifications WHERE user_id=? AND read_at IS NULL`, kari) != 2 {
+		t.Error("reading touched another person")
 	}
 	if got := h.get("accountant", "/api/notifications"); got.num("unread") != 0 || len(got.items()) != 1 {
-		t.Errorf("after read-all: %v", got.body)
+		t.Errorf("after reading: %v", got.body)
 	}
-	var mineID int64
-	_ = h.store.db.QueryRow(`SELECT id FROM notifications WHERE user_id=?`, anna).Scan(&mineID)
-	if r := h.send("accountant", "POST", fmt.Sprintf("/api/notifications/%d/dismiss", mineID), map[string]any{}); r.status != 200 {
+	if r := h.send("accountant", "POST", "/api/notifications/dismiss", map[string]any{"ids": []int64{mineID}}); r.status != 200 || len(r.items()) != 0 {
 		t.Fatalf("dismiss: %d", r.status)
 	}
 	if got := h.get("accountant", "/api/notifications"); len(got.items()) != 0 {
 		t.Errorf("dismissed row still listed: %v", got.body)
+	}
+	// Which notices one has read is nobody's business in the log.
+	if n := h.count(`SELECT COUNT(*) FROM klar_audit`); n != audited {
+		t.Errorf("reading and dismissing wrote %d audit rows", n-audited)
+	}
+}
+
+// The poll says when to ask for the inbox: the count and the newest notice are in every answer, also
+// when nothing was written since, and a mark in another session changes them.
+func TestChangesFollowTheInbox(t *testing.T) {
+	h := newHarness(t, 25)
+	anna := userID(t, h, demoUsers[0].Email)
+	poll := func() (int64, int64) {
+		t.Helper()
+		since := h.count(`SELECT MAX(id) FROM klar_audit`)
+		r := h.get("accountant", fmt.Sprintf("/api/changes?since=%d", since))
+		if _, ok := r.body["newestNotification"].(float64); r.status != 200 || !ok {
+			t.Fatalf("changes: %d %v", r.status, r.body)
+		}
+		return int64(r.num("unread")), int64(r.num("newestNotification"))
+	}
+	if unread, newest := poll(); unread != 0 || newest != 0 {
+		t.Fatalf("an empty inbox: %d %d", unread, newest)
+	}
+	for n := int64(1); n <= 2; n++ {
+		if err := notifyUsers(h.store.db, "2026-12-13T08:00:00Z", []int64{anna}, "invoice.paid", map[string]any{"number": "INV-1"}, "invoice", n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unread, newest := poll()
+	if unread != 2 || newest != int64(h.count(`SELECT MAX(id) FROM klar_notifications`)) {
+		t.Fatalf("two notices: %d %d", unread, newest)
+	}
+	first := h.as("accountant")
+	delete(h.tokens, demoUsers[0].Email)
+	if r := h.send("accountant", "POST", "/api/notifications/read", map[string]any{"ids": []int64{newest}}); r.status != 200 || h.as("accountant") == first {
+		t.Fatalf("read in another session: %d %v", r.status, r.body)
+	}
+	h.tokens[demoUsers[0].Email] = first
+	if unread, same := poll(); unread != 1 || same != newest {
+		t.Fatalf("after the mark: %d %d", unread, same)
+	}
+	if r := h.send("accountant", "POST", "/api/notifications/dismiss", map[string]any{"ids": []int64{newest}}); r.status != 200 {
+		t.Fatalf("dismiss: %d %v", r.status, r.body)
+	}
+	if unread, older := poll(); unread != 1 || older == newest || older == 0 {
+		t.Fatalf("after the dismissal: %d %d", unread, older)
 	}
 }
 

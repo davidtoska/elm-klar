@@ -7,7 +7,7 @@ typed count above 50), sends one `POST /api/orders/bulk` and shows what changed 
 skipped, with the reason of each.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy
 import Copy.Bulk as Words
@@ -17,6 +17,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -54,8 +55,8 @@ type alias Model =
     , pending : Maybe Pending
     , dueOn : DatePicker.State
     , priority : Select.State String
-    , attempt : Ui.Attempt
-    , counter : Int
+    , openings : KlarApi.Keys
+    , keys : KlarApi.Keys
     , outcome : Maybe Outcome
     , fields : Dict String String
     }
@@ -66,33 +67,34 @@ type Msg
     | DialogMsg ConfirmDialog.Msg
     | CancelDialog
     | Confirm
-    | Done Action (Result Failure Outcome)
+    | Done Action (KlarApi.Reply Outcome)
     | DueOnMsg DatePicker.Msg
     | PriorityMsg (Select.Msg String)
     | Dismiss
     | Focused
 
 
-{-| What the module needs from Main: the page's key seed, the context, and the list whose
-selection is the target.
+{-| What the module needs from Main: the context, and the list whose selection is the target.
 -}
 type alias Env =
-    { seed : String, context : Context, list : ServerList.State Int Api.Order, total : Int }
+    { context : Context, list : ServerList.State Int Api.Order, total : Int }
 
 
-envFor : String -> Context -> ServerList.State Int Api.Order -> Env
-envFor seed context list =
-    { seed = seed, context = context, list = list, total = ServerList.total list |> Maybe.withDefault 0 }
+envFor : Context -> ServerList.State Int Api.Order -> Env
+envFor context list =
+    { context = context, list = list, total = ServerList.total list |> Maybe.withDefault 0 }
 
 
-init : Model
-init =
+{-| The seed is of the keys of its writes.
+-}
+init : String -> Model
+init seed =
     { dialog = ConfirmDialog.init "orders-bulk-dialog"
     , pending = Nothing
     , dueOn = DatePicker.init "orders-bulk-day"
     , priority = Select.init "orders-bulk-priority"
-    , attempt = Nothing
-    , counter = 0
+    , openings = KlarApi.keys seed
+    , keys = KlarApi.keys seed
     , outcome = Nothing
     , fields = Dict.empty
     }
@@ -112,9 +114,15 @@ update env msg model =
                     let
                         ( dialog, cmd ) =
                             ConfirmDialog.open (openerId action) model.dialog
+
+                        -- the same orders may be put on hold, released and put on hold again
+                        ( openings, keys ) =
+                            KlarApi.newKeys model.openings
                     in
                     ( { model
-                        | dialog = dialog
+                        | openings = openings
+                        , keys = keys
+                        , dialog = dialog
                         , pending = Just { action = action, target = target, count = countOf env target }
                         , fields = Dict.empty
                         , outcome = Nothing
@@ -161,10 +169,13 @@ update env msg model =
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        Done action result ->
+        Done action reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | keys = keys }
             in
             case result of
                 Ok outcome ->
@@ -176,8 +187,8 @@ update env msg model =
 
                 Err failure ->
                     ( { answered
-                        | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) answered.dialog
-                        , fields = failure.fields
+                        | dialog = ConfirmDialog.setFailed failure answered.dialog
+                        , fields = KlarApi.fields failure
                       }
                     , Refused.focus
                         [ ( "value"
@@ -192,16 +203,6 @@ update env msg model =
                         failure
                     , False
                     )
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 closed : Model -> ( Model, Cmd Msg, Bool )
@@ -251,13 +252,10 @@ send env pending model =
                 , ( "value", E.string value )
                 ]
 
-        ( key, attempt ) =
-            Ui.attemptKey (env.seed ++ "-bulk-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
+        ( keys, cmd ) =
+            Api.write env.context.locale { method = "POST", url = "/api/orders/bulk", body = Just body } outcomeDecoder (Done pending.action) model.keys
     in
-    ( { model | counter = model.counter + 1, attempt = attempt, dialog = ConfirmDialog.setBusy model.dialog }
-    , Api.send "POST" "/api/orders/bulk" (Just key) (Just body) outcomeDecoder (Done pending.action)
-    , False
-    )
+    ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, False )
 
 
 encodeTarget : Env -> ServerList.Target Int -> E.Value

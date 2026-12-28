@@ -11,6 +11,7 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -18,10 +19,12 @@ import Klar.Modal as Modal
 import Klar.Money as Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Transport
 
 
 type Mode
@@ -40,7 +43,7 @@ type alias Model =
     , amountError : Maybe String
     , reasonError : Maybe String
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , done : Bool
     }
 
@@ -50,7 +53,7 @@ type Msg
     | AmountMsg MoneyInput.Msg
     | ReasonInput String
     | Send
-    | Done (Result Api.Failure ())
+    | Done (KlarApi.Reply ())
     | Close
 
 
@@ -66,7 +69,7 @@ init =
     , amountError = Nothing
     , reasonError = Nothing
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , done = False
     }
 
@@ -138,7 +141,7 @@ open context mode detail model =
         , amountError = Nothing
         , reasonError = Nothing
         , busy = False
-        , keys = Api.initKeys
+        , keys = KlarApi.keys ""
       }
     , Cmd.map ModalMsg cmd
     )
@@ -167,26 +170,24 @@ update context msg model =
             case ( MoneyInput.value model.amount, model.busy ) of
                 ( Just amount, False ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
-
                         ( suffix, fields ) =
                             if model.mode == Pay then
                                 ( "pay", [] )
 
                             else
                                 ( "credit-notes", [ ( "reason", Encode.string model.reason ) ] )
+
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST"
+                                , url = "/api/invoices/" ++ String.fromInt model.invoiceId ++ "/" ++ suffix
+                                , body = Just (Encode.object (( "amountMinor", Encode.int (Money.toMinor amount) ) :: fields))
+                                }
+                                (Decode.succeed ())
+                                model.keys
                     in
                     ( { model | busy = True, keys = keys }
-                    , Api.request
-                        { locale = locale
-                        , method = "POST"
-                        , path = "/api/invoices/" ++ String.fromInt model.invoiceId ++ "/" ++ suffix
-                        , key = key
-                        , body = Just (Encode.object (( "amountMinor", Encode.int (Money.toMinor amount) ) :: fields))
-                        , decoder = Decode.succeed ()
-                        , toMsg = Done
-                        }
+                    , Transport.send locale request Done
                     , []
                     )
 
@@ -196,10 +197,13 @@ update context msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
@@ -219,14 +223,14 @@ update context msg model =
                            )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
-                    else if failure.status == 422 then
-                        ( { settled | amountError = Api.fieldMessage "amountMinor" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused [ ( "amountMinor", "invoice-action-amount" ), ( "reason", "invoice-action-reason" ) ] failure )
+                    else if Remote.kind failure == Remote.validation then
+                        ( { settled | amountError = Api.fieldMessage "amountMinor" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused locale [ ( "amountMinor", "invoice-action-amount" ), ( "reason", "invoice-action-reason" ) ] failure )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message locale failure) ] )
 
 
 overlay : Context -> Model -> Overlay Msg

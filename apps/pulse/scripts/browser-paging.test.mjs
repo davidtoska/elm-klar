@@ -168,8 +168,8 @@ test('S19 bell: the count equals the API, describes the button, a click opens th
   assert.equal(await page.evaluate('document.getElementById("bell-trigger").getAttribute("aria-describedby")'), 'bell-unread');
   await page.click('#bell-trigger');
   await page.wait('!!document.getElementById("notifications")', 'the inbox');
-  const first = (await call('GET', '/notifications')).body.items.find(n => !n.read && n.entity === 'incident');
-  await page.evaluate(`Array.from(document.querySelectorAll("#notifications button, #notifications a")).find(b => b.innerText.includes(${JSON.stringify(first.title)})).click()`);
+  const first = (await call('GET', '/notifications')).body.items.find(n => n.unread && n.entity === 'incident');
+  await page.evaluate(`Array.from(document.querySelectorAll("#notifications button, #notifications a")).find(b => b.innerText.includes(${JSON.stringify(first.params.title ?? first.params.incident)})).click()`);
   await page.wait(`location.pathname === "/incidents/${first.entityId}"`, 'the incident of the notification');
   await page.wait(`fetch('/api/notifications').then(r => r.json()).then(v => { window.__unread = v.unread; }) && window.__unread === ${unread - 1}`, 'one fewer unread');
 });
@@ -234,4 +234,89 @@ test('QA 1-15: an acknowledgement on the incident page takes the banner away at 
   const acknowledged = Date.now();
   await page.wait('!document.getElementById("paged-banner") && !document.title.startsWith("(")', 'the banner gone');
   assert.ok(Date.now() - acknowledged < 5000, 'without waiting for the next poll');
+});
+
+test('a person is paged once when the answer to Escalate now or to Add responder is lost and it is pressed again', { timeout: 180000 }, async () => {
+  await page.setViewport(1280, 900);
+  await aisha();
+  const made = await call('POST', '/incidents', { title: 'Paged once and no more', severity: 'sev2', serviceKey: 'payments', summary: '', customerImpact: false });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const at = `/incidents/${made.body.number}`;
+  const now = async () => (await call('GET', at)).body;
+  const pages = async () => (await now()).pages.length;
+  await open(at);
+  await see('Add a note');
+  // the server carries out the first of each, and the page is told that the network failed; `__read` counts what it reads after
+  await page.evaluate(`(() => {
+    const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener, first = {};
+    window.__lost = 0;
+    window.__read = 0;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.asked = method + ' ' + new URL(url, location.href).pathname; return open.call(this, method, url, ...rest); };
+    XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+      if (type === 'error') this.fail = heard;
+      return listen.call(this, type, event => {
+        const what = ['/escalate', '/responders'].find(path => this.asked.endsWith(path));
+        if (type === 'load' && what && (first[what] ??= this) === this) { window.__lost++; window.__read = 0; this.fail.call(this, event); return; }
+        heard.call(this, event);
+        if (type === 'load' && this.asked === 'GET /api${at}') window.__read++;
+      }, ...rest);
+    };
+  })()`);
+  const lost = async (n) => {
+    await page.wait(`window.__lost === ${n}`, 'the lost answer');
+    await page.wait('window.__read > 0', 'the incident read again, as the first press left it');
+  };
+  const paged = (text) => page.wait(`document.body.innerText.includes(${JSON.stringify(text)})`, text);
+
+  let before = await pages();
+  await page.evaluate('document.activeElement?.blur()');
+  await page.key('e');
+  await lost(1);
+  assert.equal(await pages(), before + 1, 'the server had escalated');
+  await page.key('e');
+  const { user, level } = (await now()).pages.at(-1);
+  await paged(`Paged ${user.name} (level ${level}).`);
+  assert.equal(await pages(), before + 1, 'the next level was not paged');
+
+  before = await pages();
+  await page.click('#incident-menu-trigger');
+  await see('Add responder');
+  await page.evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).find(b => b.innerText.includes("Add responder")).click()');
+  await page.wait('!!document.getElementById("action-person")', 'the dialog');
+  await page.text('#action-person', 'Marcus');
+  await page.wait('Array.from(document.querySelectorAll("[role=option]")).some(o => o.innerText.includes("Marcus Lindqvist"))', 'Marcus');
+  await page.key('Enter');
+  await page.click('#action-apply');
+  await lost(2);
+  assert.equal(await pages(), before + 1, 'Marcus was paged');
+  await page.wait('!document.querySelector("#action-apply[aria-busy=true], #action-apply:disabled")', 'the button free again');
+  await page.click('#action-apply');
+  await page.wait('!document.getElementById("action-apply")', 'the dialog closed');
+  await paged('Paged Marcus Lindqvist');
+  assert.equal(await pages(), before + 1, 'and not once more');
+});
+
+test('the bell keeps its notices when a mark fails, and says that they were not changed', { timeout: 120000 }, async () => {
+  await signInAs('marcus.lindqvist@brygga.example', 'pulse-lead-1');
+  await open('/services');
+  const unread = async () => (await call('GET', '/notifications')).body.unread;
+  const before = await unread();
+  assert.ok(before > 0, 'Marcus has unread notifications');
+  await page.evaluate(`(() => { window.__broken = true; const open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { return open.call(this, method, window.__broken && String(url).endsWith('/api/notifications/read') ? '/api/nowhere' : url, ...rest); }; })()`);
+  await page.click('#bell-trigger');
+  await page.wait('!!document.querySelector("#notifications li, #notifications article")', 'the inbox');
+  const rows = 'document.querySelectorAll("#notifications li, #notifications article").length';
+  const shown = await page.evaluate(rows);
+  const mark = () => page.evaluate('Array.from(document.querySelectorAll("#notifications button")).find(b => b.textContent.trim() === "Mark loaded as read").click()');
+  await mark();
+  await see('The notifications were not changed.');
+  assert.equal(await page.evaluate(rows), shown, 'the inbox is as it was');
+  assert.doesNotMatch(await page.evaluate('document.getElementById("notifications").innerText'), /Old data|Try again/, 'and no read failed');
+  assert.equal(await unread(), before);
+  await page.evaluate('window.__broken = false');
+  await mark();
+  await page.wait('Array.from(document.querySelectorAll("#notifications button")).find(b => b.textContent.trim() === "Mark loaded as read")?.getAttribute("aria-disabled") === "true"', 'nothing unread among the loaded');
+  assert.ok(await unread() < before);
+  await page.key('Escape');
 });

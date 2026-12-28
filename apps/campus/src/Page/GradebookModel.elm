@@ -5,12 +5,12 @@ rows with the typed values and the panel's pending edits written in, the cells t
 `Page.Gradebook`, the view in `Page.GradebookView`.
 -}
 
-import Api
 import Api.Gradebook exposing (Assessment)
 import Api.Scores as Scores exposing (Book, Cell, Row)
 import Context exposing (Context)
 import Dict
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.ConflictResolver as ConflictResolver
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
@@ -39,7 +39,7 @@ type alias Model =
     , changed : Bool
     , failure : Maybe String
     , sent : List ( Int, Int )
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , tab : Tabs.State Tab
     , final : Final.Model
     , finalSeen : Bool
@@ -62,12 +62,12 @@ type alias Pending =
 
 
 type Msg
-    = Got (Result Api.Failure Book)
+    = Got (Result Remote.Problem Book)
     | GridMsg Grid.Msg
     | Retry
     | Filter (Maybe Int)
     | Save
-    | Saved (Result Api.Failure Book)
+    | Saved (KlarApi.Reply Book)
     | Discard
     | Dismiss
     | TabMsg (Tabs.Msg Tab)

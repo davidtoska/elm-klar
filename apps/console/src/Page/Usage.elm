@@ -5,13 +5,13 @@ module Page.Usage exposing (Model, Msg, enter, init, meterView, seatsMeter, upda
 per key. The period is chosen with radio buttons (they wrap on a phone); the CSV follows it.
 -}
 
-import Api
 import Api.Usage as Usage exposing (ByKey, Heatmap, Meter, SeriesAnswer, Summary)
 import Context exposing (Context, Out(..))
 import Copy.Billing as Texts
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -30,6 +30,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import Url.Builder
 
@@ -46,10 +47,10 @@ type alias Model =
 
 
 type Msg
-    = GotSummary String (Result Api.Failure Summary)
-    | GotSeries String (Result Api.Failure SeriesAnswer)
-    | GotHeat (Result Api.Failure Heatmap)
-    | GotByKey (Result Api.Failure (List ByKey))
+    = GotSummary String (Result Remote.Problem Summary)
+    | GotSeries String (Result Remote.Problem SeriesAnswer)
+    | GotHeat (Result Remote.Problem Heatmap)
+    | GotByKey (Result Remote.Problem (List ByKey))
     | ChangePeriod String
     | TableMsg Table.Msg
     | Retry
@@ -98,16 +99,16 @@ fetchAll context model =
             [ Url.Builder.string "period" model.period ]
     in
     Cmd.batch
-        [ Api.request { locale = locale, method = "GET", path = path model "summary" period, key = "", body = Nothing, decoder = Usage.summaryDecoder, toMsg = GotSummary model.period }
-        , Api.request { locale = locale, method = "GET", path = path model "series" period, key = "", body = Nothing, decoder = Usage.seriesDecoder, toMsg = GotSeries model.period }
-        , Api.request { locale = locale, method = "GET", path = path model "heatmap" [], key = "", body = Nothing, decoder = Usage.heatmapDecoder, toMsg = GotHeat }
-        , Api.request { locale = locale, method = "GET", path = path model "by-key" [], key = "", body = Nothing, decoder = Usage.byKeyDecoder, toMsg = GotByKey }
+        [ Transport.send locale (KlarApi.get (path model "summary" period) Usage.summaryDecoder) (GotSummary model.period)
+        , Transport.send locale (KlarApi.get (path model "series" period) Usage.seriesDecoder) (GotSeries model.period)
+        , Transport.send locale (KlarApi.get (path model "heatmap" []) Usage.heatmapDecoder) GotHeat
+        , Transport.send locale (KlarApi.get (path model "by-key" []) Usage.byKeyDecoder) GotByKey
         ]
 
 
-ended : Api.Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -125,7 +126,7 @@ update context msg model =
                 ( { model | summary = Remote.Loaded summary }, Cmd.none, [] )
 
         GotSummary _ (Err failure) ->
-            ( { model | summary = Remote.settle model.summary (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | summary = Remote.settle model.summary (Err failure) }, Cmd.none, ended failure )
 
         GotSeries period (Ok series) ->
             if period /= model.period then
@@ -135,19 +136,19 @@ update context msg model =
                 ( { model | series = Remote.Loaded series }, Cmd.none, [] )
 
         GotSeries _ (Err failure) ->
-            ( { model | series = Remote.settle model.series (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | series = Remote.settle model.series (Err failure) }, Cmd.none, ended failure )
 
         GotHeat (Ok heat) ->
             ( { model | heat = Remote.Loaded heat }, Cmd.none, [] )
 
         GotHeat (Err failure) ->
-            ( { model | heat = Remote.settle model.heat (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | heat = Remote.settle model.heat (Err failure) }, Cmd.none, ended failure )
 
         GotByKey (Ok rows) ->
             ( { model | byKey = Remote.Loaded rows }, Cmd.none, [] )
 
         GotByKey (Err failure) ->
-            ( { model | byKey = Remote.settle model.byKey (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | byKey = Remote.settle model.byKey (Err failure) }, Cmd.none, ended failure )
 
         ChangePeriod period ->
             let

@@ -14,22 +14,25 @@ import Html.Events
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
     { email : String
     , password : PasswordInput.State
     , submitting : Bool
-    , failure : Maybe Api.Failure
-    , attempts : Int
+    , failure : Maybe Remote.Problem
     , ended : Bool
     }
 
@@ -39,13 +42,13 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | Submit
     | PickDemoUser String
-    | Got (Result Api.Failure Api.Session.Session)
+    | Got (Result Remote.Problem Api.Session.Session)
     | Ignored
 
 
 init : Model
 init =
-    { email = "", password = PasswordInput.init "sign-in-password", submitting = False, failure = Nothing, attempts = 0, ended = False }
+    { email = "", password = PasswordInput.init "sign-in-password", submitting = False, failure = Nothing, ended = False }
 
 
 {-| The sign-in page after the session ended under the person's hands (C13): it says so.
@@ -55,10 +58,10 @@ expired =
     { init | ended = True }
 
 
-{-| The seed names the page's Idempotency-Keys. A signed-in session comes out as the third part.
+{-| Signing in takes no Idempotency-Key. A signed-in session comes out as the third part.
 -}
-update : String -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
-update seed msg model =
+update : Locale -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
+update locale msg model =
     case msg of
         EmailChanged email ->
             ( { model | email = email }, Cmd.none, Nothing )
@@ -78,21 +81,17 @@ update seed msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | submitting = True, failure = Nothing, attempts = model.attempts + 1 }
-                , Api.request
-                    { method = "POST"
-                    , path = "/api/session"
-                    , key = "ledger-" ++ seed ++ "-signin-" ++ String.fromInt model.attempts
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "email", Encode.string model.email )
-                                , ( "password", Encode.string (PasswordInput.value model.password) )
-                                ]
-                            )
-                    , decoder = Api.Session.sessionDecoder
-                    , toMsg = Got
-                    }
+                ( { model | submitting = True, failure = Nothing }
+                , Transport.send locale
+                    (KlarApi.query "/api/session"
+                        (Encode.object
+                            [ ( "email", Encode.string model.email )
+                            , ( "password", Encode.string (PasswordInput.value model.password) )
+                            ]
+                        )
+                        Api.Session.sessionDecoder
+                    )
+                    Got
                 , Nothing
                 )
 
@@ -150,7 +149,7 @@ view settings model =
                         Html.text ""
                     , case model.failure of
                         Just failure ->
-                            if Dict.isEmpty failure.fields then
+                            if Dict.isEmpty (KlarApi.fields failure) then
                                 Alert.view [ Alert.tone Theme.Danger, Alert.title (Shell.signInFailed locale), Alert.settings settings ] (Api.explain locale failure)
 
                             else

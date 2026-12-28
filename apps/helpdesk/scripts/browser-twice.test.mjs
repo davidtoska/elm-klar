@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, api, sessionCookie, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, api, sessionCookie, loseFirst, problems } from './server.mjs';
 
 // The same action twice without a reload. Every write has an idempotency key of its own: a
 // page that counted its writes from zero each time it was opened would send a used key with
@@ -114,5 +114,32 @@ test('Sharing a pinned view from the list of views keeps the pin', { timeout: 60
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.deepEqual([row.shared, row.pinned], [true, true]);
+  assert.deepEqual(problems(page), []);
+});
+
+test('A reply whose answer was lost is sent once, also when the ticket was read again before the second press', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const { id } = (await api(server.url, cookie, 'POST', '/api/tickets', { subject: 'Sent once', body: 'Where is my refund?', priority: 'normal', channel: 'email', customerId: 5, queueId: 1 })).body.ticket;
+  await signIn(`/tickets/${id}`, LEAD);
+  await page.wait('!!document.getElementById("reply-body")', 'the reply box');
+  await loseFirst(page, `/api/tickets/${id}/messages`, id);
+  const reply = `We have refunded you. ${Date.now()}`;
+  await fill(page, 'Message', reply);
+  await page.click('#send-reply-main');
+  await page.wait('window.__lost === 1', 'the lost answer');
+  const replies = async () => (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.messages.filter(m => m.body === reply).length;
+  assert.equal(await replies(), 1, 'the server had stored it');
+  await page.wait('window.__read > 0', 'the ticket read again, with the reply in it');
+  await page.wait('/Draft saved \\d/.test(document.body.innerText)', 'the text kept as a draft');
+  await page.click('#send-reply-main');
+  await page.wait('document.getElementById("reply-body").value === ""', 'the box empty: it was sent');
+  assert.equal(await replies(), 1, 'and not once more');
+  let draft;
+  for (let i = 0; i < 40; i++) {
+    draft = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.draft;
+    if (draft === null) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(draft, null, 'no draft of what was sent waits for the next visit');
   assert.deepEqual(problems(page), []);
 });

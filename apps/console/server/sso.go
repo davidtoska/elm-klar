@@ -288,6 +288,13 @@ func testSso(c *Ctx) (any, error) {
 			status = "tested"
 		}
 	}
+	if status == s.Status && result == s.LastResult {
+		// another test that found the same: only its time is new
+		if _, err := c.DB.Exec(`UPDATE sso_connections SET last_test_at=? WHERE tenant_id=?`, stamp(c.Now()), c.Tenant()); err != nil {
+			return nil, err
+		}
+		return c.asItIs(c.ssoAnswer())
+	}
 	if _, err := c.DB.Exec(`UPDATE sso_connections SET status=?,last_test_at=?,last_test_result=?,version=version+1 WHERE tenant_id=?`, status, stamp(c.Now()), result, c.Tenant()); err != nil {
 		return nil, err
 	}
@@ -317,7 +324,7 @@ func activateSso(c *Ctx) (any, error) {
 	case in.Active && s.Status == "draft":
 		return nil, c.Fail(409, "ssoNotTested", "Test the connection first. The test must pass.", "Test tilkoblingen først. Testen må bestå.")
 	case in.Active == (s.Status == "active"):
-		return c.ssoUnchanged()
+		return c.asItIs(c.ssoAnswer())
 	case !in.Active:
 		status, action, text = "tested", "sso.deactivate", " deactivated single sign-on"
 	}
@@ -328,10 +335,6 @@ func activateSso(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return c.ssoAnswer()
-}
-
-func (c *Ctx) ssoUnchanged() (any, error) {
-	return nil, c.Fail(409, "ssoUnchanged", "The connection already has this state.", "Tilkoblingen har allerede denne tilstanden.")
 }
 
 // enforceSso: POST T/sso/enforce (sso.manage) {"enforced": true|false}. On needs an active
@@ -352,7 +355,7 @@ func enforceSso(c *Ctx) (any, error) {
 		return nil, c.ssoMissing()
 	}
 	if in.Enforced == s.Enforced {
-		return c.ssoUnchanged()
+		return c.asItIs(c.ssoAnswer())
 	}
 	action, text := "sso.relax", " stopped requiring single sign-on"
 	if in.Enforced {

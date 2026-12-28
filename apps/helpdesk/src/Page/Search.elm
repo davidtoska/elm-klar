@@ -11,6 +11,7 @@ import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
@@ -51,7 +52,7 @@ type alias State =
 
 type Msg
     = InputMsg SearchInput.Msg
-    | Got String Int String (Result Api.Failure Search.Answer)
+    | Got String Int String (Result Remote.Problem Search.Answer)
     | GoToPage String Int
     | Retry String
     | Focused
@@ -148,11 +149,11 @@ update l msg state =
             else
                 case result of
                     Err error ->
-                        if Remote.kind error.problem == Remote.unauthorized then
+                        if KlarApi.sessionEnded error then
                             ( state, Cmd.none, Expired )
 
                         else
-                            ( settle kind page (Err error.problem) state, Cmd.none, Stay )
+                            ( settle kind page (Err error) state, Cmd.none, Stay )
 
                     Ok answer ->
                         ( settle kind page (Ok answer) state, Cmd.none, Stay )

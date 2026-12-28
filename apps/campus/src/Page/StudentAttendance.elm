@@ -6,7 +6,6 @@ period does not look like a day away), the counts per status and undocumented ab
 course against the school's limit. Nothing is asked until the tab is opened.
 -}
 
-import Api
 import Api.Attendance as Attendance exposing (Status(..))
 import Api.StudentAttendance as Data exposing (Attendance, CourseAbsence, WeekMark)
 import Context exposing (Context)
@@ -43,7 +42,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Attendance)
+    = Got (Result Remote.Problem Attendance)
     | Retry
     | CalendarMsg Calendar.Msg
     | WeekTableMsg Table.Msg

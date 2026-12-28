@@ -13,6 +13,7 @@ import Fmt
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
@@ -70,8 +71,8 @@ type Msg
     | OpenEntry Entry
     | DrawerMsg Drawer.Msg
     | CloseDrawer
-    | GotUsers (Result Api.Failure (List Api.User))
-    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Entry))
+    | GotUsers (Result Remote.Problem (List Api.User))
+    | GotList ServerList.Request (Result Remote.Problem (ServerList.Answer Entry))
 
 
 init : State
@@ -132,15 +133,15 @@ url l people request =
         fs =
             fields l people
 
-        period =
-            case List.map .values (Rule.conditionsOn fs "at" request.rule) of
+        period rule =
+            case List.map .values (Rule.conditionsOn fs "at" rule) of
                 [ from, to ] :: _ ->
                     [ Builder.string "from" from, Builder.string "to" to ]
 
                 _ ->
                     []
     in
-    Api.listUrl "audit" fs filterIds period request
+    Builder.absolute [ "api", "audit" ] (KlarApi.listParams (\rule -> Api.filterParams fs filterIds rule ++ period rule) request)
 
 
 {-| The list's address without its page and page size: the file holds every row.
@@ -198,7 +199,7 @@ update l msg state =
         GotUsers (Err error) ->
             ( state
             , Cmd.none
-            , if Remote.kind error.problem == Remote.unauthorized then
+            , if KlarApi.sessionEnded error then
                 Expired
 
               else
@@ -209,11 +210,11 @@ update l msg state =
             follow l (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Expired )
 
             else
-                follow l (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l (ServerList.update (ServerList.got request (Err error)) state.list) state
 
 
 view : Settings -> Api.User -> State -> Html Msg

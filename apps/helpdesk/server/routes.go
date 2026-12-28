@@ -8,7 +8,6 @@ import klar "github.com/davidtoska/elm-klar/klar-go"
 // routes exist only with --demo.
 func (s *Server) routes() {
 	a := s.app
-	a.Route("PUT /api/preferences", klar.SignedIn, handle(savePreferences))
 	a.Route("PUT /api/me", klar.SignedIn, handle(saveProfile))
 	a.Route("PUT /api/me/password", klar.SignedIn, handle(s.changeOwnPassword))
 	if s.demo {

@@ -14,7 +14,7 @@ as `lines.<n>.<field>` and is put on the cell with `Grid.rejected` and listed ab
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records
 import Availability
 import Context exposing (Context)
@@ -27,6 +27,7 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DataGrid as Grid
@@ -49,6 +50,7 @@ import Klar.Tooltip as Tooltip
 import Lines
 import Page.LineRow exposing (amounts, cells, encodeRow, sameLines)
 import Url.Builder
+import Wish exposing (Wish)
 
 
 type alias Row =
@@ -64,7 +66,7 @@ type alias Model =
     , answer : Answer
     , next : Int
     , saving : Bool
-    , sequence : Int
+    , wish : Wish
     , problems : List { field : String, message : String }
     , cells : List { field : String, row : String, column : Grid.ColumnId }
     , notice : Maybe String
@@ -90,11 +92,11 @@ type Msg
     | Reapply
     | DiscardMine
     | ProductMsg (Select.Msg String)
-    | Found String (Result Failure (List (Select.Option String)))
+    | Found String (Result Remote.Problem (List (Select.Option String)))
     | SplitMsg SplitButton.Msg
     | Save
     | SaveAndReview
-    | SaveReply (Result Failure Api.Records.Outcome)
+    | SaveReply (Result Remote.Problem Api.Records.Outcome)
     | FocusCell String
     | NoOp
 
@@ -104,7 +106,7 @@ type Out
     | Saved
     | SavedForReview
     | Stale
-    | Unauthorized Failure
+    | Unauthorized Remote.Problem
 
 
 type alias Env =
@@ -113,7 +115,7 @@ type alias Env =
 
 init : String -> Model
 init id =
-    { id = id, grid = Grid.init id, rows = [], base = [], theirs = Nothing, answer = NoAnswer, next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked, split = SplitButton.init "lines-save", review = False }
+    { id = id, grid = Grid.init id, rows = [], base = [], theirs = Nothing, answer = NoAnswer, next = 1, saving = False, wish = Wish.first, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked, split = SplitButton.init "lines-save", review = False }
 
 
 {-| What `Mod+S` sends (the workspace's shortcut list lives at the root, Klar.Shortcut).
@@ -408,7 +410,7 @@ update ctx sites currency env msg model =
                         ( { model | found = Remote.settle model.found (Ok options) }, Cmd.none, Idle )
 
                     Err failure ->
-                        ( { model | found = Remote.settle model.found (Err (Api.failureProblem failure)) }, Cmd.none, Idle )
+                        ( { model | found = Remote.settle model.found (Err failure) }, Cmd.none, Idle )
 
         SplitMsg inner ->
             SplitButton.update inner model.split |> (\( split, cmd ) -> ( { model | split = split }, Cmd.map SplitMsg cmd, Idle ))
@@ -425,24 +427,22 @@ update ctx sites currency env msg model =
                     sent =
                         current attrs model
 
-                    id =
-                        String.join "-" [ env.keySeed, String.replace "/" "-" env.path, String.fromInt env.revision, String.fromInt model.sequence ]
+                    key =
+                        String.join "-" [ env.keySeed, "lines", Wish.number model.wish ]
 
-                    body =
-                        E.object
-                            [ ( "id", E.string id )
-                            , ( "action", E.string env.action )
-                            , ( "revision", E.int env.revision )
-                            , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list encodeRow sent)) ) ] )
-                            ]
+                    parts =
+                        [ ( "action", E.string env.action )
+                        , ( "revision", E.int env.revision )
+                        , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list encodeRow sent)) ) ] )
+                        ]
                 in
-                ( { model | saving = True, sequence = model.sequence + 1, notice = Nothing, rows = sent, grid = Grid.accept attrs model.grid }
-                , Api.command id (env.scope env.path) body Api.Records.outcomeDecoder SaveReply
+                ( { model | saving = True, notice = Nothing, rows = sent, grid = Grid.accept attrs model.grid }
+                , Api.repeatable key (env.scope env.path) parts Api.Records.outcomeDecoder SaveReply
                 , Idle
                 )
 
         SaveReply (Ok _) ->
-            ( { model | saving = False, answer = MySave, base = model.rows, problems = [], review = False }
+            ( { model | saving = False, wish = Wish.next model.wish, answer = MySave, base = model.rows, problems = [], review = False }
             , Cmd.none
             , if model.review then
                 SavedForReview
@@ -452,16 +452,16 @@ update ctx sites currency env msg model =
             )
 
         SaveReply (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( { model | saving = False, review = False }, Cmd.none, Unauthorized failure )
 
-            else if failure.code == "conflict" then
+            else if KlarApi.code failure == "conflict" then
                 ( { model | saving = False, review = False, answer = Refused, problems = [] }, Cmd.none, Stale )
 
             else
                 let
                     found =
-                        Dict.toList failure.fields |> List.filterMap (lineProblem model.rows)
+                        Dict.toList (KlarApi.fields failure) |> List.filterMap (lineProblem model.rows)
 
                     grid =
                         Grid.rejected attrs (List.map (\( row, column, problem ) -> { row = row, column = column, problem = problem }) found) model.grid

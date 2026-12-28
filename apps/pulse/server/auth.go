@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"sort"
@@ -57,7 +56,6 @@ type User struct {
 	TimeZone string     `json:"timeZone"`
 	Version  int        `json:"version"`
 	Teams    []UserTeam `json:"teams"`
-	Language string     `json:"-"` // the one chosen in the app, which a file the browser fetches itself follows too
 }
 
 type UserTeam struct {
@@ -93,9 +91,8 @@ func credentials(db DB, email string) (int64, string, error) {
 // loadUser is the signed-in user of a request; an inactive account is signed out.
 func loadUser(db DB, id int64) (*User, error) {
 	var u User
-	err := db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.title,u.time_zone,u.version,COALESCE(json_extract(p.json,'$.locale'),'en')
-		FROM users u LEFT JOIN preferences p ON p.user_id=u.id WHERE u.id=? AND u.active=1`, id).
-		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Version, &u.Language)
+	err := db.QueryRow(`SELECT id,name,email,role,title,time_zone,version FROM users WHERE id=? AND active=1`, id).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -156,27 +153,24 @@ func zoneOffsets(name string, now time.Time) zoneInfo {
 var timeZones = []string{"Europe/Oslo", "Europe/Stockholm", "Europe/Copenhagen", "Europe/Helsinki", "Europe/London", "Europe/Berlin",
 	"UTC", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney"}
 
-const defaultPreferences = `{"locale":"en","mode":"light","density":"normal"}`
-
 type sessionAnswer struct {
-	User        *User           `json:"user"`
-	Permissions []string        `json:"permissions"`
-	Preferences json.RawMessage `json:"preferences"`
-	Demo        bool            `json:"demo"`
-	Now         int64           `json:"now"`
-	Zone        zoneInfo        `json:"zone"`
-	Teams       []teamRow       `json:"teams"`
-	Services    []serviceRef    `json:"services"` // the live ones by name, and the tags they wear: what a rule or a filter chooses from
-	Tags        []string        `json:"tags"`
-	PagedFor    []pagedOut      `json:"pagedFor"`
+	User        *User             `json:"user"`
+	Permissions []string          `json:"permissions"`
+	Preferences map[string]string `json:"preferences"` // null for a person who never chose: the client keeps the browser's
+	Demo        bool              `json:"demo"`
+	Now         int64             `json:"now"`
+	Zone        zoneInfo          `json:"zone"`
+	Teams       []teamRow         `json:"teams"`
+	Services    []serviceRef      `json:"services"` // the live ones by name, and the tags they wear: what a rule or a filter chooses from
+	Tags        []string          `json:"tags"`
+	PagedFor    []pagedOut        `json:"pagedFor"`
 }
 
 // sessionBody is what the client gets about the signed-in user.
 func (s *Server) sessionBody(c *Ctx) (any, error) {
 	u := c.User
-	prefs := defaultPreferences
-	err := c.DB.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, u.ID).Scan(&prefs)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	prefs, err := c.Preferences()
+	if err != nil {
 		return nil, err
 	}
 	teams, err := allTeams(c.DB)
@@ -192,40 +186,8 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 		return nil, err
 	}
 	now := c.Now()
-	return sessionAnswer{User: u, Permissions: u.permissionList(), Preferences: json.RawMessage(prefs), Demo: s.demo,
+	return sessionAnswer{User: u, Permissions: u.permissionList(), Preferences: prefs, Demo: s.demo,
 		Now: millis(now), Zone: zoneOffsets(u.TimeZone, now), Teams: teams, Services: services, Tags: tags, PagedFor: paged}, nil
-}
-
-// putPreferences is PUT /preferences: the object Settings.encodePreferences writes, the nine tokens only.
-func (s *Server) putPreferences(c *Ctx) (any, error) {
-	var in struct {
-		Locale  string `json:"locale"`
-		Mode    string `json:"mode"`
-		Density string `json:"density"`
-	}
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	fields := map[string]string{}
-	check := func(field, value string, allowed ...string) {
-		if !slices.Contains(allowed, value) {
-			fields[field] = c.Say("Must be one of: "+strings.Join(allowed, ", ")+".", "Må være en av: "+strings.Join(allowed, ", ")+".")
-		}
-	}
-	check("locale", in.Locale, "en", "nb")
-	check("mode", in.Mode, "light", "dark", "system")
-	check("density", in.Density, "compact", "normal", "comfortable")
-	if len(fields) > 0 {
-		return nil, c.invalid(fields)
-	}
-	raw, _ := json.Marshal(in)
-	if _, err := c.DB.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.User.ID, string(raw)); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("preferences.update", "user", strconv.FormatInt(c.User.ID, 10), "Changed preferences", nil); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(raw), nil
 }
 
 // putProfile is PUT /profile: the person's own name and time zone, with the version they read.

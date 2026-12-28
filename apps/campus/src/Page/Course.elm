@@ -4,7 +4,6 @@ module Page.Course exposing (Model, Msg, init, update, view)
 form at `/courses/:id/edit` (`Page.CourseForm`).
 -}
 
-import Api
 import Api.Catalogue exposing (Course, CourseSection, Prerequisite)
 import Context exposing (Context)
 import Copy.School as School
@@ -36,7 +35,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Course)
+    = Got (Result Remote.Problem Course)
     | Reload
     | PrerequisitesMsg Table.Msg
     | SectionsMsg Table.Msg

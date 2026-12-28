@@ -21,6 +21,13 @@ type Problem = klar.Problem
 // Ctx is one request: klar's, with the signed-in Actor.
 type Ctx = klar.Ctx[*Actor]
 
+// asItIs answers a press that finds things as it wants them: pressed again after its answer was lost, or
+// after a colleague did it. Nothing is changed, and nothing is told in the log.
+func asItIs(c *Ctx, out any, err error) (any, error) {
+	c.NoAudit()
+	return out, err
+}
+
 // Actor is the signed-in person.
 type Actor struct {
 	ID        int64  `json:"id"`
@@ -28,9 +35,6 @@ type Actor struct {
 	Email     string `json:"email"`
 	Role      string `json:"role"`
 	Workspace int64  `json:"workspaceId"`
-	// Locale is the language stored in the preferences, "" when the person never chose one. The
-	// client reads it in the preferences of the session.
-	Locale string `json:"-"`
 }
 
 // Store is the database outside a request: seeding and tests.
@@ -60,14 +64,14 @@ func newServer(database, publicDir string, demo bool) (*Server, error) {
 		Files:       files,
 		Now:         func() time.Time { return s.now() },
 		LoadUser:    loadUser,
-		Language:    func(c *Ctx) string { return c.User.Locale },
 		Credentials: credentials,
-		Session:     func(c *Ctx) (any, error) { return s.sessionBody(c.DB, c.User) },
+		Session:     func(c *Ctx) (any, error) { return s.sessionBody(c, c.User) },
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.app, s.store = app, &Store{app.DB()}
+	app.ServePreferences(nil)
 	s.routes()
 	return s, nil
 }

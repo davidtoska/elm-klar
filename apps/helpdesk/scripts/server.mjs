@@ -148,3 +148,21 @@ export async function checkPage(page, allow) {
 export function problems(page, allow) {
   return page.errors.map(e => JSON.stringify(e)).filter(text => !(allow && allow.test(text)));
 }
+
+// The server carries out the first POST to this address, and the page is told that the network failed.
+// `__read` counts how often the ticket is read afterwards.
+export const loseFirst = (page, path, ticket) => page.evaluate(`(() => {
+    const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener;
+    window.__lost = 0;
+    window.__read = 0;
+    let first = null;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.asked = method + ' ' + new URL(url, location.href).pathname; return open.call(this, method, url, ...rest); };
+    XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+      if (type === 'error') this.fail = heard;
+      return listen.call(this, type, event => {
+        if (type === 'load' && this.asked === 'POST ${path}' && (first ??= this) === this) { window.__lost++; window.__read = 0; this.fail.call(this, event); return; }
+        heard.call(this, event);
+        if (type === 'load' && this.asked === 'GET /api/tickets/${ticket}') window.__read++;
+      }, ...rest);
+    };
+  })()`);

@@ -4,9 +4,10 @@ module Api.Triage exposing (Item, Queue, duplicates, queue)
 are `Api.Issues.triage`.
 -}
 
-import Api exposing (Failure, Issue)
+import Api exposing (Issue)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
+import Klar.Remote as Remote
 import Time
 
 
@@ -18,7 +19,7 @@ type alias Queue =
     { items : List Item, total : Int, handledToday : Int, labels : Dict String (List String) }
 
 
-queue : (Result Failure Queue -> msg) -> Cmd msg
+queue : (Result Remote.Problem Queue -> msg) -> Cmd msg
 queue =
     Api.get "triage"
         (D.map4 Queue
@@ -38,6 +39,6 @@ itemDecoder =
         (D.field "createdAt" Api.momentDecoder)
 
 
-duplicates : Int -> (Result Failure (List Issue) -> msg) -> Cmd msg
+duplicates : Int -> (Result Remote.Problem (List Issue) -> msg) -> Cmd msg
 duplicates id =
     Api.get ("issues/" ++ String.fromInt id ++ "/duplicates") (D.field "items" (D.list Api.issueDecoder))

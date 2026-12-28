@@ -55,7 +55,7 @@ main : Program D.Value Model Msg
 main =
     Browser.application
         { init = init
-        , update = \msg model -> openWanted (update msg model)
+        , update = update
         , view = View.view
         , subscriptions = \model -> Sub.batch [ Time.every 5000 Tick, Sub.map LiveMsg (Live.subscriptions model.live), Shortcut.subscription ShortcutMsg (App.shortcuts model) model.shortcuts ]
         , onUrlRequest = LinkClicked
@@ -102,6 +102,8 @@ init flags url key =
       , pages = Pages.initPages
       , palette = Palette.init
       , wanted = Nothing
+      , leaving = False
+      , mark = { person = 0, signIns = 0, page = 0 }
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -174,7 +176,7 @@ loadPage model =
                 in
                 case ( screenOf user model.route, model.route.page ) of
                     ( ShowRecords, Route.Kind kind ) ->
-                        ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.listUrl kind (Table.query model.table) ++ narrowed model.query) Api.Records.pageDecoder (PageReply generation) ] )
+                        ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.tableUrl kind (Table.query model.table) ++ narrowed model.query) Api.Records.pageDecoder (PageReply generation) ] )
 
                     ( ShowCustomers, _ ) ->
                         Customers.enter (scoped model) model.query (PagesUpdate.again model.customers) |> customersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
@@ -218,9 +220,62 @@ loadPage model =
                         PagesUpdate.refreshPages (Just screen) base workspaceCmd
 
 
+{-| Every command is marked with the sign-in and the page it was sent in (`late`, `App.isOfPage`).
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            openWanted (step msg model)
+    in
+    ( next, Cmd.map (From next.mark) cmd )
+
+
+{-| An answer to what was sent before the last sign-in. What the person before asked for is neither shown nor saved.
+The same person keeps the page after a session that ended, so its answers still count; only a late "you are not signed
+in" says nothing of the session that began since, and what waited for that answer is asked for again.
+-}
+late : App.Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
+    if (mark.person /= model.mark.person && App.isOfSession msg) || isSignOut msg then
+        ( model, Cmd.none )
+
+    else
+        let
+            ( next, cmd ) =
+                step msg model
+        in
+        if currentUser model /= Nothing && currentUser next == Nothing then
+            refresh { next | session = model.session, workspace = model.workspace, page = model.page, detail = model.detail }
+                |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+        else
+            ( next, cmd )
+
+
+isSignOut : Msg -> Bool
+isSignOut msg =
     case msg of
+        LoggedOut _ ->
+            True
+
+        _ ->
+            False
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
+    case msg of
+        From mark inner ->
+            if mark.page /= model.mark.page && App.isOfPage inner then
+                ( model, Cmd.none )
+
+            else if mark.person == model.mark.person && mark.signIns == model.mark.signIns then
+                step inner model
+
+            else
+                late mark inner model
+
         ShellMsg inner ->
             let
                 ( shell, cmd, changed ) =
@@ -336,7 +391,7 @@ update msg model =
             else
                 case result of
                     Err failure ->
-                        ( { model | session = Remote.Failed (Api.failureProblem failure), signIn = SignIn.clearPassword model.signIn }, Cmd.none )
+                        ( { model | session = Remote.Failed failure, signIn = SignIn.clearPassword model.signIn }, Cmd.none )
 
                     Ok user ->
                         signedIn user model
@@ -393,15 +448,19 @@ update msg model =
                 ( sequence, command ) =
                     Command.takeSequence model.command
             in
-            ( { model | command = command }, Api.change (model.nonce ++ "-signout-" ++ String.fromInt sequence) "DELETE" "session" Nothing (D.field "signedOut" D.bool) LoggedOut )
+            ( { model | command = command, leaving = True }, Api.change (model.nonce ++ "-signout-" ++ String.fromInt sequence) "DELETE" "session" Nothing (D.field "signedOut" D.bool) LoggedOut )
 
         LoggedOut result ->
             case result of
                 Err failure ->
-                    ( { model | notice = Just ( Theme.Danger, Api.message (Settings.locale model.settings) failure ) }, Cmd.none )
+                    if Api.endsSession failure then
+                        ( App.signedOut model, Cmd.none )
+
+                    else
+                        ( { model | leaving = False, notice = Just ( Theme.Danger, Api.message (Settings.locale model.settings) failure ) }, Cmd.none )
 
                 Ok _ ->
-                    ( { model | session = Remote.NotAsked, previousActor = currentActor model, workspace = Remote.NotAsked, page = Remote.NotAsked, detail = Remote.NotAsked, command = Command.discard model.command, notice = Nothing, generation = model.generation + 1 }, Cmd.none )
+                    ( App.signedOut model, Cmd.none )
 
         WorkspaceReply generation result ->
             let
@@ -412,15 +471,15 @@ update msg model =
                                 result
 
                             else
-                                Err { status = 403, code = "sessionChanged", message = Copy.Failure.accessChanged (Settings.locale model.settings), fields = Dict.empty }
+                                Err (Api.problem Remote.forbidden { code = "sessionChanged", message = Copy.Failure.accessChanged (Settings.locale model.settings), fields = Dict.empty })
 
                         Err _ ->
                             result
             in
-            settleReply generation checked model (\remote m -> { m | workspace = remote }) (\_ -> Remote.settle model.workspace (Result.mapError Api.failureProblem result))
+            settleReply generation checked model (\remote m -> { m | workspace = remote }) (\_ -> Remote.settle model.workspace result)
 
         PageReply generation result ->
-            settleReply generation result model (\remote m -> { m | page = remote }) (Result.mapError Api.failureProblem >> Remote.settle model.page)
+            settleReply generation result model (\remote m -> { m | page = remote }) (Remote.settle model.page)
 
         DetailReply generation result ->
             settleReply generation result model (\remote m -> { m | detail = remote }) (Page.Record.settle model.detail)
@@ -550,7 +609,7 @@ update msg model =
         ShortcutMsg inner ->
             case Shortcut.update (App.shortcuts model) inner model.shortcuts of
                 ( shortcuts, Just fired ) ->
-                    update fired { model | shortcuts = shortcuts }
+                    step fired { model | shortcuts = shortcuts }
 
                 ( shortcuts, Nothing ) ->
                     ( { model | shortcuts = shortcuts }, Cmd.none )
@@ -616,16 +675,16 @@ paletteDid out model =
             ( authenticationFailure failure model, Cmd.none )
 
         Palette.Perform Palette.SwitchLanguage ->
-            update ToggleLocale model
+            step ToggleLocale model
 
         Palette.Perform (Palette.Mode mode) ->
-            update (SetMode mode) model
+            step (SetMode mode) model
 
         Palette.Perform (Palette.Density density) ->
-            update (SetDensity density) model
+            step (SetDensity density) model
 
         Palette.Perform Palette.SignOut ->
-            update Logout model
+            step Logout model
 
         Palette.Perform Palette.FocusSearch ->
             ( model, App.searchBox model |> Maybe.map (\id -> Klar.focus id NoOp) |> Maybe.withDefault Cmd.none )
@@ -663,7 +722,7 @@ openWanted ( model, cmd ) =
     if model.wanted /= Nothing && model.wanted == Just (Route.kind model.route) && not (Command.isOpen model.command) then
         case App.createAction model of
             Just action ->
-                update (CommandMsg (Command.OpenAction action)) { model | wanted = Nothing } |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+                step (CommandMsg (Command.OpenAction action)) { model | wanted = Nothing } |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
             Nothing ->
                 ( model, cmd )
@@ -712,9 +771,23 @@ signedIn user model =
         settings =
             Preferences.withUser model.browserLocale user model.settings
 
+        mark =
+            model.mark
+
         next =
             { model
                 | session = Remote.Loaded user
+                , leaving = False
+                , mark =
+                    { mark
+                        | signIns = mark.signIns + 1
+                        , person =
+                            if same then
+                                mark.person
+
+                            else
+                                mark.person + 1
+                    }
                 , previousActor = Just user.actor
                 , route = route
                 , settings = settings
@@ -730,7 +803,7 @@ signedIn user model =
 
                  else
                     -- Another person: nothing the last one read, chose or searched for stays.
-                    Unsaved.giveUp { next | nonce = next.nonce ++ "x", customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing }
+                    Unsaved.giveUp { next | nonce = next.nonce ++ "x", customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing, uploading = False }
                 )
                 |> (\( entered, enterCmd ) -> App.visit entered |> Tuple.mapSecond (\visitCmd -> Cmd.batch [ enterCmd, visitCmd ]))
 

@@ -38,6 +38,7 @@ line per currency, which the page shows above the table.
 
 import Api.Json as Json
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
@@ -160,7 +161,7 @@ totalDecoder =
 answerDecoder : Decoder ( ServerList.Answer Invoice, List Total )
 answerDecoder =
     Decode.map2 Tuple.pair
-        (Json.answer invoiceDecoder)
+        (KlarApi.pageDecoder invoiceDecoder)
         (Decode.oneOf [ Decode.field "totals" (Decode.list totalDecoder), Decode.succeed [] ])
 
 

@@ -65,8 +65,8 @@ type alias Model =
 
 {-| The page for an address: a dated address opens that period.
 -}
-init : Route.Route -> Model
-init route =
+init : String -> Route.Route -> Model
+init seed route =
     let
         epoch =
             Date.fromEpochDay 0
@@ -97,8 +97,8 @@ init route =
     , demoOpened = False
     , more = 0
     , context = ContextMenu.init "agenda-context"
-    , move = Move.init
-    , choices = Choices.init
+    , move = Move.init (seed ++ "-calendar")
+    , choices = Choices.init seed
     , weekStart = 1
     , hours = []
     , opened = False
@@ -110,9 +110,9 @@ init route =
 
 {-| Nobody is signed in: the lists are forgotten, the period on screen stays.
 -}
-signedOut : Model -> Model
-signedOut model =
-    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init, opened = False, held = Nothing, colleague = Colleague.init }
+signedOut : String -> Model -> Model
+signedOut seed model =
+    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init seed, move = Move.init (seed ++ "-calendar"), opened = False, held = Nothing, colleague = Colleague.init }
 
 
 entries : Model -> List CalendarEntry

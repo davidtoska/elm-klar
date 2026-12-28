@@ -425,7 +425,7 @@ description section =
             "An editable grid of typed cells: keyboard navigation, text, number, money, date and choice columns, validation, and the changes to save."
 
         Examples ->
-            "Three independent Elm/Go/SQLite consumers: Calendar, Kitchen Sink and RealWorld. Run locally or explore their source and setup."
+            "Complete Elm/Go/SQLite applications built with the public API. Run locally or explore their source and setup."
 
         Workbench ->
             "Cards, keyboard work queues, three-way conflict resolution, audit diffs and persistent notifications."
@@ -515,7 +515,7 @@ components section =
             [ "Remote", "RemoteView" ]
 
         ServerLists ->
-            [ "ServerList" ]
+            [ "ServerList", "Api" ]
 
         DataGrids ->
             [ "DataGrid" ]

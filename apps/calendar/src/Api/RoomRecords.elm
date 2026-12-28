@@ -4,10 +4,9 @@ module Api.RoomRecords exposing (Booking, Change, Detail, Room, Site, Values, ch
 and `POST api/rooms/deactivate`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Csv as Csv
 import Api.Occurrences exposing (Occurrence)
-import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
@@ -94,12 +93,13 @@ parameters fields rule =
 
 fetch : List (Rule.Field Room) -> ServerList.Request -> (Result Problem (ServerList.Answer Room) -> msg) -> Cmd msg
 fetch fields request toMsg =
-    Api.call { method = "GET", path = Api.listUrl "rooms" (parameters fields request.rule) request, key = Nothing, body = Nothing }
+    Api.get
+        (Api.listUrl "rooms" (parameters fields) request)
         (Decode.map2 ServerList.Answer
             (Decode.field "items" (Decode.list recordDecoder))
             (Decode.map Just (Decode.field "total" Decode.int))
         )
-        (Result.mapError Api.toProblem >> toMsg)
+        toMsg
 
 
 type alias Shown =
@@ -113,7 +113,7 @@ csv fields current toMsg =
 
 {-| Takes rooms out of use: those named, or every room of the list as it is shown but some.
 -}
-deactivate : List (Rule.Field Room) -> ServerList.Target String -> Request Int
+deactivate : List (Rule.Field Room) -> ServerList.Target String -> Api.Write Int
 deactivate fields target =
     { method = "POST"
     , path = "api/rooms/deactivate"
@@ -132,14 +132,10 @@ deactivate fields target =
     }
 
 
-detail : String -> Maybe Date -> (Result Failure Detail -> msg) -> Cmd msg
+detail : String -> Maybe Date -> (Result Problem Detail -> msg) -> Cmd msg
 detail id date =
-    Api.call
-        { method = "GET"
-        , path = Builder.relative [ "api", "rooms", id ] (date |> Maybe.map (\day -> [ Builder.string "date" (Date.toIso day) ]) |> Maybe.withDefault [])
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "rooms", id ] (date |> Maybe.map (\day -> [ Builder.string "date" (Date.toIso day) ]) |> Maybe.withDefault []))
         (Decode.map4 Detail
             (Decode.field "item" recordDecoder)
             (Decode.field "date" (Decode.map Date.fromIso Decode.string))
@@ -179,9 +175,10 @@ type alias Site =
     { id : String, name : String }
 
 
-sites : (Result Failure (List Site) -> msg) -> Cmd msg
+sites : (Result Problem (List Site) -> msg) -> Cmd msg
 sites =
-    Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing }
+    Api.get
+        "api/sites"
         (Decode.field "items"
             (Decode.list (Decode.map2 Site (Decode.field "id" Decode.string) (Decode.field "name" Decode.string)))
         )
@@ -201,26 +198,26 @@ encode values =
     ]
 
 
-create : Values -> Request Room
+create : Values -> Api.Write Room
 create values =
     { method = "POST", path = "api/rooms", body = Encode.object (encode values), decoder = record }
 
 
 {-| Changes a room at the version it was read at.
 -}
-change : { a | id : String, version : Int } -> Values -> Request Room
+change : { a | id : String, version : Int } -> Values -> Api.Write Room
 change room values =
     patch room (encode values)
 
 
 {-| Puts one room back in use, or takes it out.
 -}
-setActive : Bool -> Room -> Request Room
+setActive : Bool -> Room -> Api.Write Room
 setActive active room =
     patch room [ ( "active", Encode.bool active ) ]
 
 
-patch : { a | id : String, version : Int } -> List ( String, Encode.Value ) -> Request Room
+patch : { a | id : String, version : Int } -> List ( String, Encode.Value ) -> Api.Write Room
 patch room fields =
     { method = "PATCH"
     , path = Builder.relative [ "api", "rooms", room.id ] []

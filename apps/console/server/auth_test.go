@@ -12,7 +12,7 @@ import (
 func TestHealth(t *testing.T) {
 	ts := newTestServer(t)
 	r := ts.anon().get("/api/health")
-	if r.code != 200 || string(r.body) != `{"app":"console","schema":19,"status":"ok"}`+"\n" {
+	if r.code != 200 || string(r.body) != `{"app":"console","schema":20,"status":"ok"}`+"\n" {
 		t.Fatalf("%d %s", r.code, r.body)
 	}
 }
@@ -40,8 +40,8 @@ func TestSessionAnswers(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: permissions %v, want %v", email, got, want)
 		}
-		if prefs := out["preferences"].(map[string]any); prefs["theme"] != "klar" || len(prefs) != 5 {
-			t.Errorf("%s: preferences %v", email, prefs)
+		if prefs, sent := out["preferences"]; !sent || prefs != nil {
+			t.Errorf("%s: preferences %v, want null: nothing was ever chosen", email, prefs)
 		}
 	}
 	check("astrid@fjordbase.example", "staff", nil, platformPermissions)
@@ -234,7 +234,7 @@ func TestIdempotencyReplayReuseMissing(t *testing.T) {
 	if r := c.send("PUT", "/api/preferences", map[string]any{"locale": "en"}, "Idempotency-Key", "k-3"); r.code != 200 {
 		t.Errorf("the same key after the fix: %d %s", r.code, r.body)
 	}
-	if r := c.send("PUT", "/api/preferences", map[string]any{"colour": "red"}, "Idempotency-Key", "k-4"); r.code != 422 || r.obj(t)["fields"].(map[string]any)["colour"] == nil {
+	if r := c.send("PUT", "/api/preferences", map[string]any{"colour": "red"}, "Idempotency-Key", "k-4"); r.code != 400 || r.obj(t)["code"] != "badRequest" {
 		t.Errorf("unknown setting: %d %s", r.code, r.body)
 	}
 	if r := c.send("PUT", "/api/preferences", []int{1}, "Idempotency-Key", "k-5"); r.code != 400 {
@@ -246,7 +246,7 @@ func TestIdempotencyReplayReuseMissing(t *testing.T) {
 		t.Errorf("another user's key: %d", r.code)
 	}
 	prefs := c.get("/api/session").obj(t)["preferences"].(map[string]any)
-	if prefs["locale"] != "en" || prefs["mode"] != "system" {
+	if prefs["locale"] != "en" || len(prefs) != 1 {
 		t.Errorf("preferences: %v", prefs)
 	}
 }
@@ -362,7 +362,7 @@ func TestNorwegianMessages(t *testing.T) {
 	if r := k.get("/api/tenants"); r.obj(t)["message"] != "Rollen din har ikke lov til dette." {
 		t.Errorf("forbidden: %s", r.body)
 	}
-	if r := k.send("PUT", "/api/preferences", map[string]any{"locale": "xx"}); r.obj(t)["fields"].(map[string]any)["locale"] != "Denne verdien er ikke tillatt." {
+	if r := k.send("PUT", "/api/preferences", map[string]any{"locale": "xx"}); r.obj(t)["fields"].(map[string]any)["locale"] != "Velg en av: en, nb." {
 		t.Errorf("preference: %s", r.body)
 	}
 }

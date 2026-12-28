@@ -171,3 +171,30 @@ test('the Live mark says when the poll gets no answer, and Live again when it do
   await mark('Live');
   assert.deepEqual(problems(page, /Failed to load resource|ERR_INTERNET_DISCONNECTED|status of 40[139]/), []);
 });
+
+test('a notification whose dismissal got no answer is still there, and the bell says that it is not certain', { timeout: 240000 }, async () => {
+  const [mia, olaCookie] = [await apiSignIn(server.url, people.mia), await apiSignIn(server.url, ola)];
+  const issue = (await api(server.url, olaCookie, 'GET', '/api/issues?pageSize=40')).body.items[3];
+  await api(server.url, olaCookie, 'POST', `/api/issues/${issue.id}/comments`, { body: '@mia.dahl do not lose this' });
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/projects');
+  const count = await unreadOf(mia);
+  await page.wait(`${bellCount} === ${count}`, 'the number on the bell');
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*/api/notifications/dismiss'] });
+  const dismiss = `[...document.querySelectorAll('#bell-list button')].filter(b => /^Dismiss/.test(b.getAttribute('aria-label') || b.textContent.trim()))`;
+  try {
+    await page.click('button[aria-describedby="bell-unread"]');
+    await page.wait(`${dismiss}.length > 0`, 'the button that dismisses');
+    const there = await page.evaluate(`${dismiss}.length`);
+    await page.evaluate(`${dismiss}[0].click()`);
+    await see(page, 'It is not certain that the notifications were changed');
+    assert.equal(await page.evaluate(`${dismiss}.length`), there, 'the item is back');
+    assert.equal(await page.evaluate(bellCount), count, 'and so is the number');
+    assert.ok(!/old data|try again/i.test(await page.evaluate(`document.querySelector('#bell-list').innerText`)), 'it is no failed read');
+  } finally { await page.send('Network.setBlockedURLs', { urls: [] }); }
+  await page.evaluate(`${dismiss}[0].click()`);
+  await page.wait('!document.body.innerText.includes("It is not certain that the notifications were changed")', 'the sentence to go');
+  for (let i = 0; (await unreadOf(mia)) !== count - 1; i++) { assert.ok(i < 60, 'the server has it dismissed'); await new Promise(r => setTimeout(r, 250)); }
+  assert.deepEqual(problems(page, refusals), []);
+});

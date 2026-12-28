@@ -5,7 +5,7 @@ period, all in the address; the CSV of everything that matches; a row, or the bu
 opens a drawer with the fields the change touched.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin exposing (AuditRow)
 import Context exposing (Context)
 import Copy
@@ -53,7 +53,7 @@ type alias Model =
 
 type Msg
     = ListMsg (Lists.Msg AuditRow)
-    | GotOptions (Result Failure Admin.Options)
+    | GotOptions (Result Remote.Problem Admin.Options)
     | RetryOptions
     | UserMsg (Select.Msg Int)
     | ActionMsg (Select.Msg String)
@@ -65,7 +65,7 @@ type Msg
 
 
 type alias Out =
-    { list : Lists.Out, expired : Maybe Failure }
+    { list : Lists.Out, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -151,7 +151,7 @@ update place msg model =
             listStep place (Lists.update Kinds.audit place inner model.list) model
 
         GotOptions result ->
-            ( { model | options = Remote.settle model.options (Result.mapError Api.failureProblem result) }
+            ( { model | options = Remote.settle model.options result }
             , Cmd.none
             , { list = (quiet place).list
               , expired =
@@ -366,6 +366,21 @@ overlays ctx model =
     ]
 
 
+{-| One changed field. A setting that was never chosen is stored as an empty text, and has no value.
+-}
+change : Context -> String -> Admin.Change -> { label : String, before : Maybe String, after : Maybe String }
+change ctx entity { field, from, to } =
+    let
+        value stored =
+            if entity == "preferences" && stored == "" then
+                Nothing
+
+            else
+                Just (Change.value ctx.locale field stored)
+    in
+    { label = Words.field ctx.locale field, before = Maybe.andThen value from, after = Maybe.andThen value to }
+
+
 details : Context -> AuditRow -> List (Html Msg)
 details ctx row =
     let
@@ -386,7 +401,7 @@ details ctx row =
 
       else
         Diff.viewStatic [ Diff.ariaLabel (word "changes"), Diff.settings ctx.settings ]
-            (Diff.fields (List.map (\c -> { label = Words.field ctx.locale c.field, before = Maybe.map (Change.value ctx.locale c.field) c.from, after = Maybe.map (Change.value ctx.locale c.field) c.to }) row.changes))
+            (Diff.fields (List.map (change ctx row.entity) row.changes))
     , case recordPath row of
         Just path ->
             Layout.row [] [ Button.view [ Button.secondary, Button.id "audit-record", Button.href (Link.internal path), Button.settings ctx.settings ] (word "openRecord") ]

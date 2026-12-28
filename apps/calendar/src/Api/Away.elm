@@ -4,11 +4,11 @@ module Api.Away exposing (Stretch, end, mine, of_, set)
 them in the calendar as an all-day event and answers the invitations they cover.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -18,23 +18,25 @@ type alias Stretch =
 
 {-| My own days away, from today on.
 -}
-mine : (Result Failure (List Stretch) -> msg) -> Cmd msg
+mine : (Result Problem (List Stretch) -> msg) -> Cmd msg
 mine =
-    Api.call { method = "GET", path = "api/out-of-office", key = Nothing, body = Nothing }
+    Api.get
+        "api/out-of-office"
         (Decode.field "items" (Decode.list stretchDecoder))
 
 
 {-| A colleague's days away; the note stays theirs.
 -}
-of_ : String -> (Result Failure (List Stretch) -> msg) -> Cmd msg
+of_ : String -> (Result Problem (List Stretch) -> msg) -> Cmd msg
 of_ email =
-    Api.call { method = "GET", path = Builder.relative [ "api", "out-of-office" ] [ Builder.string "person" email ], key = Nothing, body = Nothing }
+    Api.get
+        (Builder.relative [ "api", "out-of-office" ] [ Builder.string "person" email ])
         (Decode.field "items" (Decode.list stretchDecoder))
 
 
 {-| A new stretch as a request; the answer is the number of invitations declined.
 -}
-set : { from : Date, to : Date, note : String } -> Request Int
+set : { from : Date, to : Date, note : String } -> Api.Write Int
 set days =
     { method = "POST"
     , path = "api/out-of-office"
@@ -48,7 +50,7 @@ set days =
     }
 
 
-end : String -> Request ()
+end : String -> Api.Write ()
 end id =
     { method = "DELETE", path = Builder.relative [ "api", "out-of-office", id ] [], body = Encode.object [], decoder = Decode.succeed () }
 

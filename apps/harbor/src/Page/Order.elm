@@ -12,7 +12,7 @@ block of the answer next to the generic record.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Detail)
 import Availability
 import Command
@@ -123,7 +123,7 @@ type Msg
     = TabsMsg (Tabs.Msg String)
     | LinesMsg Table.Msg
     | DocumentsMsg Table.Msg
-    | Loaded (Result Failure ( Detail, OrderView ))
+    | Loaded (Result Remote.Problem ( Detail, OrderView ))
     | SelectStep Int
     | WhyLate Line
     | DrawerMsg Drawer.Msg
@@ -136,7 +136,7 @@ type Msg
 -}
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -238,11 +238,11 @@ update ctx scope msg model =
                     ( model, Cmd.none, Stay )
 
         Loaded (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | order = Remote.settle model.order (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                ( { model | order = Remote.settle model.order (Err failure) }, Cmd.none, Stay )
 
         WhyLate line ->
             Drawer.open "" model.drawer |> (\( drawer, cmd ) -> ( { model | drawer = drawer, why = Just line.id }, Cmd.map DrawerMsg cmd, Stay ))

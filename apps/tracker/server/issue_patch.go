@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"sort"
 	"strconv"
@@ -309,13 +310,18 @@ func (s *Server) setWatch(c *Ctx, on bool) (any, error) {
 	if err = requireIssueVisible(c, id); err != nil {
 		return nil, err
 	}
+	var res sql.Result
 	if on {
-		_, err = c.DB.Exec(`INSERT OR IGNORE INTO watchers(issue,user) VALUES(?,?)`, id, c.User.ID)
+		res, err = c.DB.Exec(`INSERT OR IGNORE INTO watchers(issue,user) VALUES(?,?)`, id, c.User.ID)
 	} else {
-		_, err = c.DB.Exec(`DELETE FROM watchers WHERE issue=? AND user=?`, id, c.User.ID)
+		res, err = c.DB.Exec(`DELETE FROM watchers WHERE issue=? AND user=?`, id, c.User.ID)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		d, err := answer(c, id, nil)
+		return asItIs(c, d, err)
 	}
 	verb, said := "watch", "Watches "
 	if !on {

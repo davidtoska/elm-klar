@@ -5,11 +5,11 @@ one `Model`, hands it an `Env` and takes back a `Step`, as for the vehicle scree
 orders tab lives on the maintenance screen.
 -}
 
-import Api exposing (Failure)
 import Context exposing (Context)
 import Copy.WorkOrders as Words
 import Html exposing (Html)
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Page.NotFound as NotFound
 import Page.WorkOrder as WorkOrder
 import Page.WorkOrderForm as WorkOrderForm
@@ -35,7 +35,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model

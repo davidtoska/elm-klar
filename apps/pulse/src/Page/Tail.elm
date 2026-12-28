@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Icon as Icon
@@ -23,6 +24,7 @@ import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Rule)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Shortcut)
@@ -67,7 +69,7 @@ type Problem
 
 type Msg
     = Tick Time.Posix
-    | Got Int (Result Api.Failure { lines : List Line, last : Int })
+    | Got Int (Result Remote.Problem { lines : List Line, last : Int })
     | TogglePause
     | Follow Bool
     | Levels (List String)
@@ -173,7 +175,7 @@ update ctx msg model =
             if gen /= model.gen then
                 ( model, Cmd.none, [] )
 
-            else if Api.endsSession failure then
+            else if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
@@ -181,8 +183,8 @@ update ctx msg model =
                     | asking = False
                     , problem =
                         Just
-                            (if failure.status == 422 then
-                                Refused (Api.sentence failure)
+                            (if Remote.kind failure == Remote.validation then
+                                Refused (Api.explain (Settings.locale ctx.settings) failure)
 
                              else
                                 Unreachable

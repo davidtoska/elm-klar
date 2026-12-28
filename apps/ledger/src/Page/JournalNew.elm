@@ -8,7 +8,6 @@ A line with a VAT code is entered gross; the server posts the net and the tax. T
 answers (`lines.2.accountId`) are put on the cells they name.
 -}
 
-import Api
 import Api.Journal
 import Copy
 import Copy.Journal as Words
@@ -18,6 +17,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as Decode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DataGrid as Grid
@@ -60,16 +60,16 @@ type alias Model =
     , touched : Bool
     , posted : Maybe ( Int, String )
     , sent : List Row
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , example : Popover.State
     }
 
 
 type Msg
-    = GotMeta (Result Api.Failure Meta)
+    = GotMeta (Result Remote.Problem Meta)
     | ReloadMeta
-    | GotRate String String (Result Api.Failure Int)
-    | GotCopy (Result Api.Failure Api.Journal.Entry)
+    | GotRate String String (Result Remote.Problem Int)
+    | GotCopy (Result Remote.Problem Api.Journal.Entry)
     | FormMsg Form.Msg
     | GridMsg Grid.Msg
     | AddLines
@@ -77,7 +77,7 @@ type Msg
     | BalanceLast
     | Save Bool
     | SaveNow Bool
-    | Saved Submission.Ticket Bool (List Row) (Result Api.Failure Api.Journal.Entry)
+    | Saved Submission.Ticket Bool (List Row) (KlarApi.Reply Api.Journal.Entry)
     | FocusCell Int String
     | PopoverMsg Popover.Msg
     | NoOp
@@ -120,7 +120,7 @@ init seed settings query =
       , touched = False
       , posted = Nothing
       , sent = []
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
       , example = Popover.init "paste-example"
       }
     , Cmd.batch
@@ -370,7 +370,7 @@ update settings msg model =
                         ( model, Cmd.none, NoEffect )
 
                 Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+                    ( model, Cmd.none, Ui.unauthorized failure )
 
         GotCopy result ->
             case result of
@@ -382,7 +382,7 @@ update settings msg model =
                     ( next, cmd, NoEffect )
 
                 Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+                    ( model, Cmd.none, Ui.unauthorized failure )
 
         FormMsg inner ->
             let
@@ -473,15 +473,6 @@ update settings msg model =
             ( { model | example = example }, Cmd.map PopoverMsg cmd, NoEffect )
 
 
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
-
-
 {-| The last line used takes what is missing so that the entry balances.
 -}
 balanceLast : Settings -> Model -> ( Model, Cmd Msg, Effect )
@@ -535,35 +526,29 @@ save settings again model =
         attempt =
             Form.submit (Settings.locale settings) form model.form
 
-        ( key, keys ) =
-            Api.takeKey model.keys
-
-        send r =
-            case Remote.toMaybe model.meta of
-                Just meta ->
-                    Api.requestIn (Settings.locale settings)
+        ( keys, send ) =
+            case ( attempt.request, Remote.toMaybe model.meta ) of
+                ( Just r, Just meta ) ->
+                    Ui.write (Settings.locale settings)
                         { method = "POST"
-                        , path = "/api/journal"
-                        , key = key
+                        , url = "/api/journal"
                         , body = Just (Lines.encodeEntry meta { date = r.values.date, memo = r.values.memo, currency = r.values.currency, ratePpm = ratePpm model } rows)
-                        , decoder = Api.Journal.entryDecoder
-                        , toMsg = Saved r.ticket again rows
                         }
+                        Api.Journal.entryDecoder
+                        (Saved r.ticket again rows)
+                        model.keys
 
-                Nothing ->
-                    Cmd.none
+                _ ->
+                    ( model.keys, Cmd.none )
     in
-    ( { model | form = attempt.state, keys = keys, sent = rows }
-    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-    , NoEffect
-    )
+    ( { model | form = attempt.state, keys = keys, sent = rows }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, send ], NoEffect )
 
 
-saved : Settings -> Submission.Ticket -> Bool -> List Row -> Result Api.Failure Api.Journal.Entry -> Model -> ( Model, Cmd Msg, Effect )
-saved settings ticket again sent result model =
+saved : Settings -> Submission.Ticket -> Bool -> List Row -> KlarApi.Reply Api.Journal.Entry -> Model -> ( Model, Cmd Msg, Effect )
+saved settings ticket again sent reply model =
     let
-        keys =
-            Api.settleKey result model.keys
+        ( keys, result ) =
+            KlarApi.settle reply model.keys
     in
     case result of
         Ok entry ->
@@ -593,17 +578,17 @@ saved settings ticket again sent result model =
                 )
 
         Err failure ->
-            if failure.status == 401 then
-                ( model, Cmd.none, Unauthorized )
-
-            else if failure.status == 422 then
+            let
+                named =
+                    Dict.toList (KlarApi.fields failure)
+            in
+            if not (List.isEmpty named) then
                 let
                     cells =
-                        failure.fields |> Dict.toList |> List.filterMap (Lines.cellOf sent)
+                        List.filterMap (Lines.cellOf sent) named
 
                     others =
-                        failure.fields
-                            |> Dict.toList
+                        named
                             |> List.filter (\( k, _ ) -> Lines.cellOf sent ( k, "" ) == Nothing)
 
                     ( state, cmd ) =
@@ -617,9 +602,9 @@ saved settings ticket again sent result model =
             else
                 let
                     ( state, cmd ) =
-                        Form.finish ticket (Err (Api.submissionError failure)) form model.form
+                        Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
                 in
-                ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, NoEffect )
+                ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Ui.unauthorized failure )
 
 
 

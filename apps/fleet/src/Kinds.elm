@@ -18,7 +18,7 @@ import Time
 
 orders : Time.Zone -> Time.Posix -> Lists.Kind Order
 orders zone now =
-    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer", "import", "area", "failedOn" ], decoder = Api.orderDecoder, quick = Lists.quick zone now, ruled = True, views = Just "orders", keyBase = "orders-" ++ String.fromInt (Time.posixToMillis now) }
+    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer", "import", "area", "failedOn" ], decoder = Api.orderDecoder, quick = Lists.quick zone now, ruled = True, views = Just "orders" }
 
 
 {-| The audit log's filters are controls of the page: each sends `Lists.Quick "<name>=<value>"`,
@@ -32,7 +32,6 @@ audit =
     , decoder = Admin.auditRowDecoder
     , ruled = False
     , views = Nothing
-    , keyBase = "audit"
     , quick =
         \text params ->
             let
@@ -68,7 +67,6 @@ customers =
     , decoder = Customers.rowDecoder
     , ruled = False
     , views = Nothing
-    , keyBase = "customers"
     , quick =
         \name params ->
             Api.withParam "segment"
@@ -90,7 +88,6 @@ drivers =
     , decoder = Drivers.rowDecoder
     , ruled = False
     , views = Nothing
-    , keyBase = "drivers"
     , quick =
         \name params ->
             Api.withParam "licence"
@@ -112,7 +109,6 @@ vehicles =
     , decoder = Vehicles.rowDecoder
     , ruled = False
     , views = Nothing
-    , keyBase = "vehicles"
     , quick =
         \name params ->
             let
@@ -139,7 +135,6 @@ routes zone now =
     , decoder = Routes.rowDecoder
     , ruled = True
     , views = Just "routes"
-    , keyBase = "routes-" ++ String.fromInt (Time.posixToMillis now)
     , quick = routesQuick zone now
     }
 

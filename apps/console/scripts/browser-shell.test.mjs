@@ -204,6 +204,31 @@ test('K1 one journey per area with keys alone: audit, reports, flags, a tenant b
   }
 });
 
+test('a sign-out or a switch that does not reach the server says so, and the person is still signed in', { timeout: 240000 }, async () => {
+  const signedIn = () => page.evaluate("fetch('/api/session').then(r => r.status)");
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, KARI);
+  // the first of each goes to an address the server does not know
+  await page.evaluate(`(() => {
+    const open = XMLHttpRequest.prototype.open;
+    const once = new Set(['DELETE /api/session', 'POST /api/session/switch']);
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { return open.call(this, method, once.delete(method + ' ' + url) ? '/api/nowhere' : url, ...rest); };
+  })()`);
+  await page.click('button[aria-label="User menu"]');
+  await page.wait("[...document.querySelectorAll('[role=menuitem]')].some(e => /Emma/.test(e.innerText))", 'the demo users');
+  await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(e => /Emma/.test(e.innerText)).click()");
+  await see(page, 'Could not switch user');
+  await page.click('button[aria-label="User menu"]');
+  await page.click('[role=menuitem]', 'Sign out');
+  await see(page, 'You may still be signed in');
+  assert.equal(await page.evaluate("!!document.querySelector('#sign-in-email')"), false);
+  assert.equal(await signedIn(), 200);
+  await page.click('button[aria-label="User menu"]');
+  await page.click('[role=menuitem]', 'Sign out');
+  await page.wait("!!document.querySelector('#sign-in-email')", 'the sign-in page');
+  assert.equal(await signedIn(), 401);
+});
+
 test('the bell counts unread, shows a support session after the next poll, and marks read', { timeout: 240000 }, async () => {
   await signedInAs(KARI, 'Kari Nordmann');
   const kari = await sessionCookie(app.url, KARI);
@@ -224,6 +249,11 @@ test('the bell counts unread, shows a support session after the next poll, and m
   // The pressed button is disabled now. Klar moves the focus to the drawer a moment later, and an Escape
   // before that reaches nothing (FINDINGS.md, a library matter).
   await page.wait(`document.activeElement.closest('[role=dialog]') !== null`, 'the focus back in the inbox');
+  // the oldest notice is dismissed: gone from the inbox and from the server
+  const before = (await api(app.url, kari, 'GET', '/api/notifications')).body.items.map((n) => n.id);
+  await page.evaluate(`Array.from(${DIALOG}.querySelectorAll('button')).filter(e => /^Dismiss/.test(e.getAttribute('aria-label') || e.textContent.trim())).at(-1).click()`);
+  await see(page, '0 unread · 12 loaded');
+  assert.deepEqual((await api(app.url, kari, 'GET', '/api/notifications')).body.items.map((n) => n.id), before.slice(0, -1), 'the server dismissed the oldest');
   await page.key('Escape');
   await page.wait(`!${DIALOG}`, 'the inbox to close');
 });
@@ -311,5 +341,55 @@ test('N1 Norwegian, dark and compact: the shell services follow the person', { t
     await page.wait(`!!${DIALOG} && ${DIALOG}.innerText.toLowerCase().includes('åpne kommandopaletten')`, 'the shortcut sheet in Norwegian');
   } finally {
     await set({ locale: 'en', mode: 'light', density: 'normal' });
+  }
+});
+
+test('the bell keeps its notices when a mark fails, and says that they were not changed', { timeout: 240000 }, async () => {
+  const ola = { email: 'ola@nordlys.example', password: 'console-integrations-1' };
+  await page.send('Storage.clearDataForOrigin', { origin: app.url, storageTypes: 'local_storage' }); // the sign-in page keeps the language of the last person
+  await signedInAs(ola, 'Ola');
+  const cookie = await sessionCookie(app.url, ola);
+  const unread = async () => (await api(app.url, cookie, 'GET', '/api/notifications')).body.unread;
+  const before = await unread();
+  assert.ok(before > 0, 'something is unread');
+  await page.evaluate(`(() => { window.__broken = true; const open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { return open.call(this, method, window.__broken && String(url).endsWith('/api/notifications/read') ? '/api/nowhere' : url, ...rest); }; })()`);
+  await clickId('bell');
+  await page.wait(`!!${DIALOG} && ${DIALOG}.innerText.includes('Mark loaded as read')`, 'the inbox');
+  const rows = await page.evaluate(`${DIALOG}.querySelectorAll('li, article').length`);
+  await press('Mark loaded as read');
+  await see(page, 'The notifications were not changed.');
+  assert.equal(await page.evaluate(`${DIALOG}.querySelectorAll('li, article').length`), rows, 'the inbox is as it was');
+  assert.doesNotMatch(await page.evaluate(`${DIALOG}.innerText`), /Old data|Try again/, 'and no read failed');
+  assert.equal(await unread(), before);
+  await page.evaluate('window.__broken = false');
+  await press('Mark loaded as read');
+  await see(page, '0 unread');
+  assert.equal(await unread(), 0);
+  await page.key('Escape');
+});
+
+// The server answers a person who never chose a language in the browser's, so the page must be in it too.
+test('a person who never chose a language gets the one of the browser, not that of the person before', { timeout: 240000 }, async () => {
+  const kari = await sessionCookie(app.url, KARI);
+  const lang = `document.querySelector('h1')?.closest('[lang]').lang`; // of the shell
+  const set = (locale) => api(app.url, kari, 'PUT', '/api/preferences', { locale });
+  assert.equal((await set('nb')).status, 200);
+  await page.send('Storage.clearDataForOrigin', { origin: app.url, storageTypes: 'local_storage' }); // the sign-in page keeps the language of the last person
+  try {
+    await signedInAs(KARI, 'Kari Nordmann');
+    await page.wait(`${lang} === 'nb'`, 'the language of Kari');
+    await page.evaluate(`document.querySelector('button[aria-label="Brukermeny"]').click()`);
+    await press('Logg ut');
+    await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
+    for (const [field, text] of [['input[type=email]', INGRID.email], ['input[type=password]', INGRID.password]]) {
+      await page.evaluate(`(() => { const e = document.querySelector('#sign-in ${field}') || document.querySelector('${field}'); e.focus(); e.select(); })()`);
+      await page.send('Input.insertText', { text });
+    }
+    await page.key('Enter');
+    await page.wait(`document.body.innerText.includes('Ingrid Solberg') && !document.querySelector('#sign-in')`, 'the shell of Ingrid');
+    assert.equal(await page.evaluate(lang), 'en');
+  } finally {
+    await set('en');
   }
 });

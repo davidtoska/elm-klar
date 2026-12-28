@@ -219,6 +219,9 @@ func setStaffActive(c *Ctx, active bool) (any, error) {
 			}
 		}
 	}
+	if it.Active == active {
+		return c.asItIs(it, nil)
+	}
 	flag, action, word := 0, "staff.deactivate", " deactivated "
 	if active {
 		flag, action, word = 1, "staff.reactivate", " reactivated "

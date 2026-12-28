@@ -16,6 +16,7 @@ import Fmt
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Compare as Compare
 import Klar.ConfirmDialog as ConfirmDialog
@@ -43,27 +44,27 @@ type alias State =
     , target : Remote Api.Detail
     , onlyDifferences : Bool
     , confirm : ConfirmDialog.State
-    , writes : Int
+    , keys : KlarApi.Keys
     , wanted : Maybe Int
     }
 
 
 type Msg
-    = GotSource Int (Result Api.Failure Api.Detail)
+    = GotSource Int (Result Remote.Problem Api.Detail)
     | SelectMsg (Select.Msg Int)
-    | GotOptions String (Result Api.Failure (Api.Page Api.Ticket))
-    | GotTarget Int (Result Api.Failure Api.Detail)
+    | GotOptions String (Result Remote.Problem (Api.Page Api.Ticket))
+    | GotTarget Int (Result Remote.Problem Api.Detail)
     | OnlyDifferences Bool
     | Ask
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | Cancelled
-    | Done (Result Api.Failure Api.Detail)
+    | Done (KlarApi.Reply Api.Detail)
     | Retry
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { id = 0
     , source = Remote.NotAsked
     , select = Select.init "merge-target"
@@ -72,14 +73,18 @@ init =
     , target = Remote.NotAsked
     , onlyDifferences = False
     , confirm = ConfirmDialog.init "merge-confirm"
-    , writes = 0
+    , keys = keys
     , wanted = Nothing
     }
 
 
 open : Context -> Int -> Maybe Int -> State -> ( State, Cmd Msg )
 open context id target state =
-    ( { init | id = id, source = Remote.Loading, writes = state.writes, wanted = target }
+    let
+        fresh =
+            init state.keys
+    in
+    ( { fresh | id = id, source = Remote.Loading, wanted = target }
     , fetchSource (Context.locale context) id
     )
 
@@ -137,7 +142,7 @@ update context msg state =
                         )
 
                     Err error ->
-                        failed error { state | source = Remote.settle state.source (Err error.problem) }
+                        failed error { state | source = Remote.settle state.source (Err error) }
 
         SelectMsg inner ->
             let
@@ -215,7 +220,7 @@ update context msg state =
                         stay { state | options = Remote.settle state.options (Ok (List.filter (\o -> Select.optionValue o /= state.id) (List.map option page.items))) }
 
                     Err error ->
-                        failed error { state | options = Remote.settle state.options (Err error.problem) }
+                        failed error { state | options = Remote.settle state.options (Err error) }
 
         GotTarget id result ->
             if Select.value state.select /= Just id && state.wanted /= Just id then
@@ -232,7 +237,7 @@ update context msg state =
                             }
 
                     Err error ->
-                        failed error { state | target = Remote.settle state.target (Err error.problem) }
+                        failed error { state | target = Remote.settle state.target (Err error) }
 
         OnlyDifferences on ->
             stay { state | onlyDifferences = on }
@@ -262,40 +267,39 @@ update context msg state =
             case ( Remote.toMaybe state.source, Remote.toMaybe state.target ) of
                 ( Just source, Just target ) ->
                     let
-                        key =
-                            context.keySeed ++ "-merge-" ++ String.fromInt (state.writes + 1)
-
                         body =
                             E.object
                                 [ ( "targetId", E.int target.ticket.id )
                                 , ( "confirmDifferentCustomer", E.bool (source.ticket.customerId /= target.ticket.customerId) )
                                 ]
+
+                        ( next, cmd ) =
+                            Api.write l { method = "POST", url = "/api/tickets/" ++ String.fromInt state.id ++ "/merge", body = Just body } Api.detail Done state
                     in
-                    ( { state | confirm = ConfirmDialog.setBusy state.confirm, writes = state.writes + 1 }
-                    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt state.id ++ "/merge") body Api.detail Done
-                    , Nothing
-                    )
+                    ( { next | confirm = ConfirmDialog.setBusy state.confirm }, cmd, Nothing )
 
                 _ ->
                     stay state
 
-        Done (Ok detail) ->
-            let
-                ( confirm, cmd ) =
-                    ConfirmDialog.close state.confirm
-            in
-            ( { state | confirm = confirm }, Cmd.map ConfirmMsg cmd, Just (Go (Ticket detail.ticket.id)) )
+        Done reply ->
+            case Api.settle reply state of
+                ( settled, Ok detail ) ->
+                    let
+                        ( confirm, cmd ) =
+                            ConfirmDialog.close settled.confirm
+                    in
+                    ( { settled | confirm = confirm }, Cmd.map ConfirmMsg cmd, Just (Go (Ticket detail.ticket.id)) )
 
-        Done (Err error) ->
-            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, ifExpired error )
+                ( settled, Err error ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed error settled.confirm }, Cmd.none, ifExpired error )
 
         Retry ->
             ( { state | source = Remote.Loading }, fetchSource l state.id, Nothing )
 
 
-ifExpired : Api.Failure -> Maybe Out
+ifExpired : Remote.Problem -> Maybe Out
 ifExpired error =
-    if Api.expired error then
+    if KlarApi.sessionEnded error then
         Just SessionEnded
 
     else

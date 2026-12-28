@@ -22,15 +22,16 @@ func newServer(database, publicDir string, now func() time.Time, demo bool, seed
 	}
 	s := &Server{now: now, demo: demo}
 	app, err := klar.Open(klar.Config[*User]{
-		Name:          "people",
-		Database:      database,
-		Migrations:    migrations,
-		Files:         files,
-		Now:           func() time.Time { return s.now() },
-		LoadUser:      s.loadUser,
-		Credentials:   s.credentials,
-		Session:       s.sessionBody,
-		SessionPolicy: s.sessionPolicy,
+		Name:           "people",
+		Database:       database,
+		Migrations:     migrations,
+		Files:          files,
+		Now:            func() time.Time { return s.now() },
+		LoadUser:       s.loadUser,
+		Credentials:    s.credentials,
+		Session:        s.sessionBody,
+		SessionPolicy:  s.sessionPolicy,
+		PermissionName: permissionName,
 	})
 	if err != nil {
 		return nil, err
@@ -54,9 +55,11 @@ func newServer(database, publicDir string, now func() time.Time, demo bool, seed
 // routes registers the application's routes. klar adds health and the session routes.
 func (s *Server) routes() {
 	a, h := s.app, s.handle
+	// Preferences and the bell are klar-go's, per user. Saved views are not: HR shares them with
+	// everyone, so they are records of the application (views.go).
+	a.ServePreferences(nil)
+	a.ServeNotifications()
 	a.Route("GET /api/me", "directory.view", s.sessionBody)
-	a.Route("PUT /api/preferences", "directory.view", h(s.savePreferences))
-	a.Route("PUT /api/me/preferences", "directory.view", h(s.savePreferences))
 	a.Route("PUT /api/me/password", "directory.view", h(s.changePassword))
 	a.Route("GET /api/roles", "directory.view", h(s.listRoles))
 	a.Route("PUT /api/roles/grants", "roles.manage", h(s.saveGrants))
@@ -194,9 +197,6 @@ func (s *Server) routes() {
 	a.Route("GET /api/reports/equality/export.csv", "reports.compensation", h(s.exportEquality))
 	a.Route("GET /api/search", "directory.view", h(s.search))
 	a.Route("GET /api/changes", "directory.view", h(s.changesFeed))
-	a.Route("GET /api/notifications", "directory.view", h(s.listNotifications))
-	a.Route("POST /api/notifications/read", "directory.view", h(s.readNotifications))
-	a.Route("POST /api/notifications/{id}/dismiss", "directory.view", h(s.dismissNotification))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, h(s.demoUsers))
 		a.Query("POST /api/demo-session", "directory.view", h(s.demoSession))

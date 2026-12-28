@@ -6,10 +6,8 @@ module Pages.Overlays exposing (overlays, refresh)
 import Context exposing (Context, Out)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.AdminArea
-import Page.ApiKeyNew
 import Page.ApiKeys
 import Page.ApiRequests
-import Page.Appearance
 import Page.Audit
 import Page.BillingArea
 import Page.Dashboard
@@ -18,23 +16,16 @@ import Page.Features
 import Page.FlagsArea
 import Page.Impersonations
 import Page.Invitations
-import Page.InviteMembers
 import Page.Member
 import Page.Members
-import Page.NoAccess
-import Page.NotFound
 import Page.OrgHome
 import Page.PlansArea
-import Page.Profile
 import Page.Role
 import Page.Roles
-import Page.Search
 import Page.Security
 import Page.Sso
 import Page.SupportAccess
 import Page.TenantAudit
-import Page.TenantEdit
-import Page.TenantNew
 import Page.TenantOverview
 import Page.Tenants
 import Page.Webhooks

@@ -22,7 +22,7 @@ followups section =
 
 book : Bool -> String
 book editable =
-    "{\"sectionId\":1,\"name\":\"Drama 10-1\",\"term\":\"Term 1\",\"gradeStatus\":\"approved\",\"gradeNote\":\"\",\"editable\":"
+    "{\"sectionId\":1,\"version\":3,\"name\":\"Drama 10-1\",\"term\":\"Term 1\",\"gradeStatus\":\"approved\",\"gradeNote\":\"\",\"editable\":"
         ++ (if editable then
                 "true"
 

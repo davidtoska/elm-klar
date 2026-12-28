@@ -1,11 +1,20 @@
 module TrailTest exposing (suite)
 
+import Copy.Admin as Admin
 import Copy.Change as Change
 import Copy.Notices as Notices
 import Copy.Trail as Trail
+import Dict exposing (Dict)
 import Expect
 import Klar.Locale as Locale
 import Test exposing (Test, describe, test)
+
+
+{-| A notification from before the server sent the parts of the sentence.
+-}
+old : String -> String -> { kind : String, params : Dict String String }
+old title body =
+    { kind = "routePublished", params = Dict.fromList [ ( "title", title ), ( "body", body ) ] }
 
 
 suite : Test
@@ -45,6 +54,19 @@ suite =
                         , "Ada Admin logget inn"
                         , "Something new"
                         ]
+        , test "what klar-go writes about the settings and the saved views, in both languages" <|
+            \_ ->
+                List.concatMap
+                    (\locale ->
+                        List.map (Trail.sentence locale) [ "Preferences changed", "Saved views changed: orders", "Changed preferences", "Saved views of routes" ]
+                            ++ List.map (Admin.action locale) [ "preferences.update", "savedViews.update", "views.save" ]
+                            ++ List.map (Admin.entity locale) [ "preferences", "savedViews" ]
+                            ++ List.map (Admin.field locale) [ "locale", "mode", "density" ]
+                            ++ List.map (\( field, value ) -> Change.value locale field value) [ ( "locale", "nb" ), ( "mode", "system" ), ( "density", "compact" ) ]
+                    )
+                    [ Locale.nb, Locale.en ]
+                    |> Expect.equal
+                        [ "Innstillingene er endret", "Lagrede visninger endret: orders", "Endret innstillinger", "Lagret visninger av routes", "Endret innstillinger", "Endret lagrede visninger", "Endret lagrede visninger", "Innstillinger", "Lagrede visninger", "Språk", "Fargemodus", "Tetthet", "Norsk", "Følg systemet", "Kompakt", "Preferences changed", "Saved views changed: orders", "Changed preferences", "Saved views of routes", "Changed preferences", "Changed saved views", "Changed saved views", "Settings", "Saved views", "Language", "Colour mode", "Density", "Norsk", "System", "Compact" ]
         , test "English is left as it is" <|
             \_ -> Trail.sentence Locale.en "Published route OSL-1" |> Expect.equal "Published route OSL-1"
         , test "one day is written once, in both languages (fleet-f2-8)" <|
@@ -98,9 +120,9 @@ suite =
         , test "notification titles and bodies" <|
             \_ ->
                 Expect.equal
-                    ( Notices.title Locale.nb { kind = "routePublished", title = "Route OSL-1 is published" }
-                    , Notices.title Locale.nb { kind = "routePublished", title = "Route OSL-1 needs a driver" }
-                    , Notices.body Locale.nb "12 orders"
+                    ( Notices.title Locale.nb (old "Route OSL-1 is published" "")
+                    , Notices.title Locale.nb (old "Route OSL-1 needs a driver" "")
+                    , Notices.body Locale.nb (old "" "12 orders")
                     )
                     ( "Rute OSL-1 er publisert", "Rute OSL-1 trenger sjåfør", "12 ordrer" )
         ]

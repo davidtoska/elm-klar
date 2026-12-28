@@ -138,8 +138,12 @@ type alias Trail =
     { at : Time.Posix, userName : String, action : String, summary : String }
 
 
+{-| `event` is the newest thing that happened to the request; it goes back with every step that is
+taken, so that the server can tell the step from the same one before the request was changed.
+-}
 type alias Detail =
     { request : Request
+    , event : Int
     , steps : List Step
     , flow : String
     , comments : List Comment
@@ -449,6 +453,7 @@ detailDecoder : Decoder Detail
 detailDecoder =
     D.succeed Detail
         |> andMap (D.field "request" requestDecoder)
+        |> andMap (D.field "event" D.int)
         |> andMap (D.field "steps" (list stepDecoder))
         |> andMap (D.field "flow" D.string)
         |> andMap (D.field "comments" (list commentDecoder))

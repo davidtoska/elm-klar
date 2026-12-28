@@ -7,15 +7,15 @@ viewer's own, the Reviews tab of a record those of the person; the review form l
 anyone else 404.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Goal as Goal exposing (Goal)
 import Context exposing (Context)
 import Copy.Leave as L
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
-import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -44,6 +44,9 @@ import Ui
 import Ui.Discard as Discard
 
 
+{-| `newKeys` are the keys of the dialog for a new goal, anew at each opening; `keys` the ones of all
+other writes.
+-}
 type alias Model =
     { employee : Int
     , goals : Remote (List Goal)
@@ -62,16 +65,17 @@ type alias Model =
     , due : DatePicker.State
     , sending : Bool
     , errors : Dict String String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , newKeys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure (List Goal))
+    = Got (Result Remote.Problem (List Goal))
     | Retry
     | TableMsg Table.Msg
     | TitleMsg Goal InlineEdit.Msg
-    | TitleSaved Int (Result Failure Goal)
+    | TitleSaved Int (KlarApi.Reply Goal)
     | OpenGoal Goal
     | DrawerMsg Drawer.Msg
     | DrawerDiscardMsg Discard.Msg
@@ -79,7 +83,7 @@ type Msg
     | StatusChosen String
     | NoteChanged String
     | SaveUpdate Goal
-    | UpdateSaved (Result Failure Goal)
+    | UpdateSaved (KlarApi.Reply Goal)
     | OpenNew
     | ModalMsg Modal.Msg
     | DiscardMsg Discard.Msg
@@ -87,12 +91,12 @@ type Msg
     | NewDescription String
     | DueMsg DatePicker.Msg
     | Create
-    | Created (Result Failure Goal)
+    | Created (KlarApi.Reply Goal)
     | NoOp
 
 
-init : Int -> Model
-init employee =
+init : Context -> Int -> Model
+init ctx employee =
     { employee = employee
     , goals = Remote.NotAsked
     , table = Table.init "goals" |> Table.setPageSize 10
@@ -110,7 +114,8 @@ init employee =
     , due = DatePicker.init "goal-due"
     , sending = False
     , errors = Dict.empty
-    , writes = Api.noWrites
+    , keys = Context.keys ctx "goals"
+    , newKeys = Context.keys ctx "goals"
     }
 
 
@@ -134,7 +139,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | goals = Ui.settle model.goals result } |> withTitles, Cmd.none, Ui.expired result )
+            ( { model | goals = Remote.settle model.goals result } |> withTitles, Cmd.none, Ui.expired result )
 
         Retry ->
             ( { model | goals = Remote.refresh model.goals }, fetch ctx model, False )
@@ -168,10 +173,13 @@ update ctx msg model =
             else
                 ( next, Cmd.map (TitleMsg goal) cmd, False )
 
-        TitleSaved id result ->
+        TitleSaved id reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | writes = Api.settleWrite result model.writes }
+                    { model | keys = keys }
             in
             case result of
                 Ok goal ->
@@ -181,7 +189,7 @@ update ctx msg model =
                     let
                         -- a newer version answers the next save of the title
                         fresh =
-                            Api.current Goal.decoder failure |> Maybe.map (\goal -> put goal settled) |> Maybe.withDefault settled
+                            currentOf failure |> Maybe.map (\goal -> put goal settled) |> Maybe.withDefault settled
                     in
                     ( { fresh | titles = Dict.update id (Maybe.map (InlineEdit.failed (titleProblem (Ui.lang ctx) failure))) fresh.titles }
                     , Cmd.none
@@ -237,20 +245,23 @@ update ctx msg model =
                 { model | sending = True, errors = Dict.empty }
                 |> (\( m, c ) -> ( m, c, False ))
 
-        UpdateSaved result ->
-            case result of
-                Ok goal ->
-                    ( { model | sending = False, note = "", progress = goal.progress, writes = Api.settleWrite result model.writes } |> put goal, Cmd.none, False )
+        UpdateSaved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok goal ) ->
+                    ( { model | sending = False, note = "", progress = goal.progress, keys = keys } |> put goal, Cmd.none, False )
 
-                Err failure ->
-                    failed result { failure | message = refusal ctx failure } (newer failure model)
+                ( keys, Err failure ) ->
+                    failed (refusal ctx failure) failure (newer failure { model | keys = keys })
 
         OpenNew ->
             let
                 ( modal, cmd ) =
                     Modal.open "new-goal" model.modal
+
+                ( keys, newKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | modal = modal, title = "", description = "", due = DatePicker.init "goal-due", errors = Dict.empty }, Cmd.map ModalMsg cmd, False )
+            ( { model | modal = modal, keys = keys, newKeys = newKeys, title = "", description = "", due = DatePicker.init "goal-due", errors = Dict.empty }, Cmd.map ModalMsg cmd, False )
 
         ModalMsg inner ->
             Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, False ))
@@ -275,34 +286,34 @@ update ctx msg model =
             DatePicker.update inner model.due |> (\( due, cmd ) -> ( { model | due = due, errors = Dict.remove "dueDate" model.errors }, Cmd.map DueMsg cmd, False ))
 
         Create ->
-            send ctx
-                "POST"
-                "/api/goals"
-                (E.object
-                    [ ( "employeeId", E.int model.employee )
-                    , ( "title", E.string model.title )
-                    , ( "description", E.string model.description )
-                    , ( "dueDate", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
-                    ]
-                )
-                Created
-                { model | sending = True, errors = Dict.empty }
-                |> (\( m, c ) -> ( m, c, False ))
+            let
+                body =
+                    E.object
+                        [ ( "employeeId", E.int model.employee )
+                        , ( "title", E.string model.title )
+                        , ( "description", E.string model.description )
+                        , ( "dueDate", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+                        ]
 
-        Created result ->
-            case result of
-                Ok _ ->
+                ( newKeys, cmd ) =
+                    Api.write (Ui.lang ctx) { method = "POST", url = "/api/goals", body = Just body } Goal.decoder Created model.newKeys
+            in
+            ( { model | sending = True, errors = Dict.empty, newKeys = newKeys }, cmd, False )
+
+        Created reply ->
+            case KlarApi.settle reply model.newKeys of
+                ( newKeys, Ok _ ) ->
                     let
                         ( modal, cmd ) =
                             Modal.close model.modal
                     in
-                    ( { model | modal = modal, sending = False, writes = Api.settleWrite result model.writes, goals = Remote.refresh model.goals }
+                    ( { model | modal = modal, sending = False, newKeys = newKeys, goals = Remote.refresh model.goals }
                     , Cmd.batch [ Cmd.map ModalMsg cmd, fetch ctx model ]
                     , False
                     )
 
-                Err failure ->
-                    failed result failure model
+                ( newKeys, Err failure ) ->
+                    failed (Ui.explain (Ui.lang ctx) failure) failure { model | newKeys = newKeys }
 
         NoOp ->
             ( model, Cmd.none, False )
@@ -311,9 +322,9 @@ update ctx msg model =
 {-| The drawer after somebody else changed the goal: the goal as it is now, with the progress and
 the status that were chosen here on top, so the next save goes through.
 -}
-newer : Failure -> Model -> Model
+newer : Remote.Problem -> Model -> Model
 newer failure model =
-    case ( opened model, Api.current Goal.decoder failure ) of
+    case ( opened model, currentOf failure ) of
         ( Just old, Just goal ) ->
             put goal
                 { model
@@ -335,30 +346,42 @@ newer failure model =
             model
 
 
+{-| The goal as the server has it now, which a conflict brings.
+-}
+currentOf : Remote.Problem -> Maybe Goal
+currentOf =
+    Remote.extension "current" Goal.decoder
+
+
 {-| What a refused title says in the table. A conflict that brought the goal as it is now can be
 sent again, with the new version. `InlineEdit` offers "Try again" and sends the same text on Enter
 only for a problem that can go away, which a `Remote.conflict` never is; `unknown` is.
 -}
-titleProblem : Locale -> Failure -> Remote.Problem
+titleProblem : Locale -> Remote.Problem -> Remote.Problem
 titleProblem locale failure =
-    case Api.current Goal.decoder failure of
+    case currentOf failure of
         Just goal ->
             Remote.problem Remote.unknown
                 |> Remote.withTitle (changedFirst locale goal ++ Locale.pick locale { nb = " Prøv igjen for å lagre tittelen din.", en = " Try again to save your title." })
                 |> Remote.withDetail ""
 
         Nothing ->
-            Api.toProblem { failure | message = Dict.get "title" failure.fields |> Maybe.withDefault failure.message }
+            case Dict.get "title" (KlarApi.fields failure) of
+                Just text ->
+                    Remote.withDetail text failure
+
+                Nothing ->
+                    failure
 
 
-refusal : Context -> Failure -> String
+refusal : Context -> Remote.Problem -> String
 refusal ctx failure =
-    case Api.current Goal.decoder failure of
+    case currentOf failure of
         Just goal ->
             changedFirst (Ui.lang ctx) goal ++ Ui.pick ctx " Det du har skrevet, er beholdt. Lagre på nytt for å lagre det." " What you wrote is kept. Save again to store it."
 
         Nothing ->
-            failure.message
+            Ui.explain (Ui.lang ctx) failure
 
 
 changedFirst : Locale -> Goal -> String
@@ -373,31 +396,36 @@ changedFirst locale goal =
         }
 
 
-failed : Result Failure a -> Failure -> Model -> ( Model, Cmd Msg, Bool )
-failed result failure model =
+failed : String -> Remote.Problem -> Model -> ( Model, Cmd Msg, Bool )
+failed text failure model =
     let
+        named =
+            KlarApi.fields failure
+
         errors =
-            if Dict.isEmpty failure.fields then
-                Dict.singleton "" failure.message
+            if Dict.isEmpty named then
+                Dict.singleton "" text
 
             else
-                failure.fields
+                named
     in
-    ( { model | sending = False, writes = Api.settleWrite result model.writes, errors = errors }
+    ( { model | sending = False, errors = errors }
     , Ui.focusFirst NoOp
         [ ( "", "goal-said" ), ( "title", "goal-new-title" ), ( "description", "goal-new-description" ), ( "dueDate", "goal-due" ), ( "note", "goal-note" ) ]
         errors
-    , Ui.expired result
+    , KlarApi.sessionEnded failure
     )
 
 
-send : Context -> String -> String -> E.Value -> (Result Failure Goal -> Msg) -> Model -> ( Model, Cmd Msg )
+{-| A change of a goal, with the version it is made from.
+-}
+send : Context -> String -> String -> E.Value -> (KlarApi.Reply Goal -> Msg) -> Model -> ( Model, Cmd Msg )
 send ctx method path body toMsg model =
     let
-        ( key, writes ) =
-            Api.keyFor ctx.keySeed (method ++ path) body model.writes
+        ( keys, cmd ) =
+            Api.write (Ui.lang ctx) { method = method, url = path, body = Just body } Goal.decoder toMsg model.keys
     in
-    ( { model | writes = writes }, Api.send (Ui.lang ctx) method path key body Goal.decoder toMsg )
+    ( { model | keys = keys }, cmd )
 
 
 {-| The goal in the drawer.

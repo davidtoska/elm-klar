@@ -141,6 +141,7 @@ func surveyLink(c *Ctx) (any, error) {
 	case "reopened":
 		return nil, c.Fail(409, "notSolved", "Only a solved ticket can be rated.", "Bare en løst sak kan vurderes.")
 	}
+	c.NoReplay() // whoever has the link can rate, so it is kept in surveys and nowhere else
 	raw := make([]byte, 16)
 	if _, err = rand.Read(raw); err != nil {
 		return nil, err
@@ -154,14 +155,16 @@ func surveyLink(c *Ctx) (any, error) {
 	if err = c.DB.QueryRow(`SELECT token FROM surveys WHERE ticket_id=?`, id).Scan(&token); err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 1 {
-		c.Status = http.StatusCreated
+	// A change comes from the page's own origin (klar-go checks it), so that is where the
+	// customer opens the link; a client without one gets the path.
+	link := map[string]any{"url": c.siteURL() + "/survey/" + token}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return c.asItIs(link, nil)
 	}
+	c.Status = http.StatusCreated
 	// The token stays out of the audit trail: whoever reads the trail could rate with it.
 	if err = c.Audit("ticket.surveyLink", "ticket", id, "Survey link", nil); err != nil {
 		return nil, err
 	}
-	// A change comes from the page's own origin (klar-go checks it), so that is where the
-	// customer opens the link; a client without one gets the path.
-	return map[string]any{"url": c.siteURL() + "/survey/" + token}, nil
+	return link, nil
 }

@@ -50,7 +50,8 @@
         "apps/calendar/scripts/browser-roomadmin.test.mjs",
         "apps/calendar/scripts/browser-settings.test.mjs",
         "apps/calendar/scripts/browser-team.test.mjs",
-        "apps/calendar/scripts/browser-quick.test.mjs"
+        "apps/calendar/scripts/browser-quick.test.mjs",
+        "apps/calendar/scripts/browser-persons.test.mjs"
       ]
     },
     {
@@ -130,7 +131,8 @@
         "apps/harbor/scripts/browser-supplier.test.mjs",
         "apps/harbor/scripts/browser-tour.test.mjs",
         "apps/harbor/scripts/browser-work.test.mjs",
-        "apps/harbor/scripts/browser-unsaved.test.mjs"
+        "apps/harbor/scripts/browser-unsaved.test.mjs",
+        "apps/harbor/scripts/browser-persons.test.mjs"
       ]
     },
     {
@@ -168,6 +170,7 @@
         "apps/fleet/scripts/browser-keys.test.mjs",
         "apps/fleet/scripts/browser-language.test.mjs",
         "apps/fleet/scripts/browser-notes.test.mjs",
+        "apps/fleet/scripts/browser-persons.test.mjs",
         "apps/fleet/scripts/browser-rescue.test.mjs",
         "apps/fleet/scripts/browser-standing.test.mjs",
         "apps/fleet/scripts/browser-utilisation.test.mjs",
@@ -215,7 +218,8 @@
         "apps/people/scripts/browser-round.test.mjs",
         "apps/people/scripts/browser-sick.test.mjs",
         "apps/people/scripts/browser-tour.test.mjs",
-        "apps/people/scripts/browser-conflict.test.mjs"
+        "apps/people/scripts/browser-conflict.test.mjs",
+        "apps/people/scripts/browser-persons.test.mjs"
       ]
     },
     {
@@ -253,7 +257,8 @@
         "apps/tracker/scripts/browser-releases.test.mjs",
         "apps/tracker/scripts/browser-roadmap.test.mjs",
         "apps/tracker/scripts/browser-triage.test.mjs",
-        "apps/tracker/scripts/browser-closing.test.mjs"
+        "apps/tracker/scripts/browser-closing.test.mjs",
+        "apps/tracker/scripts/browser-persons.test.mjs"
       ]
     },
     {
@@ -346,7 +351,8 @@
         "apps/helpdesk/scripts/browser-survey.test.mjs",
         "apps/helpdesk/scripts/browser-topics.test.mjs",
         "apps/helpdesk/scripts/browser-tour.test.mjs",
-        "apps/helpdesk/scripts/browser-twice.test.mjs"
+        "apps/helpdesk/scripts/browser-twice.test.mjs",
+        "apps/helpdesk/scripts/browser-persons.test.mjs"
       ]
     },
     {
@@ -364,6 +370,7 @@
       "verify": "verify",
       "browserTests": [
         "apps/pulse/scripts/browser.test.mjs",
+        "apps/pulse/scripts/browser-session.test.mjs",
         "apps/pulse/scripts/browser-admin.test.mjs",
         "apps/pulse/scripts/browser-deploys.test.mjs",
         "apps/pulse/scripts/browser-telemetry.test.mjs",
@@ -423,7 +430,8 @@
         "apps/campus/scripts/browser-reissue.test.mjs",
         "apps/campus/scripts/browser-tour.test.mjs",
         "apps/campus/scripts/browser-views.test.mjs",
-        "apps/campus/scripts/browser-again.test.mjs"
+        "apps/campus/scripts/browser-again.test.mjs",
+        "apps/campus/scripts/browser-persons.test.mjs"
       ]
     },
     {

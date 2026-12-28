@@ -25,7 +25,7 @@ through `Out`.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Field, Outcome)
 import Api.Supply as Supply
 import Copy.Failure
@@ -34,8 +34,10 @@ import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Form.Submission as Submission
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Theme as Theme
 import Klar.Workflow as Workflow
@@ -77,7 +79,7 @@ type alias Pending =
     , editorSession : Int
     , version : Int
     , path : String
-    , body : E.Value
+    , parts : List ( String, E.Value )
     , fields : Dict String String
     }
 
@@ -109,17 +111,17 @@ type Msg
     | Edit String String
     | Choice String (Select.Msg String)
     | Typed String TypedField.Msg
-    | PurchaseFound Int Bool (Result Failure Supply.Purchase)
-    | Found String String (Result Failure (List { value : String, label : String }))
+    | PurchaseFound Int Bool (Result Remote.Problem Supply.Purchase)
+    | Found String String (Result Remote.Problem (List { value : String, label : String }))
     | SubmissionMsg Submission.Msg
     | Submit
-    | CommandReply Int (Result Failure Outcome)
+    | CommandReply Int (Result Remote.Problem Outcome)
     | Reconcile
     | RetryCommand
-    | Reconciled Int (Result Failure Outcome)
+    | Reconciled Int (Result Remote.Problem Outcome)
     | SaveDraft
-    | DraftSaved Int Int (Result Failure Bool)
-    | DraftFound Int (Result Failure { fields : Dict String String, revision : Int })
+    | DraftSaved Int Int (Result Remote.Problem Bool)
+    | DraftFound Int (Result Remote.Problem { fields : Dict String String, revision : Int })
     | RecoverDraft
     | CloseEditor
     | FocusField String
@@ -134,7 +136,7 @@ type Msg
 type Out
     = Dirty Bool
     | Notify (Maybe ( Theme.Tone, String ))
-    | AuthFailure Failure
+    | AuthFailure Remote.Problem
     | Reload
     | Go String String
     | Close
@@ -380,7 +382,7 @@ update env msg state =
         RetryCommand ->
             case state.pending of
                 Just pending ->
-                    ( { state | uncertain = False }, Api.command pending.id (env.scope pending.path) pending.body Api.Records.outcomeDecoder (CommandReply pending.editorSession), [] )
+                    ( { state | uncertain = False }, Api.command pending.id (env.scope pending.path) pending.parts Api.Records.outcomeDecoder (CommandReply pending.editorSession), [] )
 
                 Nothing ->
                     ( state, Cmd.none, [] )
@@ -681,13 +683,13 @@ submit env state =
                             else
                                 editor.kind ++ "/" ++ editor.record ++ "/commands"
 
-                        body =
-                            E.object [ ( "id", E.string id ), ( "action", E.string editor.action.id ), ( "revision", E.int editor.revision ), ( "fields", E.dict identity E.string request.values ) ]
+                        parts =
+                            [ ( "action", E.string editor.action.id ), ( "revision", E.int editor.revision ), ( "fields", E.dict identity E.string request.values ) ]
 
                         pending =
-                            { ticket = request.ticket, id = id, editorSession = editor.session, version = editor.version, path = path, body = body, fields = request.values }
+                            { ticket = request.ticket, id = id, editorSession = editor.session, version = editor.version, path = path, parts = parts, fields = request.values }
                     in
-                    ( { next | pending = Just pending }, Cmd.batch [ Cmd.map SubmissionMsg attempt.cmd, Api.command id (env.scope path) body Api.Records.outcomeDecoder (CommandReply editor.session) ], [ Dirty True ] )
+                    ( { next | pending = Just pending }, Cmd.batch [ Cmd.map SubmissionMsg attempt.cmd, Api.command id (env.scope path) parts Api.Records.outcomeDecoder (CommandReply editor.session) ], [ Dirty True ] )
 
         _ ->
             ( state, Cmd.none, [] )
@@ -696,7 +698,7 @@ submit env state =
 {-| An answer to the pending command, first or reconciled. An answer for another editor
 session is ignored; a success while the person kept typing keeps the editor open.
 -}
-finish : Env -> Int -> Result Failure Outcome -> State -> ( State, Cmd Msg, List Out )
+finish : Env -> Int -> Result Remote.Problem Outcome -> State -> ( State, Cmd Msg, List Out )
 finish env session result state =
     case state.pending of
         Nothing ->
@@ -711,16 +713,13 @@ finish env session result state =
                     Err failure ->
                         let
                             uncertain =
-                                failure.status == 0 || failure.status >= 500 || failure.status == 401
-
-                            submissionError =
-                                Api.toSubmission env.locale failure
+                                KlarApi.sessionEnded failure || List.member (Remote.kind failure) [ Remote.network, Remote.timeout, Remote.server, Remote.unknown ]
 
                             ( editor, cmd ) =
                                 case state.editor of
                                     Just current ->
                                         if current.session == session then
-                                            Submission.finish pending.ticket (Err submissionError) current.submission |> Tuple.mapBoth (\submission -> Just { current | submission = submission }) (Cmd.map SubmissionMsg)
+                                            Submission.finish pending.ticket (Err (Api.toSubmission env.locale failure)) current.submission |> Tuple.mapBoth (\submission -> Just { current | submission = submission }) (Cmd.map SubmissionMsg)
 
                                         else
                                             ( state.editor, Cmd.none )

@@ -2,7 +2,8 @@ module Page.Appearance exposing (Msg, update, view)
 
 {-| The five preferences: language, mode, density, theme and time zone. A choice takes effect
 at once (Main applies it and saves it to the server and to `localStorage`); the page keeps no
-state of its own.
+state of its own. In a support view the choices are those of the staff member and the server keeps none
+of them, so they cannot be changed: the screen would speak another language than the server.
 -}
 
 import Context exposing (Context, Out(..))
@@ -71,6 +72,7 @@ view context =
                 , SegmentedControl.label label
                 , SegmentedControl.selected current
                 , SegmentedControl.onChange (Chose key)
+                , SegmentedControl.disabled context.viewing
                 , SegmentedControl.settings settings
                 , SegmentedControl.options (List.map (\value -> SegmentedControl.option value (name value)) values)
                 ]
@@ -80,7 +82,12 @@ view context =
         Layout.stack [ Layout.gap 4 ]
             [ Card.view []
                 [ Layout.stack [ Layout.gap 4 ]
-                    [ segmented "locale" (Texts.language locale) (Locale.toCode locale) (List.map Locale.toCode Locale.all) (Texts.languageName locale)
+                    [ if context.viewing then
+                        Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (Texts.appearanceLocked locale)
+
+                      else
+                        Html.text ""
+                    , segmented "locale" (Texts.language locale) (Locale.toCode locale) (List.map Locale.toCode Locale.all) (Texts.languageName locale)
                     , segmented "mode" (Texts.mode locale) (Theme.modeKey (Settings.mode settings)) (List.map Theme.modeKey Theme.modes) (Texts.modeName locale)
                     , segmented "density" (Texts.density locale) (densityKey (Settings.density settings)) [ "compact", "normal", "comfortable" ] (Texts.densityName locale)
                     , Radio.view
@@ -89,6 +96,7 @@ view context =
                         , Radio.horizontal
                         , Radio.selected (Just (Theme.key (Settings.theme settings)))
                         , Radio.onChange (Chose "theme")
+                        , Radio.disabled context.viewing
                         , Radio.options (List.map (\theme -> Radio.option (Theme.key theme) (Theme.name locale theme)) Theme.all)
                         ]
                     , Switch.view
@@ -97,6 +105,7 @@ view context =
                         , Switch.hint (Texts.zone locale)
                         , Switch.checked (context.zoneKey == "utc")
                         , Switch.onCheck ZoneSwitched
+                        , Switch.disabled context.viewing
                         , Switch.settings settings
                         ]
                     ]

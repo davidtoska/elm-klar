@@ -225,6 +225,8 @@ func acceptExactLines(c *Ctx) (any, error) {
 		if err := c.audit("bank.acceptExact", "bank_batch", batch, strconv.FormatInt(count, 10)+" lines, "+minor(sum)); err != nil {
 			return nil, err
 		}
+	} else {
+		c.NoAudit()
 	}
 	c.status = 201
 	return map[string]any{"batchId": batch, "count": count, "sum": sum}, nil

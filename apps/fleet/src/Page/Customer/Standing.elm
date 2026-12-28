@@ -1,11 +1,11 @@
-module Page.Customer.Standing exposing (Model, Msg, dirty, failure, load, open, overlays, update, view)
+module Page.Customer.Standing exposing (Model, Msg(..), dirty, failure, load, open, overlays, update, view)
 
 {-| The standing orders of a customer (D3): a card on the customer page with each rule as a sentence
 and its next five dates in the person's language, and a drawer that makes or changes one. A save
 answers with the orders it made for the next 14 days.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Customers exposing (Site)
 import Api.Standing as Standing exposing (Answer, Standing)
 import Clock
@@ -17,6 +17,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -59,22 +60,21 @@ type alias Model =
     , opened : Maybe Recurrence.Rule
     , startOn : Date
     , busy : Maybe Int
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , flash : Maybe (List String)
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , openings : KlarApi.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotRows (Result Failure (List Standing))
+    = GotRows (Result Remote.Problem (List Standing))
     | Retry
     | OpenNew
     | Edit Standing
     | Stop Standing
     | Generate Standing
-    | Acted (Result Failure Answer)
+    | Acted (KlarApi.Reply Answer)
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | PickerMsg RecurrencePicker.Msg
@@ -82,7 +82,7 @@ type Msg
     | DiscardMsg ConfirmDialog.Msg
     | Discard
     | Save
-    | Saved Submission.Ticket (Result Failure Answer)
+    | Saved Submission.Ticket (KlarApi.Reply Answer)
     | Focused
 
 
@@ -105,9 +105,8 @@ open seed customer =
       , busy = Nothing
       , problem = Nothing
       , flash = Nothing
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , openings = KlarApi.keys seed
+      , keys = KlarApi.keys seed
       }
     , load customer
     )
@@ -118,30 +117,17 @@ load customer =
     Api.get ("/api/standing-orders?customer=" ++ String.fromInt customer) (D.list Standing.decoder) GotRows
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
-    let
-        ended result =
-            case result of
-                Err f ->
-                    if f.status == 401 then
-                        Just f
-
-                    else
-                        Nothing
-
-                Ok _ ->
-                    Nothing
-    in
     case msg of
         GotRows (Err f) ->
             Just f
 
-        Acted result ->
-            ended result
+        Acted reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Saved _ result ->
-            ended result
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -231,7 +217,7 @@ update ctx msg model =
     in
     case msg of
         GotRows result ->
-            quiet { model | rows = Remote.settle model.rows (Result.mapError Api.failureProblem result) } Cmd.none
+            quiet { model | rows = Remote.settle model.rows result } Cmd.none
 
         Retry ->
             quiet { model | rows = Remote.refresh model.rows } (load model.customer)
@@ -243,15 +229,19 @@ update ctx msg model =
             openDrawer ctx ("standing-edit-" ++ String.fromInt row.id) (Just row) model
 
         Stop row ->
-            act row "PUT" ("/api/standing-orders/" ++ String.fromInt row.id) (Standing.stopBody row) model
+            act (Api.write ctx.locale) row "PUT" ("/api/standing-orders/" ++ String.fromInt row.id) (Standing.stopBody row) model
 
         Generate row ->
-            act row "POST" ("/api/standing-orders/" ++ String.fromInt row.id ++ "/generate") (E.object []) model
+            -- a day that has its order gets no second one, so a second time does no harm
+            act (Api.writeAnew ctx.locale) row "POST" ("/api/standing-orders/" ++ String.fromInt row.id ++ "/generate") (E.object []) model
 
-        Acted result ->
+        Acted reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | busy = Nothing, attempt = Ui.attemptAnswered (errorOf result) model.attempt }
+                    { model | busy = Nothing, keys = keys }
             in
             case result of
                 Ok answer ->
@@ -318,16 +308,19 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (.made >> Words.made ctx.locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (.made >> Words.made ctx.locale) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (errorOf result) model.attempt }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok answer ->
@@ -342,16 +335,6 @@ update ctx msg model =
 
                 Err _ ->
                     quiet answered (Cmd.map FormMsg cmd)
-
-
-errorOf : Result a b -> Maybe a
-errorOf result =
-    case result of
-        Err e ->
-            Just e
-
-        Ok _ ->
-            Nothing
 
 
 openDrawer : Context -> String -> Maybe Standing -> Model -> ( Model, Cmd Msg, Bool )
@@ -373,10 +356,15 @@ openDrawer ctx opener editing model =
 
         ( drawer, cmd ) =
             Drawer.open opener (Drawer.setInitialFocus [ Form.domId fields.address ] model.drawer)
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
     ( sync ctx
         { model
-            | drawer = drawer
+            | openings = openings
+            , keys = keys
+            , drawer = drawer
             , editing = editing
             , startOn = start
             , picker = picker
@@ -384,27 +372,27 @@ openDrawer ctx opener editing model =
             , form = Form.init form |> (Maybe.map StandingForm.fill editing |> Maybe.withDefault identity) |> Form.markClean
             , flash = Nothing
             , problem = Nothing
-            , attempt = Nothing
         }
     , Cmd.map DrawerMsg cmd
     , False
     )
 
 
-act : Standing -> String -> String -> E.Value -> Model -> ( Model, Cmd Msg, Bool )
-act row method path body model =
+type alias Write =
+    { method : String, url : String, body : Maybe E.Value } -> D.Decoder Answer -> (KlarApi.Reply Answer -> Msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd Msg )
+
+
+act : Write -> Standing -> String -> String -> E.Value -> Model -> ( Model, Cmd Msg, Bool )
+act write row method path body model =
     if model.busy /= Nothing then
         ( model, Cmd.none, False )
 
     else
         let
-            ( key, attempt ) =
-                Ui.attemptKey (model.seed ++ "-act-" ++ String.fromInt model.counter) model.attempt (path ++ E.encode 0 body)
+            ( keys, cmd ) =
+                write { method = method, url = path, body = Just body } Standing.answerDecoder Acted model.keys
         in
-        ( { model | busy = Just row.id, problem = Nothing, flash = Nothing, attempt = attempt, counter = model.counter + 1 }
-        , Api.send method path (Just key) (Just body) Standing.answerDecoder Acted
-        , False
-        )
+        ( { model | busy = Just row.id, problem = Nothing, flash = Nothing, keys = keys }, cmd, False )
 
 
 submitting : Model -> Bool
@@ -432,19 +420,14 @@ save ctx model =
                         Nothing ->
                             ( Ok model.customer, "POST", "/api/standing-orders" )
 
-                body =
-                    StandingForm.encode target rule request.values
-
-                ( key, remembered ) =
-                    Ui.attemptKey (model.seed ++ "-save-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
+                ( keys, cmd ) =
+                    Api.write ctx.locale
+                        { method = method, url = path, body = Just (StandingForm.encode target rule request.values) }
+                        Standing.answerDecoder
+                        (Saved request.ticket)
+                        model.keys
             in
-            ( { next | attempt = remembered, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.send method path (Just key) (Just body) Standing.answerDecoder (Saved request.ticket)
-                ]
-            , False
-            )
+            ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
         _ ->
             ( next, Cmd.map FormMsg attempt.cmd, False )

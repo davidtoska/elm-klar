@@ -1,13 +1,11 @@
-module Pages exposing (Msg, Page, carryDraft, isDirty, none, open, undo, update, urlChanged)
+module Pages exposing (Msg, Page, carryDraft, isDirty, none, open, undone, update, urlChanged)
 
 {-| The pages that keep a model: the step from a route to a page, a new address, and their messages. Main keeps the
 session, the shell and the guard; the types are in `Pages.Model` and the drawing in `Pages.View`.
 -}
 
-import Api
-import Context exposing (Context, Out(..), Undo)
+import Context exposing (Context, Out(..))
 import Copy
-import Json.Decode as D
 import Klar.Form as Form
 import Klar.Settings as Settings
 import Klar.Theme as Theme
@@ -386,39 +384,6 @@ update ctx msg page =
         ( ActionItemsMsg inner, ActionItemsPage model ) ->
             ActionItems.update ctx inner model |> step ActionItemsPage ActionItemsMsg
 
-        ( UndoMsg undoing, _ ) ->
-            ( page
-            , Api.send (Settings.locale ctx.settings) "POST" undoing.path undoing.key (Just undoing.body) (D.succeed ()) Undone
-            , []
-            )
-
-        ( Undone (Ok ()), _ ) ->
-            case page of
-                ActionItemsPage model ->
-                    ActionItems.reload ctx model |> step ActionItemsPage ActionItemsMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
-
-                ErrorsPage model ->
-                    Errors.reload ctx model |> step ErrorsPage ErrorsMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
-
-                ErrorGroupPage model ->
-                    ErrorGroup.reload ctx model |> step ErrorGroupPage ErrorGroupMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
-
-                InboxPage model ->
-                    Inbox.reload ctx model |> step InboxPage InboxMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
-
-                _ ->
-                    ( page, Cmd.none, [ undone ctx ] )
-
-        ( Undone (Err failure), _ ) ->
-            ( page
-            , Cmd.none
-            , if Api.endsSession failure then
-                [ SessionEnded ]
-
-              else
-                [ Notify Theme.Danger failure.message ]
-            )
-
         ( PrintPostmortemMsg inner, PrintPostmortemPage model ) ->
             PrintPostmortem.update ctx inner model |> step PrintPostmortemPage PrintPostmortemMsg
 
@@ -492,16 +457,29 @@ update ctx msg page =
             ( page, Cmd.none, [] )
 
 
-undone : Context -> Out
-undone ctx =
-    Notify Theme.Success (Copy.undone (Settings.locale ctx.settings))
-
-
-{-| The message of an Undo button in a toast.
+{-| The Undo of a toast was carried out: the page that shows what it took back reads it again.
 -}
-undo : Undo -> Msg
-undo =
-    UndoMsg
+undone : Context -> Page -> Step
+undone ctx page =
+    let
+        ( next, cmd, outs ) =
+            case page of
+                ActionItemsPage model ->
+                    ActionItems.reload ctx model |> step ActionItemsPage ActionItemsMsg
+
+                ErrorsPage model ->
+                    Errors.reload ctx model |> step ErrorsPage ErrorsMsg
+
+                ErrorGroupPage model ->
+                    ErrorGroup.reload ctx model |> step ErrorGroupPage ErrorGroupMsg
+
+                InboxPage model ->
+                    Inbox.reload ctx model |> step InboxPage InboxMsg
+
+                _ ->
+                    ( page, Cmd.none, [] )
+    in
+    ( next, cmd, Notify Theme.Success (Copy.undone (Settings.locale ctx.settings)) :: outs )
 
 
 {-| After a session ended and the person signed in again (C13): the draft note of the incident that was open

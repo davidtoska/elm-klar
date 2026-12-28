@@ -5,7 +5,7 @@ changed (`P/changes`), and only then is the open page read again. The header sho
 pauses it, and the bell with the person's own notifications.
 -}
 
-import Api exposing (Failure)
+import Api
 import Browser.Events
 import Context exposing (Context)
 import Copy.Live as T
@@ -53,14 +53,14 @@ type alias Model =
 type Msg
     = Tick
     | Visibility Browser.Events.Visibility
-    | Polled (Result Failure Changes)
-    | GotInbox (Result Failure Inbox)
+    | Polled (Result Remote.Problem Changes)
+    | GotInbox (Result Remote.Problem Inbox)
     | TogglePause
     | PopoverMsg Popover.Msg
     | UnreadOnly Bool
     | Read (List String)
     | Open String
-    | Marked (Result Failure Int)
+    | Marked (Result Remote.Problem Int)
     | Retry
 
 
@@ -70,7 +70,7 @@ type Out
     = Stay
     | Refresh
     | Go String String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =
@@ -154,7 +154,7 @@ update env msg model =
             -- The page's own request says what is wrong (offline, access revoked), where it belongs.
             ( { model | asking = False, failing = True }
             , Cmd.none
-            , if failure.status == 401 then
+            , if Api.endsSession failure then
                 SignedOut failure
 
               else
@@ -165,11 +165,11 @@ update env msg model =
             ( { model | inbox = Remote.Loaded inbox }, Cmd.none, Stay )
 
         GotInbox (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | inbox = Remote.settle model.inbox (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                ( { model | inbox = Remote.settle model.inbox (Err failure) }, Cmd.none, Stay )
 
         TogglePause ->
             if model.paused && not model.asking then
@@ -214,7 +214,7 @@ update env msg model =
                     ( model, Cmd.none, Stay )
 
         Marked (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
@@ -238,7 +238,7 @@ mark env ids model =
 
     else
         ( { model | sequence = model.sequence + 1 }
-        , Api.command key (env.scope "my-notifications/read") (E.object [ ( "id", E.string key ), ( "ids", E.list E.string ids ) ]) (D.field "read" D.int) Marked
+        , Api.command key (env.scope "my-notifications/read") [ ( "ids", E.list E.string ids ) ] (D.field "read" D.int) Marked
         )
 
 

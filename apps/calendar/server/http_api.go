@@ -58,6 +58,10 @@ type Ctx struct {
 
 type handler func(c *Ctx) (any, error)
 
+// unchanged is what a handler says when all was already as the request wants it: the page sends such a
+// press under a new key (Klar.Api.writeAnew), and a second one leaves no row in the audit log.
+func (c *Ctx) unchanged() { c.audited = true }
+
 // now is the server clock (--clock), never time.Now() in a handler.
 func (c *Ctx) now() time.Time { return c.a.clock() }
 

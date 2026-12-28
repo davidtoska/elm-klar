@@ -6,7 +6,7 @@ of the list; the server's `sum` of the quantities the filter matches is shown ab
 and follows the filter. A warehouse member sees their own warehouses' movements only.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Stock exposing (Movement)
 import Context exposing (Context)
 import Copy.Stock as S
@@ -23,6 +23,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Stat as Stat
@@ -42,7 +43,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Movement)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Movement, Dict String String ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Movement, Dict String String ))
     | KindMsg (Select.Msg String)
     | PeriodMsg DateRangePicker.Msg
     | ClearFilters
@@ -93,11 +94,11 @@ update scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, totals ) ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) (ServerList.setTotals request totals model.list))

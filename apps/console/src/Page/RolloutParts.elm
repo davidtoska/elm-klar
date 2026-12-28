@@ -4,19 +4,19 @@ module Page.RolloutParts exposing (cardContent, drawerBody, focusAfter, inLocalT
 the health numbers of the tenants that have the rollout and those that do not, and which steps a rollout can take.
 -}
 
-import Api
 import Api.Rollouts exposing (Detail, Health, Rollout)
 import Context exposing (Context)
 import Copy.Rollouts as Texts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.DescriptionList as DescriptionList
 import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Progress as Progress
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -70,13 +70,13 @@ focusAfter pressed rollout =
 {-| The server's refusal of a move that comes too early carries the moment; the page says it in the
 reader's time zone, as everywhere else.
 -}
-inLocalTime : Context -> Result Api.Failure a -> Result Api.Failure a
+inLocalTime : Context -> Result Remote.Problem a -> Result Remote.Problem a
 inLocalTime context =
     Result.mapError
         (\failure ->
-            case ( failure.code, Maybe.map (Decode.decodeValue (Decode.field "availableAt" Decode.int)) failure.current ) of
-                ( "soakNotElapsed", Just (Ok at) ) ->
-                    { failure | message = Texts.tooEarly (Settings.locale context.settings) (Settings.dateTime context.settings (Time.millisToPosix at)) }
+            case ( KlarApi.code failure, Remote.extension "current" (Decode.field "availableAt" Decode.int) failure ) of
+                ( "soakNotElapsed", Just at ) ->
+                    Remote.withDetail (Texts.tooEarly (Settings.locale context.settings) (Settings.dateTime context.settings (Time.millisToPosix at))) failure
 
                 _ ->
                     failure

@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, close, enter, init, isDirty, liveUnread, overlays, pauseLive, shortcuts, subscriptions, update, view)
+module Pages exposing (Model, Msg, close, enter, init, isDirty, isOfRoute, liveNews, overlays, pauseLive, reworded, shortcuts, subscriptions, update, view)
 
 {-| Every screen of the application except the shell, the sign-in and the settings: the four
 list pages, which keep their state while the person moves around, and the one detail or form
@@ -111,6 +111,43 @@ isDirty model =
             False
 
 
+{-| Whether a message belongs to a page that another route never takes up. The lists keep their state, and the setup and
+the search may stay open from one address to the next.
+-}
+isOfRoute : Msg -> Bool
+isOfRoute msg =
+    case msg of
+        LiveMsg _ ->
+            False
+
+        AccountsMsg _ ->
+            False
+
+        JournalMsg _ ->
+            False
+
+        CustomersMsg _ ->
+            False
+
+        SuppliersMsg _ ->
+            False
+
+        BillsMsg _ ->
+            False
+
+        InvoicesMsg _ ->
+            False
+
+        SetupMsg _ ->
+            False
+
+        SearchMsg _ ->
+            False
+
+        _ ->
+            True
+
+
 {-| The keys of the open page, in the message of the application (`wrap`): the journal grid's
 and the reconciliation workbench's. Every other page has none of its own.
 -}
@@ -127,11 +164,20 @@ shortcuts wrap settings permissions model =
             []
 
 
-{-| How many notifications the last poll counted as unread.
+{-| What the last poll said of the person's notifications.
 -}
-liveUnread : Model -> Int
-liveUnread model =
-    Live.unread model.live
+liveNews : Model -> Live.News
+liveNews model =
+    Live.news model.live
+
+
+{-| The language changed while a screen is open: the views built into the bill list get their names in
+the new one. Every other text is worded when it is drawn.
+-}
+reworded : Settings -> Model -> ( Model, Cmd Msg )
+reworded settings model =
+    Page.Bills.reworded settings model.bills
+        |> Tuple.mapBoth (\bills -> { model | bills = bills }) (Cmd.map BillsMsg)
 
 
 {-| The Live mark's pause.
@@ -413,10 +459,10 @@ openRoute permissions seed settings query route model =
                     Page.Customer.init settings seed id query |> open CustomerPage CustomerMsg
 
         Route.Suppliers ->
-            Page.Suppliers.enter seed query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
+            Page.Suppliers.enter settings seed query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
 
         Route.Bills ->
-            Page.Bills.enter seed query model.bills |> listed (\next -> { fresh | bills = next }) BillsMsg
+            Page.Bills.enter settings seed query model.bills |> listed (\next -> { fresh | bills = next }) BillsMsg
 
         Route.BillDetail id ->
             Page.Bill.init seed id |> open BillPage BillMsg
@@ -547,10 +593,10 @@ openRoute permissions seed settings query route model =
             Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
 
         Route.Journal ->
-            Page.Journal.enter seed query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
+            Page.Journal.enter settings seed query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
 
         Route.Customers ->
-            Page.Customers.enter seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
+            Page.Customers.enter settings seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
 
         Route.Invoices ->
             Page.Invoices.enter settings seed query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg

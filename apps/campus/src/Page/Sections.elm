@@ -4,7 +4,6 @@ module Page.Sections exposing (Model, Msg, enter, init, update, view)
 `Select` and a "full" filter. Term and filter live in the address (`/sections?term=4&full=true`).
 -}
 
-import Api
 import Api.Sections exposing (SectionRow, Term)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -41,8 +40,8 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg SectionRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer SectionRow))
-    | GotTerms (Result Api.Failure (List Term))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer SectionRow))
+    | GotTerms (Result Remote.Problem (List Term))
     | RetryTerms
     | TermMsg (Select.Msg Int)
     | FullChosen String

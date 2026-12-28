@@ -93,7 +93,7 @@ func (s *Server) portalMessageRead(c *Ctx) (any, error) {
 	if found == 0 {
 		return nil, c.NotFound()
 	}
-	return map[string]any{"read": true}, nil
+	return c.asItIs(map[string]any{"read": true}, nil)
 }
 
 // recipientMessages lists the messages that reached the guardians matched by `cond` (a teacher

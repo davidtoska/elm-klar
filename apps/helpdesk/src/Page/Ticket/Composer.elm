@@ -8,7 +8,9 @@ The draft is saved 2 s after typing stops (`PUT /api/tickets/{id}/draft`) and sh
 "Draft saved 10:42"; it comes back with the ticket on the next visit, also after a
 reload, and the server deletes it when the reply is sent. A send is one write: the
 button is busy while it is on its way and the idempotency key is kept until the server
-has answered, so a second press or a retry stores one message.
+has answered, so a second press or a retry stores one message. The ticket is read again in
+between, with the reply that was stored in it: the retry still says what the first press said the
+person had seen (`against`), or it would be another write and the customer would get it twice.
 
 Text is never lost with the box: another ticket opened before the 2 s have gone saves the
 draft at once, and so does a send that was refused. `Ctrl+Enter` is the editor's own key, so
@@ -28,13 +30,16 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Menu as Menu
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SplitButton as SplitButton
@@ -58,13 +63,18 @@ type alias State =
     , macroMenu : Menu.State
     , articles : ArticlePicker.State
     , macro : Maybe ( String, Api.MacroPreview )
-    , key : Maybe String
+    , keys : KlarApi.Keys
     , pending : Bool
     , error : Maybe String
     , draft : Draft.State
     , draftSeq : Int
-    , writes : Int
     , lastMessageId : Int
+
+    -- The `lastMessageId` of a send that has no answer yet.
+    , against : Maybe Int
+
+    -- The send on its way was sent before, with an answer that never came.
+    , again : Bool
     , sending : Send
     , review : Maybe Review
     , solveAnyway : Bool
@@ -84,12 +94,12 @@ type Msg
     | SplitMsg SplitButton.Msg
     | MacroMenuMsg Menu.Msg
     | PickMacro Int String
-    | GotPreview String (Result Api.Failure Api.MacroPreview)
+    | GotPreview String (KlarApi.Reply Api.MacroPreview)
     | ClearMacro
     | SendReply Send
-    | Sent Written (Result Api.Failure Api.Detail)
+    | Sent Written (KlarApi.Reply Api.Detail)
     | DraftDue Int
-    | DraftKept Int (Result Api.Failure (Maybe Api.Draft))
+    | DraftKept Int (KlarApi.Reply (Maybe Api.Draft))
     | Blur
     | Blurred
     | OpenMacros
@@ -115,8 +125,12 @@ editorId =
     "reply-body"
 
 
-init : Int -> State
-init ticketId =
+init : KlarApi.Keys -> Int -> State
+init before ticketId =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { ticketId = ticketId
     , loaded = False
     , editor = MarkdownEditor.init editorId
@@ -125,29 +139,30 @@ init ticketId =
     , macroMenu = Menu.init "macro-menu"
     , articles = ArticlePicker.init
     , macro = Nothing
-    , key = Nothing
+    , keys = keys
     , pending = False
     , error = Nothing
     , draft = Draft.NoDraft
     , draftSeq = 0
-    , writes = 0
     , lastMessageId = 0
+    , against = Nothing
+    , again = False
     , sending = Default
     , review = Nothing
     , solveAnyway = False
-    , files = Attach.init ("t" ++ String.fromInt ticketId) (Just ticketId)
+    , files = Attach.init (part "file") ("t" ++ String.fromInt ticketId) (Just ticketId)
     }
 
 
 {-| Another ticket is opened: its box starts empty, and text of the ticket that is left and has
-not reached the server yet is saved now. The counters go on, so that no idempotency key is
-used twice and no answer meant for the old box is taken for the new one's.
+not reached the server yet is saved now. The counters go on, so that no answer meant for the
+old box is taken for the new one's.
 -}
 open : Context -> Int -> State -> ( State, Cmd Msg )
 open context id state =
     let
         fresh =
-            init id
+            init keyed.keys id
 
         ( keyed, cmd ) =
             if not state.pending && (state.draft == Draft.Unsaved || state.draft == Draft.DraftFailed) then
@@ -156,7 +171,7 @@ open context id state =
             else
                 ( state, Cmd.none )
     in
-    ( { fresh | writes = keyed.writes, draftSeq = state.draftSeq + 1, files = Attach.after state.files fresh.files }, cmd )
+    ( { fresh | draftSeq = state.draftSeq + 1, files = Attach.after state.files fresh.files }, cmd )
 
 
 written : State -> Written
@@ -166,19 +181,11 @@ written state =
 
 saveDraft : Context -> Int -> Written -> State -> ( State, Cmd Msg )
 saveDraft context seq text state =
-    let
-        ( key, keyed ) =
-            freshKey context state
-    in
-    ( keyed
-    , Api.write (Context.locale context)
-        "PUT"
-        key
-        ("/api/tickets/" ++ String.fromInt text.ticketId ++ "/draft")
-        (Outgoing.draft text)
+    Api.writeAnew (Context.locale context)
+        { method = "PUT", url = "/api/tickets/" ++ String.fromInt text.ticketId ++ "/draft", body = Just (Outgoing.draft text) }
         Api.draftSaved
         (DraftKept seq)
-    )
+        state
 
 
 {-| Whether something is typed: the page tells colleagues "replying" then.
@@ -208,7 +215,7 @@ load detail state0 =
             detail.ticket.id
 
         state =
-            { seen | files = Attach.init ("t" ++ String.fromInt id) (Just id) |> Attach.after seen.files |> Attach.load detail.unsent }
+            { seen | files = Attach.init seen.files.keys ("t" ++ String.fromInt id) (Just id) |> Attach.after seen.files |> Attach.load detail.unsent }
     in
     if seen.loaded && seen.ticketId == id then
         seen
@@ -244,11 +251,6 @@ path state rest =
     "/api/tickets/" ++ String.fromInt state.ticketId ++ rest
 
 
-freshKey : Context -> State -> ( String, State )
-freshKey context state =
-    ( context.keySeed ++ "-c" ++ String.fromInt state.ticketId ++ "-" ++ String.fromInt (state.writes + 1), { state | writes = state.writes + 1 } )
-
-
 {-| The text changed: the draft is saved when nothing more is typed for 2 s.
 -}
 changed : State -> ( State, Cmd Msg )
@@ -257,7 +259,7 @@ changed state =
         seq =
             state.draftSeq + 1
     in
-    ( { state | draftSeq = seq, draft = Draft.Unsaved, key = Nothing, error = Nothing }, draftTimer seq )
+    ( { state | draftSeq = seq, draft = Draft.Unsaved, error = Nothing, against = Nothing }, draftTimer seq )
 
 
 draftTimer : Int -> Cmd Msg
@@ -298,7 +300,7 @@ update context msg state =
             ( next, Cmd.none, Stay )
 
         expiredOr error next =
-            if Api.expired error then
+            if KlarApi.sessionEnded error then
                 ( next, Cmd.none, Expired )
 
             else
@@ -346,26 +348,33 @@ update context msg state =
 
         PickMacro id name ->
             let
-                ( key, keyed ) =
-                    freshKey context state
-            in
-            ( keyed
-            , Api.write l "POST" key (path state ("/macros/" ++ String.fromInt id)) (E.object [ ( "preview", E.bool True ) ]) Api.macroPreview (GotPreview name)
-            , Stay
-            )
-
-        GotPreview name (Ok preview) ->
-            let
                 ( next, cmd ) =
-                    insertText preview.body { state | internal = preview.internal, macro = Just ( name, preview ) }
+                    Api.writeAnew l
+                        { method = "POST", url = path state ("/macros/" ++ String.fromInt id), body = Just (E.object [ ( "preview", E.bool True ) ]) }
+                        Api.macroPreview
+                        (GotPreview name)
+                        state
             in
             ( next, cmd, Stay )
 
-        GotPreview _ (Err error) ->
-            expiredOr error { state | error = Just error.message }
+        GotPreview name reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply state
+            in
+            case result of
+                Ok preview ->
+                    let
+                        ( next, cmd ) =
+                            insertText preview.body { settled | internal = preview.internal, macro = Just ( name, preview ) }
+                    in
+                    ( next, cmd, Stay )
+
+                Err error ->
+                    expiredOr error { settled | error = Just (Api.message l error) }
 
         ClearMacro ->
-            stay { state | macro = Nothing, key = Nothing }
+            stay { state | macro = Nothing }
 
         SendReply choice ->
             submit context False choice state
@@ -373,7 +382,7 @@ update context msg state =
         SendAnyway ->
             case state.review of
                 Just review ->
-                    submit context True review.send { state | review = Nothing, key = Nothing }
+                    submit context True review.send { state | review = Nothing }
 
                 Nothing ->
                     stay state
@@ -381,7 +390,7 @@ update context msg state =
         ReviewActivity ->
             case state.review of
                 Just review ->
-                    ( { state | review = Nothing, key = Nothing, lastMessageId = review.activity.lastMessageId }
+                    ( { state | review = Nothing, lastMessageId = review.activity.lastMessageId, against = Nothing }
                     , Cmd.map EditorMsg (MarkdownEditor.focus state.editor)
                     , Refetch
                     )
@@ -389,53 +398,69 @@ update context msg state =
                 Nothing ->
                     stay state
 
-        Sent sent (Ok detail) ->
-            if sent.ticketId /= state.ticketId then
-                stay state
+        Sent sent reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply state
+            in
+            case result of
+                Ok detail ->
+                    if sent.ticketId /= settled.ticketId then
+                        stay settled
 
-            else
-                ( { state
-                    | editor = MarkdownEditor.setValue "" state.editor
-                    , pending = False
-                    , key = Nothing
-                    , macro = Nothing
-                    , review = Nothing
-                    , error = Nothing
-                    , draft = Draft.NoDraft
-                    , draftSeq = state.draftSeq + 1
-                    , files = Attach.clear state.files
-                  }
-                , Cmd.none
-                , Posted detail
-                )
+                    else
+                        let
+                            -- After a send with no answer the text was kept as a draft again, and the server
+                            -- knows the second send as the first: it does not take that draft away.
+                            ( sentAndGone, cmd ) =
+                                if settled.again then
+                                    saveDraft context -1 { sent | body = "" } settled
 
-        Sent sent (Err error) ->
-            if Api.expired error then
-                expiredOr error (afterFailure error state)
+                                else
+                                    ( settled, Cmd.none )
+                        in
+                        ( { sentAndGone
+                            | editor = MarkdownEditor.setValue "" settled.editor
+                            , pending = False
+                            , against = Nothing
+                            , macro = Nothing
+                            , review = Nothing
+                            , error = Nothing
+                            , draft = Draft.NoDraft
+                            , draftSeq = settled.draftSeq + 1
+                            , files = Attach.clear settled.files
+                          }
+                        , cmd
+                        , Posted detail
+                        )
 
-            else if sent.ticketId /= state.ticketId then
-                -- Refused after another ticket was opened: the text waits there as a draft.
-                saveDraft context -1 sent state |> (\( next, cmd ) -> ( next, cmd, Stay ))
+                Err error ->
+                    if KlarApi.sessionEnded error then
+                        expiredOr error (afterFailure l error settled)
 
-            else
-                -- The key stays: sending the same text again is the same write. A refused
-                -- status says why on its field ("choose a contact reason first").
-                let
-                    failed =
-                        afterFailure error state
-                in
-                ( failed
-                , Cmd.batch
-                    [ -- The send stopped the timer of the draft.
-                      draftTimer failed.draftSeq
-                    , if failed.review == Nothing then
-                        Cmd.none
+                    else if sent.ticketId /= settled.ticketId then
+                        -- Refused after another ticket was opened: the text waits there as a draft.
+                        saveDraft context -1 sent settled |> (\( next, cmd ) -> ( next, cmd, Stay ))
 
-                      else
-                        Task.attempt (\_ -> Blurred) (Dom.focus "review-activity")
-                    ]
-                , Stay
-                )
+                    else
+                        -- The key stays: sending the same text again is the same write. A refused
+                        -- status says why on its field ("choose a contact reason first").
+                        let
+                            failed =
+                                afterFailure l error settled
+                        in
+                        ( failed
+                        , Cmd.batch
+                            [ -- The send stopped the timer of the draft.
+                              draftTimer failed.draftSeq
+                            , if failed.review == Nothing then
+                                Cmd.none
+
+                              else
+                                Task.attempt (\_ -> Blurred) (Dom.focus "review-activity")
+                            ]
+                        , Stay
+                        )
 
         DraftDue seq ->
             if seq /= state.draftSeq || state.pending then
@@ -444,20 +469,24 @@ update context msg state =
             else
                 saveDraft context seq (written state) state |> (\( next, cmd ) -> ( { next | draft = Draft.Saving }, cmd, Stay ))
 
-        DraftKept seq result ->
-            if seq /= state.draftSeq then
-                stay state
+        DraftKept seq reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply state
+            in
+            if seq /= settled.draftSeq then
+                stay settled
 
             else
                 case result of
                     Ok (Just draft) ->
-                        stay { state | draft = Draft.Saved draft.updatedAt }
+                        stay { settled | draft = Draft.Saved draft.updatedAt }
 
                     Ok Nothing ->
-                        stay { state | draft = Draft.NoDraft }
+                        stay { settled | draft = Draft.NoDraft }
 
                     Err error ->
-                        expiredOr error { state | draft = Draft.DraftFailed }
+                        expiredOr error { settled | draft = Draft.DraftFailed }
 
         Blur ->
             ( state, Task.attempt (\_ -> Blurred) (Dom.blur editorId), Stay )
@@ -475,9 +504,9 @@ update context msg state =
         FilesMsg inner ->
             let
                 ( files, cmd, ended ) =
-                    Attach.update l context.keySeed inner state.files
+                    Attach.update l inner state.files
             in
-            ( { state | files = files, key = Nothing, error = Nothing }
+            ( { state | files = files, error = Nothing }
             , Cmd.map FilesMsg cmd
             , if ended then
                 Expired
@@ -530,29 +559,29 @@ update context msg state =
 is shown under the editor (the field's message when there is one: a body that is too
 long, or a status the ticket may not take, such as solving without a contact reason).
 -}
-afterFailure : Api.Failure -> State -> State
-afterFailure error state =
+afterFailure : Locale -> Remote.Problem -> State -> State
+afterFailure l error state =
     case Api.newActivityOf error of
         Just activity ->
-            -- The server stored nothing and keeps the refusal under the key: the next send
-            -- (after Review, or Send anyway) is a new write with a new key.
-            { state | pending = False, key = Nothing, error = Nothing, review = Just { activity = activity, send = state.sending } }
+            -- The next send (after Review, or Send anyway) has another body, so it is a new write.
+            { state | pending = False, error = Nothing, review = Just { activity = activity, send = state.sending } }
 
         Nothing ->
             { state
                 | pending = False
-                , solveAnyway = error.code == "problemUnsolved"
-                , key =
-                    if error.code == "problemUnsolved" then
+                , against =
+                    -- Refused for what it says: nothing was stored, and what is on the page by now has been seen.
+                    if Remote.kind error == Remote.validation then
                         Nothing
 
                     else
-                        state.key
-                , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "attachmentIds", "status", "topic" ] |> List.head |> Maybe.withDefault error.message)
+                        state.against
+                , solveAnyway = KlarApi.code error == "problemUnsolved"
+                , error = Just (List.filterMap (\field -> Dict.get field (KlarApi.fields error)) [ "body", "articleIds", "attachmentIds", "status", "topic" ] |> List.head |> Maybe.withDefault (Api.message l error))
             }
 
 
-{-| Send the reply; with `force` also when others wrote since, under a new key.
+{-| Send the reply; with `force` also when others wrote since.
 -}
 submit : Context -> Bool -> Send -> State -> ( State, Cmd Msg, Out )
 submit context force choice state =
@@ -574,33 +603,24 @@ submit context force choice state =
 
     else
         let
-            ( key, keyed ) =
-                case ( state.key, force ) of
-                    ( Just existing, False ) ->
-                        ( existing, state )
+            seen =
+                Maybe.withDefault state.lastMessageId state.against
 
-                    _ ->
-                        freshKey context state
+            text =
+                Outgoing.reply
+                    { send = choice
+                    , force = force
+                    , lastMessageId = seen
+                    , solveAnyway = state.solveAnyway
+                    , macroId = Maybe.map (Tuple.second >> .macroId) state.macro
+                    , attachments = Attach.ids state.files
+                    }
+                    (written state)
+
+            ( next, cmd ) =
+                Api.write l { method = "POST", url = path state "/messages", body = Just text } Api.detail (Sent (written state)) state
         in
-        ( { keyed | pending = True, key = Just key, sending = choice, error = Nothing, draftSeq = keyed.draftSeq + 1 }
-        , Api.write l
-            "POST"
-            key
-            (path state "/messages")
-            (Outgoing.reply
-                { send = choice
-                , force = force
-                , lastMessageId = state.lastMessageId
-                , solveAnyway = state.solveAnyway
-                , macroId = Maybe.map (Tuple.second >> .macroId) state.macro
-                , attachments = Attach.ids state.files
-                }
-                (written state)
-            )
-            Api.detail
-            (Sent (written state))
-        , Stay
-        )
+        ( { next | pending = True, against = Just seen, again = state.against /= Nothing, sending = choice, error = Nothing, draftSeq = state.draftSeq + 1 }, cmd, Stay )
 
 
 {-| The bytes sent of the files on their way.

@@ -12,6 +12,7 @@ import Copy.Names as Names
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Color as Color exposing (Color)
@@ -68,28 +69,29 @@ type alias State =
     , editing : Maybe Admin.Tag
     , notice : Maybe String
     , failure : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = TableMsg Table.Msg
-    | GotTags (Result Api.Failure (List Admin.Tag))
+    | GotTags (Result Remote.Problem (List Admin.Tag))
     | OpenNew
     | Edit Admin.Tag
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Admin.Tag)
+    | Saved Submission.Ticket (KlarApi.Reply Admin.Tag)
     | SetArchived Admin.Tag Bool
-    | Archived (Result Api.Failure Admin.Tag)
+    | Archived (KlarApi.Reply Admin.Tag)
     | Cancel
     | DismissNotice
     | Retry
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { table = Table.init "tags"
     , tags = Remote.NotAsked
     , modal = Modal.init "tag-dialog"
@@ -97,7 +99,8 @@ init l =
     , editing = Nothing
     , notice = Nothing
     , failure = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -143,8 +146,8 @@ colorOption l color =
 
 {-| The third part is `True` when the session ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     case msg of
         TableMsg inner ->
             let
@@ -157,14 +160,14 @@ update l seed msg state =
             ( { state | tags = Remote.settle state.tags (Ok tags) }, Cmd.none, False )
 
         GotTags (Err error) ->
-            ( { state | tags = Remote.settle state.tags (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | tags = Remote.settle state.tags (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         OpenNew ->
             let
                 ( modal, cmd ) =
                     Modal.open "tag-new" state.modal
             in
-            ( { state | modal = modal, form = Form.init (form l), editing = Nothing, notice = Nothing }, Cmd.map ModalMsg cmd, False )
+            ( Api.newKeys { state | modal = modal, form = Form.init (form l), editing = Nothing, notice = Nothing }, Cmd.map ModalMsg cmd, False )
 
         Edit tag ->
             let
@@ -180,7 +183,7 @@ update l seed msg state =
                         |> Form.set f.color (Just tag.color)
                         |> Form.markClean
             in
-            ( { state | modal = modal, form = fresh, editing = Just tag, notice = Nothing }, Cmd.map ModalMsg cmd, False )
+            ( Api.newKeys { state | modal = modal, form = fresh, editing = Just tag, notice = Nothing }, Cmd.map ModalMsg cmd, False )
 
         ModalMsg inner ->
             let
@@ -210,37 +213,39 @@ update l seed msg state =
                         v =
                             request.values
 
-                        key =
-                            seed ++ "-tag-" ++ String.fromInt (state.writes + 1)
+                        ( next, cmd ) =
+                            Api.write l
+                                (case state.editing of
+                                    Just tag ->
+                                        { method = "PUT", url = "/api/tags/" ++ String.fromInt tag.id, body = Just (encode v tag.archived tag.version) }
 
-                        send =
-                            case state.editing of
-                                Just tag ->
-                                    Api.write l "PUT" key ("/api/tags/" ++ String.fromInt tag.id) (encode v tag.archived tag.version) Admin.tag
-
-                                Nothing ->
-                                    Api.write l "POST" key "/api/tags" (E.object [ ( "name", E.string v.name ), ( "color", E.string v.color ) ]) Admin.tag
+                                    Nothing ->
+                                        { method = "POST", url = "/api/tags", body = Just (E.object [ ( "name", E.string v.name ), ( "color", E.string v.color ) ]) }
+                                )
+                                Admin.tag
+                                (Saved request.ticket)
+                                state
                     in
-                    ( { state | form = attempt.state, writes = state.writes + 1 }
-                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, send (Saved request.ticket) ]
-                    , False
-                    )
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Merket er lagret." "Tag saved.") |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Merket er lagret." "Tag saved.") |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok tag ->
                     let
                         ( closed, closeCmd ) =
-                            Modal.close state.modal
+                            Modal.close settled.modal
                     in
-                    ( { state
+                    ( { settled
                         | form = Form.markClean next
                         , modal = closed
-                        , tags = Remote.map (upsert tag) state.tags
+                        , tags = Remote.map (upsert tag) settled.tags
                         , notice = Just (Copy.p l (tag.name ++ " er lagret.") (tag.name ++ " was saved."))
                       }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closeCmd ]
@@ -248,38 +253,41 @@ update l seed msg state =
                     )
 
                 Err error ->
-                    ( { state | form = next }, Cmd.map FormMsg cmd, Api.expired error )
+                    ( { settled | form = next }, Cmd.map FormMsg cmd, KlarApi.sessionEnded error )
 
         SetArchived tag archived ->
-            ( { state | notice = Nothing, failure = Nothing, writes = state.writes + 1 }
-            , Api.write l
-                "PUT"
-                (seed ++ "-tag-" ++ String.fromInt (state.writes + 1))
-                ("/api/tags/" ++ String.fromInt tag.id)
-                (encode { name = tag.name, color = tag.color } archived tag.version)
-                Admin.tag
-                Archived
-            , False
-            )
-
-        Archived (Ok tag) ->
-            ( { state
-                | tags = Remote.map (upsert tag) state.tags
-                , notice =
-                    Just
-                        (if tag.archived then
-                            Copy.p l (tag.name ++ " er arkivert. Sakene beholder merket.") (tag.name ++ " was archived. Its tickets keep it.")
-
-                         else
-                            Copy.p l (tag.name ++ " kan brukes igjen.") (tag.name ++ " can be used again.")
+            let
+                ( next, cmd ) =
+                    Api.behind
+                        (Api.write l
+                            { method = "PUT", url = "/api/tags/" ++ String.fromInt tag.id, body = Just (encode { name = tag.name, color = tag.color } archived tag.version) }
+                            Admin.tag
+                            Archived
                         )
-              }
-            , Cmd.none
-            , False
-            )
+                        state
+            in
+            ( { next | notice = Nothing, failure = Nothing }, cmd, False )
 
-        Archived (Err error) ->
-            ( { state | failure = Just error.message }, Cmd.none, Api.expired error )
+        Archived reply ->
+            case Api.behind (Api.settle reply) state of
+                ( next, Ok tag ) ->
+                    ( { next
+                        | tags = Remote.map (upsert tag) next.tags
+                        , notice =
+                            Just
+                                (if tag.archived then
+                                    Copy.p l (tag.name ++ " er arkivert. Sakene beholder merket.") (tag.name ++ " was archived. Its tickets keep it.")
+
+                                 else
+                                    Copy.p l (tag.name ++ " kan brukes igjen.") (tag.name ++ " can be used again.")
+                                )
+                      }
+                    , Cmd.none
+                    , False
+                    )
+
+                ( next, Err error ) ->
+                    ( { next | failure = Just (Api.message l error) }, Cmd.none, KlarApi.sessionEnded error )
 
         Cancel ->
             let

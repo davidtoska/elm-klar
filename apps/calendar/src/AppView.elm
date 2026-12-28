@@ -234,7 +234,7 @@ viewShell user model =
                 PeopleList.view ctx model.peopleList |> Html.map PeopleMsg
 
             ( Nothing, PersonPage ) ->
-                PersonPage.view ctx model.person |> Html.map PersonMsg
+                PersonPage.view ctx model.personPage |> Html.map PersonMsg
 
             ( Nothing, SettingsPage ) ->
                 SettingsPage.view ctx model.settingsPage |> Html.map SettingsMsg

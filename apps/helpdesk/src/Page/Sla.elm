@@ -1,4 +1,4 @@
-module Page.Sla exposing (Msg, State, init, isDirty, keepDraft, open, overlays, update, view)
+module Page.Sla exposing (Msg, State, init, isDirty, isForm, keepDraft, open, overlays, update, view)
 
 {-| SLA plans and business hours (screen 22, S36). `/sla` lists the plans in the order they
 are tried (`Sortable`), the calendars they count in, and "Recalculate active tickets" with
@@ -17,6 +17,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -51,31 +52,50 @@ type alias State =
     , count : Maybe Int
     , plan : PlanEdit.State
     , calendar : CalendarEdit.State
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Focused
-    | GotPlans (Result Api.Failure (List Sla.Plan))
-    | GotCalendars (Result Api.Failure (List Sla.Calendar))
-    | GotQueues (Result Api.Failure (List QueueInfo))
+    | GotPlans (Result Remote.Problem (List Sla.Plan))
+    | GotCalendars (Result Remote.Problem (List Sla.Calendar))
+    | GotQueues (Result Remote.Problem (List QueueInfo))
     | Retry
     | SortMsg Sortable.Msg
     | Undo
-    | Ordered (Result Api.Failure (List Sla.Plan))
+    | Ordered (KlarApi.Reply (List Sla.Plan))
     | AskRecalculate
-    | GotCount (Result Api.Failure Int)
+    | GotCount (Result Remote.Problem Int)
     | ConfirmMsg ConfirmDialog.Msg
     | Recalculate
     | CancelRecalculate
-    | Recalculated (Result Api.Failure { active : Int, changed : Int })
+    | Recalculated (KlarApi.Reply { active : Int, changed : Int })
     | PlanMsg PlanEdit.Msg
     | CalendarMsg CalendarEdit.Msg
 
 
-init : Locale -> State
-init _ =
+{-| Whether a message is of an editor, which begins anew at every address.
+-}
+isForm : Msg -> Bool
+isForm msg =
+    case msg of
+        PlanMsg _ ->
+            True
+
+        CalendarMsg _ ->
+            True
+
+        _ ->
+            False
+
+
+init : KlarApi.Keys -> State
+init before =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { place = Overview
     , plans = Remote.NotAsked
     , calendars = Remote.NotAsked
@@ -84,9 +104,9 @@ init _ =
     , undo = Nothing
     , confirm = ConfirmDialog.init "sla-recalculate-dialog"
     , count = Nothing
-    , plan = PlanEdit.init
-    , calendar = CalendarEdit.init
-    , writes = 0
+    , plan = PlanEdit.init (part "plan")
+    , calendar = CalendarEdit.init (part "calendar")
+    , keys = keys
     }
 
 
@@ -145,18 +165,23 @@ show context state =
             find id state.calendars |> Maybe.map (\calendar -> { state | calendar = CalendarEdit.fill context.settings calendar state.calendar }) |> Maybe.withDefault state
 
 
-ended : Result Api.Failure a -> Maybe Out
+ended : Result Remote.Problem a -> Maybe Out
 ended result =
     case result of
         Err error ->
-            if Api.expired error then
-                Just SessionEnded
-
-            else
-                Nothing
+            expired error
 
         Ok _ ->
             Nothing
+
+
+expired : Remote.Problem -> Maybe Out
+expired error =
+    if KlarApi.sessionEnded error then
+        Just SessionEnded
+
+    else
+        Nothing
 
 
 update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
@@ -170,13 +195,13 @@ update context msg state =
             ( state, Cmd.none, Nothing )
 
         GotPlans result ->
-            ( show context { state | plans = Remote.settle state.plans (Result.mapError .problem result) }, Cmd.none, ended result )
+            ( show context { state | plans = Remote.settle state.plans result }, Cmd.none, ended result )
 
         GotCalendars result ->
-            ( show context { state | calendars = Remote.settle state.calendars (Result.mapError .problem result) }, Cmd.none, ended result )
+            ( show context { state | calendars = Remote.settle state.calendars result }, Cmd.none, ended result )
 
         GotQueues result ->
-            ( { state | queues = Remote.settle state.queues (Result.mapError .problem result) }, Cmd.none, ended result )
+            ( { state | queues = Remote.settle state.queues result }, Cmd.none, ended result )
 
         Retry ->
             open context state.place state
@@ -196,31 +221,41 @@ update context msg state =
                 ( { state | sortable = sortable }, Cmd.map SortMsg cmd, Nothing )
 
             else
-                ( { state | sortable = sortable, plans = Remote.map (\_ -> after) state.plans, undo = Just (List.map .id before), writes = state.writes + 1 }
-                , Cmd.batch [ Cmd.map SortMsg cmd, saveOrder context (state.writes + 1) (List.map .id after) ]
+                let
+                    ( next, saveCmd ) =
+                        saveOrder l (List.map .id after) state
+                in
+                ( { next | sortable = sortable, plans = Remote.map (\_ -> after) state.plans, undo = Just (List.map .id before) }
+                , Cmd.batch [ Cmd.map SortMsg cmd, saveCmd ]
                 , Nothing
                 )
 
         Undo ->
             case state.undo of
                 Just previous ->
-                    ( { state | undo = Nothing, writes = state.writes + 1 }, Cmd.batch [ saveOrder context (state.writes + 1) previous, Klar.focus "sla-plans-region" Focused ], Nothing )
+                    let
+                        ( next, cmd ) =
+                            saveOrder l previous state
+                    in
+                    ( { next | undo = Nothing }, Cmd.batch [ cmd, Klar.focus "sla-plans-region" Focused ], Nothing )
 
                 Nothing ->
                     ( state, Cmd.none, Nothing )
 
-        Ordered (Ok plans) ->
-            ( { state | plans = Remote.settle state.plans (Ok plans) }, Cmd.none, Nothing )
+        Ordered reply ->
+            case Api.settle reply state of
+                ( next, Ok plans ) ->
+                    ( { next | plans = Remote.settle next.plans (Ok plans) }, Cmd.none, Nothing )
 
-        Ordered (Err error) ->
-            ( { state | undo = Nothing }
-            , Api.get l "/api/sla/plans" Sla.plans GotPlans
-            , if Api.expired error then
-                Just SessionEnded
+                ( next, Err error ) ->
+                    ( { next | undo = Nothing }
+                    , Api.get l "/api/sla/plans" Sla.plans GotPlans
+                    , if KlarApi.sessionEnded error then
+                        Just SessionEnded
 
-              else
-                Just (Notify Theme.Danger error.message)
-            )
+                      else
+                        Just (Notify Theme.Danger (Api.message l error))
+                    )
 
         AskRecalculate ->
             let
@@ -236,7 +271,7 @@ update context msg state =
             ( { state | count = Just count }, Cmd.none, Nothing )
 
         GotCount (Err error) ->
-            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, ended (Err error) )
+            ( { state | confirm = ConfirmDialog.setFailed error state.confirm }, Cmd.none, expired error )
 
         ConfirmMsg inner ->
             let
@@ -250,10 +285,11 @@ update context msg state =
                 ( state, Cmd.none, Nothing )
 
             else
-                ( { state | confirm = ConfirmDialog.setBusy state.confirm, writes = state.writes + 1 }
-                , Api.write l "POST" (context.keySeed ++ "-recalculate-" ++ String.fromInt (state.writes + 1)) "/api/sla/recalculate" (E.object []) Sla.recalculated Recalculated
-                , Nothing
-                )
+                let
+                    ( next, cmd ) =
+                        Api.writeAnew l { method = "POST", url = "/api/sla/recalculate", body = Nothing } Sla.recalculated Recalculated state
+                in
+                ( { next | confirm = ConfirmDialog.setBusy state.confirm }, cmd, Nothing )
 
         CancelRecalculate ->
             if ConfirmDialog.isBusy state.confirm then
@@ -262,24 +298,26 @@ update context msg state =
             else
                 closeConfirm state
 
-        Recalculated (Ok done) ->
-            let
-                ( next, cmd, _ ) =
-                    closeConfirm state
-            in
-            ( next
-            , cmd
-            , Just
-                (Notify Theme.Success
-                    (Copy.p l
-                        (String.fromInt done.active ++ " aktive saker er regnet ut på nytt; " ++ String.fromInt done.changed ++ " fikk nye frister.")
-                        (String.fromInt done.active ++ " active tickets were recalculated; " ++ String.fromInt done.changed ++ " got new due times.")
+        Recalculated reply ->
+            case Api.settle reply state of
+                ( settled, Ok done ) ->
+                    let
+                        ( next, cmd, _ ) =
+                            closeConfirm settled
+                    in
+                    ( next
+                    , cmd
+                    , Just
+                        (Notify Theme.Success
+                            (Copy.p l
+                                (String.fromInt done.active ++ " aktive saker er regnet ut på nytt; " ++ String.fromInt done.changed ++ " fikk nye frister.")
+                                (String.fromInt done.active ++ " active tickets were recalculated; " ++ String.fromInt done.changed ++ " got new due times.")
+                            )
+                        )
                     )
-                )
-            )
 
-        Recalculated (Err error) ->
-            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, ended (Err error) )
+                ( settled, Err error ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed error settled.confirm }, Cmd.none, expired error )
 
         PlanMsg inner ->
             let
@@ -305,9 +343,11 @@ closeConfirm state =
     ( { state | confirm = confirm }, Cmd.map ConfirmMsg cmd, Nothing )
 
 
-saveOrder : Context -> Int -> List Int -> Cmd Msg
-saveOrder context n order =
-    Api.write (Context.locale context) "PUT" (context.keySeed ++ "-sla-order-" ++ String.fromInt n) "/api/sla/plans/order" (E.object [ ( "ids", E.list E.int order ) ]) Sla.plans Ordered
+{-| The order says where every plan stands, so sending it twice does no harm.
+-}
+saveOrder : Locale -> List Int -> State -> ( State, Cmd Msg )
+saveOrder l order =
+    Api.writeAnew l { method = "PUT", url = "/api/sla/plans/order", body = Just (E.object [ ( "ids", E.list E.int order ) ]) } Sla.plans Ordered
 
 
 

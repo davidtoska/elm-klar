@@ -478,10 +478,10 @@ test('S7 customer page: tabs, tiles, notes in place, leave guard, CSV and a save
   // The person's default view opens on a bare /customers; an address with its own filters wins.
   // (the page's own session: an earlier case may have left someone else signed in beside `cookie`)
   const mine = (await page.send('Network.getCookies', { urls: [app.url] })).cookies.map(c => `${c.name}=${c.value}`).join('; ');
-  const stored = (await api(app.url, mine, 'GET', '/api/views/customers')).body.views;
+  const stored = (await api(app.url, mine, 'GET', '/api/saved-views/customers')).body.views;
   const flag = Object.keys(stored[0]).find(k => /default/i.test(k));
   assert.ok(flag, `a stored view has a default flag: ${Object.keys(stored[0])}`);
-  await api(app.url, mine, 'PUT', '/api/views/customers', { views: stored.map(v => ({ ...v, [flag]: v.name === 'S7 forfalt' })) });
+  await api(app.url, mine, 'PUT', '/api/saved-views/customers', { views: stored.map(v => ({ ...v, [flag]: v.name === 'S7 forfalt' })) });
   await visit('/customers');
   await page.wait(`decodeURIComponent(location.search).includes('overdue')`, 'the default view applied on entry');
   await visit('/customers?active=true');

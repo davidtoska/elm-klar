@@ -3,13 +3,14 @@ module Page.SignIn exposing (Model, Msg, init, sessionEnded, update, view)
 {-| Screen 1: sign in. Drawn without the shell. The demo users come from `/api/demo-users` (COMMON 1.5).
 -}
 
-import Api exposing (DemoUser, Failure, Session)
+import Api exposing (DemoUser, Session)
 import Copy
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
@@ -22,13 +23,14 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
     { email : String
     , password : PasswordInput.State
     , submitting : Bool
-    , failure : Maybe Failure
+    , failure : Maybe Remote.Problem
     , demoUsers : Remote (List DemoUser)
     }
 
@@ -38,8 +40,8 @@ type Msg
     | PickDemo String
     | PasswordMsg PasswordInput.Msg
     | Submit
-    | Entered (Result Failure Session)
-    | GotDemoUsers (Result Failure (List DemoUser))
+    | Entered (Result Remote.Problem Session)
+    | GotDemoUsers (Result Remote.Problem (List DemoUser))
     | Focused
 
 
@@ -54,13 +56,13 @@ init locale =
 -}
 sessionEnded : Model -> Model
 sessionEnded model =
-    { model | submitting = False, password = PasswordInput.clear model.password, failure = Just { status = 401, code = "unauthenticated", message = "", fields = Dict.empty, current = Nothing } }
+    { model | submitting = False, password = PasswordInput.clear model.password, failure = Just (Remote.problem Remote.unauthorized) }
 
 
 {-| The third part is the session when the person is in.
 -}
-update : Locale -> String -> Msg -> Model -> ( Model, Cmd Msg, Maybe Session )
-update locale key msg model =
+update : Locale -> Msg -> Model -> ( Model, Cmd Msg, Maybe Session )
+update locale msg model =
     case msg of
         EmailChanged email ->
             ( { model | email = email }, Cmd.none, Nothing )
@@ -84,12 +86,11 @@ update locale key msg model =
 
             else
                 ( { model | submitting = True, failure = Nothing }
-                , Api.send locale
-                    "POST"
-                    "/session"
-                    key
-                    (Just (E.object [ ( "email", E.string model.email ), ( "password", E.string (PasswordInput.value model.password) ) ]))
-                    Api.sessionDecoder
+                , Transport.send locale
+                    (KlarApi.query "/api/session"
+                        (E.object [ ( "email", E.string model.email ), ( "password", E.string (PasswordInput.value model.password) ) ])
+                        Api.sessionDecoder
+                    )
                     Entered
                 , Nothing
                 )
@@ -101,7 +102,7 @@ update locale key msg model =
             ( { model | submitting = False, failure = Just failure }, Cmd.none, Nothing )
 
         GotDemoUsers result ->
-            ( { model | demoUsers = Remote.settle model.demoUsers (Result.mapError Api.toProblem result) }, Cmd.none, Nothing )
+            ( { model | demoUsers = Remote.settle model.demoUsers result }, Cmd.none, Nothing )
 
 
 view : Settings -> Model -> Html Msg
@@ -111,26 +112,26 @@ view settings model =
             Settings.locale settings
 
         problem field =
-            model.failure |> Maybe.andThen (\failure -> Dict.get field failure.fields)
+            model.failure |> Maybe.andThen (\failure -> Dict.get field (KlarApi.fields failure))
 
         general =
             model.failure
                 |> Maybe.andThen
                     (\failure ->
-                        if not (Dict.isEmpty failure.fields) then
+                        if not (Dict.isEmpty (KlarApi.fields failure)) then
                             Nothing
 
-                        else if failure.code == "badCredentials" then
+                        else if KlarApi.code failure == "badCredentials" then
                             Just (Copy.signInBadCredentials l)
 
-                        else if failure.status == 401 then
+                        else if KlarApi.sessionEnded failure then
                             Just (Copy.signInEnded l)
 
-                        else if failure.status == 429 then
+                        else if Remote.kind failure == Remote.tooManyRequests then
                             Just (Copy.signInTooMany l)
 
                         else
-                            Just (Copy.failureText l failure)
+                            Just (Api.explain l failure)
                     )
     in
     Layout.container [ Layout.maxWidth 720, Layout.padding 10 ]

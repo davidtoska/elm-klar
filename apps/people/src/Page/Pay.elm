@@ -7,10 +7,11 @@ across currencies); a scatter of salary by level for each currency on the page; 
 same list (the server writes an audit row). The list is in the address.
 -}
 
-import Api exposing (Department, Failure)
+import Api exposing (Department)
 import Api.Pay as Pay exposing (Person, Total)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -43,8 +44,8 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Person)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Person, List Total ))
-    | GotDepartments (Result Failure (List Department))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Person, List Total ))
+    | GotDepartments (Result Remote.Problem (List Department))
     | ExportCsv
 
 
@@ -79,11 +80,11 @@ update ctx msg model =
             in
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( remembered, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow ctx remembered (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) remembered.list)
+                        follow ctx remembered (ServerList.update (ServerList.got request (Err failure)) remembered.list)
 
                 Ok ( answer, totals ) ->
                     follow ctx { remembered | totals = totals } (ServerList.update (ServerList.got request (Ok answer)) remembered.list)
@@ -91,7 +92,7 @@ update ctx msg model =
         GotDepartments result ->
             let
                 next =
-                    { model | departments = Ui.settle model.departments result }
+                    { model | departments = Remote.settle model.departments result }
             in
             if Ui.expired result then
                 ( next, Cmd.none, [ SessionEnded ] )

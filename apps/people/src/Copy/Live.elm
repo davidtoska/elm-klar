@@ -5,6 +5,7 @@ module Copy.Live exposing
     , liveOff
     , liveOn
     , moreWord
+    , notChanged
     , title
     )
 
@@ -51,6 +52,17 @@ liveOff =
 moreWord : Locale -> String
 moreWord =
     p "Vis flere" "Show more"
+
+
+{-| The title of a mark that failed. When its answer was `lost`, it may have gone through.
+-}
+notChanged : Locale -> Bool -> String
+notChanged locale lost =
+    if lost then
+        p "Det er ikke sikkert at varslene ble endret" "It is not certain that the notifications were changed" locale
+
+    else
+        p "Varslene ble ikke endret" "The notifications were not changed" locale
 
 
 param : String -> Dict String String -> String

@@ -4,7 +4,6 @@ module Page.StudentGrades exposing (Model, Msg, activate, init, update, view)
 scores behind them. Nothing is asked until the tab is opened.
 -}
 
-import Api
 import Api.Gradebook as Data exposing (StudentGrades, StudentSection)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -28,7 +27,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure StudentGrades)
+    = Got (Result Remote.Problem StudentGrades)
     | Retry
 
 

@@ -161,6 +161,8 @@ func checkInRoute(c *Ctx) (any, error) {
 			if err = arrive(c, b.calendarID, b.eventID, start, room); err != nil {
 				return nil, err
 			}
+		} else {
+			c.unchanged()
 		}
 		return object{"eventId": b.eventID, "startMs": start * 1000, "checkedInMs": before * 1000}, nil
 	}

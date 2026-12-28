@@ -5,27 +5,26 @@ and one request. The server takes all of them or none: a meeting somebody else o
 whole request, with a sentence that says so.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Events as Events
-import Api.Write as Write
 import Context exposing (Context)
 import Copy.Events as Copy
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Overlay exposing (Overlay)
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import WriteKey
 
 
 type alias Model =
-    { dialog : ConfirmDialog.State, rows : List String, note : String, keys : WriteKey.State }
+    { dialog : ConfirmDialog.State, rows : List String, note : String, keys : KlarApi.Keys, openings : KlarApi.Keys }
 
 
 type Msg
     = DialogMsg ConfirmDialog.Msg
     | NoteChanged String
     | Confirm
-    | Done (Result Failure Int)
+    | Done (KlarApi.Reply Int)
 
 
 type Result_
@@ -34,19 +33,23 @@ type Result_
     | Lost
 
 
-init : Model
-init =
-    { dialog = ConfirmDialog.init "events-cancel-dialog", rows = [], note = "", keys = WriteKey.init "events-cancel" }
+init : String -> Model
+init seed =
+    { dialog = ConfirmDialog.init "events-cancel-dialog", rows = [], note = "", keys = KlarApi.keys (seed ++ "-events-cancel"), openings = KlarApi.keys (seed ++ "-events-cancel-dialog") }
 
 
 ask : String -> List String -> Model -> ( Model, Cmd Msg )
 ask opener rows model =
+    let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+    in
     ConfirmDialog.open opener model.dialog
-        |> Tuple.mapBoth (\dialog -> { model | dialog = dialog, rows = rows, note = "" }) (Cmd.map DialogMsg)
+        |> Tuple.mapBoth (\dialog -> { model | dialog = dialog, rows = rows, note = "", openings = openings, keys = keys }) (Cmd.map DialogMsg)
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, Result_ )
-update ctx msg model =
+update : Msg -> Model -> ( Model, Cmd Msg, Result_ )
+update msg model =
     case msg of
         DialogMsg inner ->
             let
@@ -61,26 +64,28 @@ update ctx msg model =
         Confirm ->
             let
                 ( keys, cmd ) =
-                    Write.send ctx.now Done (Events.cancel model.rows model.note) model.keys
+                    Api.write (Events.cancel model.rows model.note) Done model.keys
             in
             ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, Quiet )
 
-        Done (Ok count) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | dialog = dialog, keys = WriteKey.confirm model.keys }, Cmd.map DialogMsg cmd, Cancelled count )
+        Done reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok count ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | dialog = dialog, keys = keys }, Cmd.map DialogMsg cmd, Cancelled count )
 
-        Done (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
-            , Cmd.none
-            , if failure.status == 401 then
-                Lost
+                ( keys, Err failure ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed failure model.dialog }
+                    , Cmd.none
+                    , if KlarApi.sessionEnded failure then
+                        Lost
 
-              else
-                Quiet
-            )
+                      else
+                        Quiet
+                    )
 
 
 view : Context -> Model -> Overlay Msg

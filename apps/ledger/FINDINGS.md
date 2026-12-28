@@ -367,7 +367,7 @@ Four findings (`ledger-f1-1` to `ledger-f1-4`), all in the app and all fixed. Th
 - **A choice that was valid for the old range was sent with the new one** (`ledger-f1-3`). `ProfitLoss.comparable` settles the
   two together, also for an address someone kept. The three statements now take their dates from the address, so a refused report keeps them.
 - **A read was answered in the browser's language, not the page's**, on every page (also `ledger-f1-3`). The server now asks the
-  stored preferences first (`Config.Language` of klar-go).
+  stored preferences first (klar-go reads its own `klar_preferences` since migration 29).
 - **Focus lost with the button that was pressed**: adding or removing a row of a split (`ledger-f1-4`), and "Apply resolved
   values" in the forms of accounts, bills, the company, customers and suppliers. The focus goes to the row, or to the form.
 
@@ -449,3 +449,70 @@ never met what a page does at the first key; `browser-filters` types key by key 
 - **A day typed before the first answer** (found on the way). The balance sheet and the aged balances put the server's day over the text, and an answer
   for an address that was left behind could replace the report of the new one. `Kit.showDay` leaves a typed text alone, and the four reports drop such
   an answer.
+
+### The shared core of the server and the client (27 December 2026)
+
+The preferences, the saved views, the inbox, the `Idempotency-Key`s and the reading of answers moved to klar-go and `Klar.Api`. What the app
+did wrong before, and does right now because the core does:
+
+- **A corrected form was sent with the key of the lost answer.** When a write got no answer and the person changed the form before trying again, the
+  old key went with the new body, and the server refused it (`idempotencyKeyReused`). A key belongs to a body and an address now.
+- **A 422 without a field said nothing in some dialogs.** They looked for field messages only. What no field shows is told by `Api.explain`.
+- **The default among the fixed views of the bills was lost.** They are not stored, so "make default" on one of them was gone at the next
+  visit. The key of the view is stored beside the person's own, and it is the same in both languages.
+- **Nothing in the pages kept a save of the views apart from a read.** A save writes the whole list, so a read answered late could bring an
+  old list back, and a save that failed was not told. `Page.ListViews` keeps the two apart, says when a save failed and can try it again.
+- **A dismissed notice could come back.** An inbox asked for before the mark could be answered after it. While more than one answer is
+  awaited the earlier ones are passed over, and the inbox is asked for once more (`Frame.gotInbox`).
+- A notice is marked when the server has said so, not before: the list stands as it was until the answer comes.
+
+A review of the port found these; each has a test.
+
+- **The bell could stay wrong.** The polling's numbers were compared with those of the poll before, so an inbox that could not be read, or that came
+  from an older answer, was not asked for again. They are compared with what the inbox shows, once per poll (`Frame.syncLive`).
+- **Somebody else in the same tab got the saved views of the one before**, and a save wrote them over their own: when a session had ended and another
+  person signed in, and when an answer was still on its way at a sign-out or a demo switch. Both are older than the port. Another person starts
+  from empty pages, and what was asked for in another session is dropped (`Main.From`).
+- **A second 401 threw the draft away.** A page that asks for its list and its views hears twice that the session has ended; the second one reset the
+  page and took the notice off the sign-in page. It changes nothing now (`Main.sessionEnded`).
+- **A sign-out could end nothing.** When its answer was lost and the person signed in and out again, klar-go replayed the first answer and the new
+  session lived on. klar-go ends that session too now.
+- **The drawer of the audit log showed the codes of changed preferences** (`locale`, `nb`). It has the words of the settings page. The search
+  does not find those words, only `preferences.update` and "Preferences changed", which is what the row holds.
+- **A list stood on "Loading" after the same person had signed in again.** Its answer had been the 401 that ended the session, and nothing asked
+  again. The page is entered again at the sign-in, unless it holds a draft (`Main.resumed`).
+- **A 401 of a session that had ended ended the next one of the same person**, and the late answer to a sign-out threw out whoever had signed in
+  since. The mark of a command counts the sign-ins too (`Main.late`), and a late sign-out only settles its key.
+- **A press that sets a state could be answered as an older one.** Deactivate (answer lost), activated by a colleague, Deactivate again: the same key,
+  the old answer, and the user was still active. Such presses take a new key each time (`Ui.writeAnew`): a user, the order and the use of the bank
+  rules, hold and release, the roles, the profile, the mapping of an import. The handler then runs again after a lost answer, so it looks first: when
+  things are so already it answers as the first time, writes nothing in the log and raises no version (`Ctx.asItIs`, `server/pressed_twice_test.go`).
+  Before that a user was deactivated twice in the log, and a hold set twice gave a colleague's open edit a conflict for nothing.
+  Submit, approve and void of a bill, and taking a reconciled line apart, can be meant again after somebody undid them, so they send the revision,
+  which each of them raises.
+- **A dialog that is opened again is a new wish** and takes new keys (`Klar.Api.newKeys`): the same payment twice can be meant. Only "Try again" inside the
+  open dialog is the same write.
+- **The exact matches are accepted in such a dialog, with `write`.** With a new key at each press, "Try again" after a lost answer found nothing left:
+  the page said that 0 lines were matched, in green, and its Undo was a 404, while the batch of the first press could not be taken back from there. Now the
+  server gives that batch again. When none are left, since the question was asked anew or a colleague was first, the page says so and offers no Undo.
+
+## Pressed twice, the bell and the language (27 Dec 2026)
+
+- **A mark of the bell that failed looked like a failed read of the inbox.** The inbox stays as it was now, and an alert above it says that the
+  notifications were not changed. Browser case in `browser-shell`.
+- **Somebody who never chose a language got that of the person before them on the page**, while the server answered in the browser's. The page
+  takes the browser's too, for the language, the mode and the density. Browser case in `browser-shell`.
+- No answer of Ledger holds a secret, so no handler calls `Ctx.NoReplay`.
+- **The browser case "Switch demo user" could time out.** The submenu is drawn to the right of its item, and about 100 ms later it moves to the left,
+  since it has no room there. The mouse of the test went down on an item and up beside it, so nothing was chosen: 2 of 10 runs on a quiet machine. A person
+  who presses that early meets the same, but nothing wrong happens. `click` in `scripts/server.mjs` waits until a menu item stands still. That the submenu
+  is seen in the wrong place first is Klar's.
+
+## What did not reach the server (27 Dec 2026)
+
+- **A sign-out that did not reach the server showed the sign-in page**, while the session lived on for whoever reloaded the page. The person stays
+  signed in now and is told so; only an answer of the server, or a 401, signs out. Browser case in `browser-shell`.
+- A demo switch that fails says so.
+- **The answer about one record could reach the page of the next one**, when the person went on before it came. The mark of a command holds the
+  route too, and what a page asked for is dropped when another page is open. Browser case in `browser-shell`.
+- A mark of the bell without an answer may have been carried out, so its text says that it is not certain. Only a refusal says that nothing was changed.

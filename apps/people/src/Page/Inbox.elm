@@ -8,7 +8,7 @@ toast lies over the buttons of the next request. The keys work only while the qu
 focus and are listed under it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Inbox as Inbox exposing (Item)
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
@@ -18,6 +18,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -25,7 +26,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Shortcut as Shortcut
@@ -45,7 +46,7 @@ type alias Model =
     , queue : WorkQueue.State
     , rejectDialog : ConfirmDialog.State
     , rejectText : String
-    , rejectId : Maybe String
+    , rejecting : Maybe Item
     , note : String
     , said : Maybe ( Kind, Item )
     , busy : Bool
@@ -53,12 +54,12 @@ type alias Model =
     , lastDecided : Maybe Item
     , selectNext : Maybe String
     , refocus : Bool
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotInbox (Result Failure ( List Item, Int ))
+    = GotInbox (Result Remote.Problem ( List Item, Int ))
     | QueueMsg WorkQueue.Msg
     | Approve String
     | OpenReject String
@@ -68,7 +69,7 @@ type Msg
     | ConfirmReject
     | CloseReject
     | UndoLast
-    | Wrote Kind Item (Result Failure ())
+    | Wrote Kind Item (KlarApi.Reply ())
     | Open String
     | DismissSaid
     | NoOp
@@ -90,7 +91,7 @@ init ctx =
       , queue = WorkQueue.init "inbox-queue"
       , rejectDialog = ConfirmDialog.init "inbox-reject-dialog" |> ConfirmDialog.setInitialFocus [ "inbox-reject-reason" ]
       , rejectText = ""
-      , rejectId = Nothing
+      , rejecting = Nothing
       , note = ""
       , said = Nothing
       , busy = False
@@ -98,7 +99,7 @@ init ctx =
       , lastDecided = Nothing
       , selectNext = Nothing
       , refocus = False
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "inbox"
       }
     , load ctx
     )
@@ -162,7 +163,7 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    ( { model | items = Ui.settle model.items (Err failure), busy = False }, Cmd.none, endOf result )
+                    ( { model | items = Remote.settle model.items (Err failure), busy = False }, Cmd.none, endOf result )
 
         QueueMsg inner ->
             let
@@ -186,24 +187,27 @@ update ctx msg model =
             case ( model.busy, itemOf key model ) of
                 ( False, Just item ) ->
                     if Ui.Inbox.isDecision item then
-                        write ctx Approved item (Inbox.decisionPath item) (E.object [ ( "approve", E.bool True ), ( "comment", E.string "" ) ]) model
+                        write ctx Approved item (Inbox.decisionPath item) [ ( "approve", E.bool True ), ( "comment", E.string "" ) ] model
 
                     else
-                        write ctx Completed item (Inbox.decisionPath item) (E.object [ ( "note", E.string (String.trim model.note) ) ]) model
+                        write ctx Completed item (Inbox.decisionPath item) [ ( "note", E.string (String.trim model.note) ) ] model
 
                 _ ->
                     ( model, Cmd.none, [] )
 
         OpenReject key ->
-            if itemOf key model |> Maybe.map Ui.Inbox.isDecision |> Maybe.withDefault False then
-                let
-                    ( dialog, cmd ) =
-                        ConfirmDialog.open "inbox-reject" model.rejectDialog
-                in
-                ( { model | rejectDialog = dialog, rejectText = "", rejectId = Just key }, Cmd.map RejectDialogMsg cmd, [] )
+            case itemOf key model |> Maybe.andThen onlyDecision of
+                Just item ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.open "inbox-reject" model.rejectDialog
+                    in
+                    -- the line as it was when the dialog opened: "try again" in it is the same rejection,
+                    -- also when the line has left the queue meanwhile
+                    ( { model | rejectDialog = dialog, rejectText = "", rejecting = Just item }, Cmd.map RejectDialogMsg cmd, [] )
 
-            else
-                ( model, Cmd.none, [] )
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         NoteText text ->
             ( { model | note = text }, Cmd.none, [] )
@@ -219,9 +223,9 @@ update ctx msg model =
             ( { model | rejectText = text }, Cmd.none, [] )
 
         ConfirmReject ->
-            case model.rejectId |> Maybe.andThen (\key -> itemOf key model) of
+            case model.rejecting of
                 Just item ->
-                    write ctx Rejected item (Inbox.decisionPath item) (E.object [ ( "approve", E.bool False ), ( "comment", E.string (String.trim model.rejectText) ) ]) { model | rejectDialog = ConfirmDialog.setBusy model.rejectDialog }
+                    write ctx Rejected item (Inbox.decisionPath item) [ ( "approve", E.bool False ), ( "comment", E.string (String.trim model.rejectText) ) ] { model | rejectDialog = ConfirmDialog.setBusy model.rejectDialog }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -240,15 +244,15 @@ update ctx msg model =
         UndoLast ->
             case ( model.busy, model.lastDecided |> Maybe.andThen (\item -> Inbox.revokePath item |> Maybe.map (Tuple.pair item)) ) of
                 ( False, Just ( item, url ) ) ->
-                    write ctx Undone item url (E.object []) { model | lastDecided = Nothing, selectNext = Just item.key }
+                    write ctx Undone item url [] { model | lastDecided = Nothing, selectNext = Just item.key }
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Wrote kind item result ->
+        Wrote kind item reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
@@ -256,20 +260,20 @@ update ctx msg model =
                         ( dialog, dialogCmd ) =
                             ConfirmDialog.close model.rejectDialog
                     in
-                    ( { model | writes = writes, rejectDialog = dialog, said = Just ( kind, item ), lastDecided = lastOf kind item, notice = Nothing, note = "", refocus = True }
+                    ( { model | keys = keys, rejectDialog = dialog, said = Just ( kind, item ), lastDecided = lastOf kind item, notice = Nothing, note = "", refocus = True }
                     , Cmd.batch [ Cmd.map RejectDialogMsg dialogCmd, load ctx ]
                     , []
                     )
 
                 Err failure ->
                     ( { model
-                        | writes = writes
+                        | keys = keys
                         , busy = False
                         , selectNext = Nothing
                         , said = Nothing
                         , rejectDialog =
                             if kind == Rejected then
-                                ConfirmDialog.setFailed (Api.toProblem failure) model.rejectDialog
+                                ConfirmDialog.setFailed failure model.rejectDialog
 
                             else
                                 model.rejectDialog
@@ -278,9 +282,14 @@ update ctx msg model =
                                 Nothing
 
                             else
-                                Just failure.message
+                                Just (Ui.explain (Ui.lang ctx) failure)
                       }
-                    , Cmd.none
+                      -- it may have gone through, or somebody else was first: the lines as they are now
+                    , if Ui.expired result then
+                        Cmd.none
+
+                      else
+                        load ctx
                     , endOf result
                     )
 
@@ -300,7 +309,7 @@ update ctx msg model =
             ( { model | notice = Nothing }, Cmd.none, [] )
 
 
-endOf : Result Failure a -> List Out
+endOf : Result Remote.Problem a -> List Out
 endOf result =
     if Ui.expired result then
         [ SessionEnded ]
@@ -312,6 +321,15 @@ endOf result =
 itemOf : String -> Model -> Maybe Item
 itemOf key model =
     Remote.toMaybe model.items |> Maybe.withDefault [] |> List.filter (\i -> i.key == key) |> List.head
+
+
+onlyDecision : Item -> Maybe Item
+onlyDecision item =
+    if Ui.Inbox.isDecision item then
+        Just item
+
+    else
+        Nothing
 
 
 lastOf : Kind -> Item -> Maybe Item
@@ -385,13 +403,18 @@ saidText ctx kind item =
 
 
 {-| The decision is sent now and the line after the decided one is selected when the
-refreshed queue comes.
+refreshed queue comes. The body says what the line was when it was drawn: the same press on the same
+line is the same write, and on a line that came back it is another one.
 -}
-write : Context -> Kind -> Item -> String -> E.Value -> Model -> ( Model, Cmd Msg, List Out )
-write ctx kind item url payload model =
+write : Context -> Kind -> Item -> String -> List ( String, E.Value ) -> Model -> ( Model, Cmd Msg, List Out )
+write ctx kind item url fields model =
     let
-        ( key, writes ) =
-            Api.keyFor ctx.keySeed url payload model.writes
+        ( keys, cmd ) =
+            Api.write (Ui.lang ctx)
+                { method = "POST", url = url, body = Just (E.object (fields ++ [ ( "event", E.int item.event ) ])) }
+                (D.succeed ())
+                (Wrote kind item)
+                model.keys
 
         next =
             if kind == Undone then
@@ -400,10 +423,7 @@ write ctx kind item url payload model =
             else
                 nextAfter item.key (Remote.toMaybe model.items |> Maybe.withDefault [])
     in
-    ( { model | writes = writes, busy = True, selectNext = next }
-    , Api.send (Ui.lang ctx) "POST" url key payload (D.succeed ()) (Wrote kind item)
-    , []
-    )
+    ( { model | keys = keys, busy = True, selectNext = next }, cmd, [] )
 
 
 nextAfter : String -> List Item -> Maybe String

@@ -5,7 +5,6 @@ owed to suppliers, by age at a date. The total is the balance of the control acc
 date, and the page says so. An amount opens the documents it is the sum of.
 -}
 
-import Api
 import Api.Reminders exposing (Aged, AgedDoc)
 import Copy.Reminders as R
 import Copy.Statements as S
@@ -65,7 +64,7 @@ type alias Model =
 
 
 type Msg
-    = Got ( String, String ) (Result Api.Failure Aged)
+    = Got ( String, String ) (Result Remote.Problem Aged)
     | Reload
     | SideChosen String
     | DateMsg DatePicker.Msg
@@ -198,7 +197,7 @@ update msg model =
             Table.update inner model.docs |> (\( table, cmd ) -> ( { model | docs = table }, Cmd.map DocsMsg cmd, NoEffect ))
 
 
-answered : Result Api.Failure Aged -> Model -> ( Model, Cmd Msg, Effect )
+answered : Result Remote.Problem Aged -> Model -> ( Model, Cmd Msg, Effect )
 answered result model =
     let
         ( report, effect ) =

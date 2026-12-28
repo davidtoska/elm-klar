@@ -6,6 +6,7 @@ language.
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 
 
 pick : Locale -> String -> String -> String
@@ -13,25 +14,25 @@ pick locale en nb =
     Locale.pick locale { en = en, nb = nb }
 
 
-{-| By the client's own failure code. A change may have been saved although no answer came.
+{-| A failure without words of the server's. A change may have been saved although no answer came.
 -}
-unanswered : Locale -> String -> String
-unanswered locale code =
-    case code of
-        "timeout" ->
-            pick locale "The reply timed out. A submitted command may already have committed. Check its outcome." "Svaret kom ikke i tide. Det du sendte, kan likevel være lagret. Kontroller resultatet."
+unanswered : Locale -> Remote.Problem -> String
+unanswered locale problem =
+    let
+        kind =
+            Remote.kind problem
+    in
+    if kind == Remote.timeout then
+        pick locale "The reply timed out. A submitted command may already have committed. Check its outcome." "Svaret kom ikke i tide. Det du sendte, kan likevel være lagret. Kontroller resultatet."
 
-        "network" ->
-            pick locale "The connection was interrupted. A submitted command may already have committed. Check its outcome." "Forbindelsen ble brutt. Det du sendte, kan likevel være lagret. Kontroller resultatet."
+    else if kind == Remote.network then
+        pick locale "The connection was interrupted. A submitted command may already have committed. Check its outcome." "Forbindelsen ble brutt. Det du sendte, kan likevel være lagret. Kontroller resultatet."
 
-        "decode" ->
-            pick locale "The server reply could not be read. Reconcile a submitted command before repeating it." "Svaret fra serveren kunne ikke leses. Kontroller resultatet før du sender det samme igjen."
+    else if kind == Remote.unknown then
+        pick locale "The server reply could not be read. Reconcile a submitted command before repeating it." "Svaret fra serveren kunne ikke leses. Kontroller resultatet før du sender det samme igjen."
 
-        "url" ->
-            pick locale "The request address was invalid." "Adressen i forespørselen var ugyldig."
-
-        _ ->
-            pick locale "The server could not complete this request." "Serveren klarte ikke å fullføre forespørselen."
+    else
+        pick locale "The server could not complete this request." "Serveren klarte ikke å fullføre forespørselen."
 
 
 draftSaved : Locale -> String

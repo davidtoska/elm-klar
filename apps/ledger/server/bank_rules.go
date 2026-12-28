@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -431,6 +432,9 @@ func orderRules(c *Ctx) (any, error) {
 	rules, err := loadRules(c.db, "")
 	if err != nil {
 		return nil, err
+	}
+	if slices.EqualFunc(rules, in.IDs, func(r *BankRule, id int64) bool { return r.ID == id }) {
+		return c.asItIs(listRules(c))
 	}
 	left := map[int64]bool{}
 	for _, r := range rules {

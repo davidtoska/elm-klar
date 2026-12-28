@@ -13,8 +13,8 @@ module Copy.Bulk exposing
     , resultSummary
     , skippedLine
     , title
-    , viewsFailed
     , viewsLabel
+    , viewsNotSaved
     )
 
 {-| The texts of the saved views, the bulk actions of the orders list and the chip that says the
@@ -182,6 +182,6 @@ viewsLabel locale =
     pick locale "Visninger" "Views"
 
 
-viewsFailed : Locale -> String
-viewsFailed locale =
-    pick locale "Visningene kunne ikke lagres eller hentes." "The views could not be saved or loaded."
+viewsNotSaved : Locale -> String
+viewsNotSaved locale =
+    pick locale "Visningene ble ikke lagret" "The views were not saved"

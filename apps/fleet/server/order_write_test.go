@@ -21,6 +21,7 @@ var f2WriteRoutes = map[string]bool{
 	"PUT /api/preferences/ui":         true,
 	"PUT /api/session/password":       true,
 	"POST /api/notifications/read":    true, // notifications_test.go
+	"POST /api/notifications/dismiss": true,
 	// the route writes of F7 are hit by routes_test.go
 	"POST /api/plan/{date}/suggest":      true, // plan_day_test.go
 	"POST /api/plan/{date}/publish":      true,
@@ -40,8 +41,8 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/orders/{id}/cancel":    true,
 	"POST /api/orders/{id}/reattempt": true,
 	// the bulk action and the saved views of F22 are hit by orders_bulk_test.go
-	"POST /api/orders/bulk": true,
-	"PUT /api/views/{list}": true,
+	"POST /api/orders/bulk":       true,
+	"PUT /api/saved-views/{list}": true,
 	// the driver and absence writes of F23 are hit by drivers_test.go
 	"POST /api/drivers":                 true,
 	"PUT /api/drivers/{id}":             true,

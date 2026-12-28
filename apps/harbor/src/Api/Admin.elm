@@ -4,10 +4,11 @@ module Api.Admin exposing (AuditDetail, AuditFilters, AuditRow, Matrix, Named, O
 `P/people/options`, `P/audit`, `P/audit-filters` and `P/audit-entries/{id}`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Change, Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 
 
@@ -179,9 +180,9 @@ auditDetailDecoder =
 {-| One membership command; no id adds a person. The command id is also the Idempotency-Key, so a
 retry after a lost answer changes nothing twice.
 -}
-send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope
             (if command.id == "" then
                 "memberships"
@@ -190,12 +191,9 @@ send scope command toMsg =
                 "memberships/" ++ command.id ++ "/commands"
             )
         )
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg

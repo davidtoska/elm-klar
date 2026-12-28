@@ -17,10 +17,12 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -42,7 +44,7 @@ type alias Model =
     , selected : Maybe Int
     , transfer : Transfer.State Int
     , saving : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     , problem : Maybe Problem
     , leave : ConfirmDialog.State
     , next : Maybe Int
@@ -57,15 +59,15 @@ type Problem
 
 
 type Msg
-    = GotTeams (Result Api.Failure (List TeamRow))
-    | GotPeople (Result Api.Failure (List Person))
+    = GotTeams (Result Remote.Problem (List TeamRow))
+    | GotPeople (Result Remote.Problem (List Person))
     | Retry
     | Choose Int
     | LeaveMsg ConfirmDialog.Msg
     | Leave
     | TransferMsg (Transfer.Msg Int)
     | Save
-    | Saved (Result Api.Failure TeamRow)
+    | Saved (KlarApi.Reply TeamRow)
     | Focused
 
 
@@ -76,7 +78,7 @@ init ctx =
       , selected = Nothing
       , transfer = Transfer.init "team-members"
       , saving = False
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       , problem = Nothing
       , leave = ConfirmDialog.init "team-leave"
       , next = Nothing
@@ -213,16 +215,26 @@ update ctx msg model =
                                 [ ( "members", E.list (\id -> E.object [ ( "userId", E.int id ), ( "isLead", E.bool (lead id) ) ]) (Transfer.values model.transfer) )
                                 , ( "version", E.int team.version )
                                 ]
+
+                        ( keys, cmd ) =
+                            Api.send l "PUT" ("/teams/" ++ String.fromInt team.id ++ "/members") (Just body) Admin.teamDecoder Saved model.keys
                     in
-                    ( { model | saving = True, problem = Nothing, counter = model.counter + 1 }
-                    , Api.send l "PUT" ("/teams/" ++ String.fromInt team.id ++ "/members") (ctx.keySeed ++ "-members-" ++ String.fromInt model.counter) (Just body) Admin.teamDecoder Saved
-                    , []
-                    )
+                    ( { model | saving = True, problem = Nothing, keys = keys }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Saved (Ok team) ->
+        Saved reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasSaved ctx l result { model | keys = keys })
+
+        Focused ->
+            ( model, Cmd.none, [] )
+
+
+wasSaved : Context -> Locale -> Result Remote.Problem TeamRow -> Model -> ( Model, Cmd Msg, List Out )
+wasSaved ctx l result model =
+    case result of
+        Ok team ->
             let
                 saved =
                     { model | saving = False, teams = Remote.map (List.map (swap team)) model.teams }
@@ -243,8 +255,8 @@ update ctx msg model =
                    )
             )
 
-        Saved (Err failure) ->
-            if Api.endsSession failure then
+        Err failure ->
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
@@ -256,7 +268,7 @@ update ctx msg model =
                     focus =
                         Klar.focus "team-problem" Focused
                 in
-                case ( selectedTeam model, Maybe.andThen (D.decodeValue Admin.teamDecoder >> Result.toMaybe) failure.current ) of
+                case ( selectedTeam model, Remote.extension "current" Admin.teamDecoder failure ) of
                     ( Just before, Just now ) ->
                         let
                             read =
@@ -267,13 +279,10 @@ update ctx msg model =
 
                         else
                             -- another team is shown by now
-                            ( read, Cmd.none, [ Notify Theme.Danger (Api.sentence failure) ] )
+                            ( read, Cmd.none, [ Notify Theme.Danger (Api.explain l failure) ] )
 
                     _ ->
-                        ( { stopped | problem = Just (Refused (Api.sentence failure)) }, focus, [] )
-
-        Focused ->
-            ( model, Cmd.none, [] )
+                        ( { stopped | problem = Just (Refused (Api.explain l failure)) }, focus, [] )
 
 
 {-| The list with this reading of the team in it.

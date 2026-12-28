@@ -171,12 +171,27 @@ function messageText(problem) {
   return problem.message.map((part) => (typeof part === 'string' ? part : part.string)).join('');
 }
 
+// The adapter that the documentation of Klar.Api tells the reader to write. The real one needs
+// elm/http, which the scratch project does not have; this one has the same `send`, so the
+// examples that use it are compiled and not only counted as "needs context".
+const TRANSPORT = `module Transport exposing (send)
+
+import Klar.Api as Api
+import Klar.Locale exposing (Locale)
+
+
+send : Locale -> Api.Request answer -> (answer -> msg) -> Cmd msg
+send _ _ _ =
+    Cmd.none
+`;
+
 function compileAll(entries, workspace) {
   const result = new Map(); // module -> [{title, text}]
   const src = path.join(workspace, 'src');
   fs.rmSync(src, { recursive: true, force: true });
   fs.mkdirSync(src, { recursive: true });
   for (const e of entries) fs.writeFileSync(path.join(src, `${e.module}.elm`), e.source);
+  fs.writeFileSync(path.join(src, 'Transport.elm'), TRANSPORT);
   // One entry module that imports them all keeps the command line short.
   fs.writeFileSync(path.join(src, 'ZAll.elm'), ['module ZAll exposing (..)', '', ...entries.map((e) => `import ${e.module}`), '', 'zall_ : Int', 'zall_ =', '    0', ''].join('\n'));
   const out = path.join(workspace, 'out.js');

@@ -10,6 +10,7 @@ import Html
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -20,6 +21,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Plural
@@ -42,7 +44,7 @@ spec =
 
 
 type alias Model =
-    { modal : Modal.State, form : Form.State (), board : Maybe Board, theirs : Maybe Board, keys : Api.Keys }
+    { modal : Modal.State, form : Form.State (), board : Maybe Board, theirs : Maybe Board, keys : KlarApi.Keys }
 
 
 type Msg
@@ -50,14 +52,14 @@ type Msg
     | FormMsg Form.Msg
     | Close
     | Save
-    | Saved Submission.Ticket (Result Api.Failure ())
+    | Saved Submission.Ticket (KlarApi.Reply ())
     | LoadAgain
     | Focused
 
 
 init : String -> Model
 init nonce =
-    { modal = Modal.init "places-dialog", form = Form.init spec, board = Nothing, theirs = Nothing, keys = Api.initKeys (nonce ++ "-places") }
+    { modal = Modal.init "places-dialog", form = Form.init spec, board = Nothing, theirs = Nothing, keys = KlarApi.keys (nonce ++ "-places") }
 
 
 open : Board -> Model -> ( Model, Cmd Msg )
@@ -136,41 +138,42 @@ update context msg model =
                         attempt =
                             Form.submit (Settings.locale context.settings) spec model.form
 
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.whenValid attempt.request send model.keys
 
                         send r =
-                            Api.request
-                                { language = Context.language context.settings
-                                , method = "PUT"
-                                , path = "/api/intakes"
-                                , key = key
-                                , body =
-                                    Just
-                                        (Encode.object
-                                            [ ( "version", Encode.int board.intakeVersion )
-                                            , ( "yearId", Encode.int board.intakeYearId )
-                                            , ( "yearLevel", Encode.int board.yearLevel )
-                                            , ( "places", Encode.int (round r.values.places) )
-                                            ]
-                                        )
-                                , decoder = Decode.succeed ()
-                                , toMsg = Saved r.ticket
-                                }
+                            { language = Context.language context.settings
+                            , method = "PUT"
+                            , path = "/api/intakes"
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "version", Encode.int board.intakeVersion )
+                                        , ( "yearId", Encode.int board.intakeYearId )
+                                        , ( "yearLevel", Encode.int board.yearLevel )
+                                        , ( "places", Encode.int (round r.values.places) )
+                                        ]
+                                    )
+                            , decoder = Decode.succeed ()
+                            , toMsg = Saved r.ticket
+                            }
                     in
                     quiet { model | form = attempt.state, keys = keys }
-                        (Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ])
+                        (Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ])
 
                 _ ->
                     quiet model Cmd.none
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) spec model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) spec model.form
 
                 settled =
-                    { model | form = form, keys = Api.settleKey result model.keys }
+                    { model | form = form, keys = keys }
             in
             case result of
                 Ok () ->
@@ -183,13 +186,7 @@ update context msg model =
                 Err failure ->
                     ( { settled | theirs = model.board |> Maybe.andThen (\board -> Api.current (now board) failure) }
                     , Cmd.map FormMsg cmd
-                    , ( if failure.status == 401 then
-                            Unauthorized
-
-                        else
-                            NoEffect
-                      , failure.status == 409
-                      )
+                    , ( Ui.ended result, Remote.kind failure == Remote.conflict )
                     )
 
 

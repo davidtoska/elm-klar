@@ -2,14 +2,16 @@ package main
 
 import (
 	"database/sql"
-	"strconv"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// Notifications (plan sections 3 and 6.3, F20): rows of `notifications`, each for one user. They
-// are written where the event happens (an exception opens, a route is published, an import is
-// committed) and by the day roll (a work order due, a plan or standing order running out of
-// dates). The list and the read mark touch only the signed-in user's own rows.
+// Notifications (plan sections 3 and 6.3, F20): each is for one user. They are written where the
+// event happens (an exception opens, a route is published, an import is committed) and by the day
+// roll (a work order due, a plan or standing order running out of dates). klar-go keeps them and
+// serves the inbox. A row holds the parts of its sentence, which Copy.Notices words in the reader's
+// language; the rows from before migration 12 hold an English title and body instead.
 
 // Notification kinds; the client maps each to the record it opens.
 const (
@@ -22,19 +24,18 @@ const (
 	notifyNote      = "note"
 )
 
-// notifyUsers writes one notification for each user id, unless that user already has an unread
-// one for the same kind and record (a repeated event does not stack up).
-func notifyUsers(db querier, users []int64, kind, entity string, entityID int64, title, body string, now time.Time) error {
+// notifyUsers tells each user, unless that user already has an unread notification of the same kind
+// about the same record (a repeated event does not stack up).
+func notifyUsers(db querier, users []int64, kind, entity string, entityID int64, params map[string]any, now time.Time) error {
 	for _, id := range users {
 		var have int
-		if err := db.QueryRow("SELECT COUNT(*) FROM notifications WHERE user_id=? AND kind=? AND entity_id=? AND read_at IS NULL", id, kind, entityID).Scan(&have); err != nil {
+		if err := db.QueryRow("SELECT COUNT(*) FROM klar_notifications WHERE entity=? AND entity_id=? AND kind=? AND user_id=? AND read_at IS NULL", entity, entityID, kind, id).Scan(&have); err != nil {
 			return err
 		}
 		if have > 0 {
 			continue
 		}
-		if _, err := db.Exec(`INSERT INTO notifications(user_id,kind,entity,entity_id,title,body,at,read_at) VALUES(?,?,?,?,?,?,?,NULL)`,
-			id, kind, entity, entityID, title, body, stamp(now)); err != nil {
+		if err := klar.Notify(db, now, klar.Notification{Kind: kind, Params: params, Entity: entity, EntityID: entityID}, id); err != nil {
 			return err
 		}
 	}
@@ -77,7 +78,7 @@ func notifyExceptionOpened(db querier, id int64, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return notifyUsers(db, users, notifyException, "exception", id, number+" "+kind, ref, now)
+	return notifyUsers(db, users, notifyException, "exception", id, map[string]any{"number": number, "code": kind, "ref": ref}, now)
 }
 
 // notifyRoutePublished tells the route's driver.
@@ -91,7 +92,7 @@ func notifyRoutePublished(db querier, routeID int64, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return notifyUsers(db, users, notifyRoute, "route", routeID, "Route "+code+" is published", "You have a new run sheet", now)
+	return notifyUsers(db, users, notifyRoute, "route", routeID, map[string]any{"route": code, "state": "published"}, now)
 }
 
 // notifyImportCommitted tells the user who made the import (called by the import commit).
@@ -102,96 +103,5 @@ func notifyImportCommitted(db querier, importID int64, now time.Time) error {
 	if err := db.QueryRow("SELECT created_by,filename,(SELECT COUNT(*) FROM import_rows WHERE import_id=imports.id AND order_id IS NOT NULL) FROM imports WHERE id=?", importID).Scan(&by, &name, &rows); err != nil {
 		return err
 	}
-	return notifyUsers(db, []int64{by}, notifyImport, "import", importID, "Import "+name+" is committed", amount(rows, "order", "orders"), now)
-}
-
-type notificationRow struct {
-	ID       int64  `json:"id"`
-	Kind     string `json:"kind"`
-	Entity   string `json:"entity"`
-	EntityID int64  `json:"entityId"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	At       int64  `json:"at"`
-	Read     bool   `json:"read"`
-}
-
-// notificationList is GET /api/notifications?limit=&unread=1: the user's own, newest first, and
-// the count of unread ones (the number on the bell).
-func (s *Server) notificationList(c *Ctx) (any, error) {
-	limit := 30
-	if v, err := strconv.Atoi(c.Param("limit")); err == nil && v > 0 && v <= 100 {
-		limit = v
-	}
-	where := "user_id=?"
-	if c.Param("unread") == "1" {
-		where += " AND read_at IS NULL"
-	}
-	rows, err := c.db.Query(`SELECT id,kind,entity,entity_id,title,body,at,read_at IS NOT NULL FROM notifications WHERE `+where+` ORDER BY id DESC LIMIT ?`, c.u.ID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []notificationRow{}
-	for rows.Next() {
-		var n notificationRow
-		var at string
-		if err := rows.Scan(&n.ID, &n.Kind, &n.Entity, &n.EntityID, &n.Title, &n.Body, &at, &n.Read); err != nil {
-			return nil, err
-		}
-		n.At = millis(at)
-		items = append(items, n)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	var unread int
-	if err := c.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL", c.u.ID).Scan(&unread); err != nil {
-		return nil, err
-	}
-	return map[string]any{"items": items, "unread": unread}, nil
-}
-
-// notificationRead is POST /api/notifications/read { ids } or { all: true }. Ids that are not
-// the user's own are ignored.
-func (s *Server) notificationRead(c *Ctx) (any, error) {
-	var in struct {
-		IDs []int64 `json:"ids"`
-		All bool    `json:"all"`
-	}
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
-	c.NoAudit() // reading one's own notifications changes no record of the log
-	now := stamp(c.now())
-	if in.All {
-		if _, err := c.db.Exec("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL", now, c.u.ID); err != nil {
-			return nil, err
-		}
-	}
-	for _, id := range in.IDs {
-		if _, err := c.db.Exec("UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL", now, id, c.u.ID); err != nil {
-			return nil, err
-		}
-	}
-	var unread int
-	if err := c.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL", c.u.ID).Scan(&unread); err != nil {
-		return nil, err
-	}
-	return map[string]any{"unread": unread}, nil
-}
-
-// newNotifications is true when the user has a notification written at or after the time of the
-// audit row `since`: the feed names the entity `notification` for it, as for any other change.
-func newNotifications(db querier, user, since int64) (bool, error) {
-	var at string
-	if err := db.QueryRow("SELECT at FROM klar_audit WHERE id=?", since).Scan(&at); err != nil {
-		if err == sql.ErrNoRows {
-			return false, nil
-		}
-		return false, err
-	}
-	var n int
-	err := db.QueryRow("SELECT COUNT(*) FROM notifications WHERE user_id=? AND at>=?", user, at).Scan(&n)
-	return n > 0, err
+	return notifyUsers(db, []int64{by}, notifyImport, "import", importID, map[string]any{"file": name, "orders": rows}, now)
 }

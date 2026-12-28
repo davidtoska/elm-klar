@@ -5,7 +5,6 @@ assessments graded of the total as a `Progress`, the class average and the grade
 without categories says "Set up categories first" and links to the setup.
 -}
 
-import Api
 import Api.Gradebook as Data exposing (GradebookRow)
 import Api.Json
 import Context exposing (Context)
@@ -34,7 +33,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure (List GradebookRow))
+    = Got (Result Remote.Problem (List GradebookRow))
     | TableMsg Table.Msg
     | Retry
 

@@ -1,4 +1,4 @@
-module CalendarSettings exposing (Model, Msg(..), close, init, initPage, isOpen, openNew, openPage, openSettings, overlaysPage, shows, update, view, viewPage)
+module CalendarSettings exposing (Model, Msg(..), again, close, init, initPage, isOpen, openNew, openPage, openSettings, overlaysPage, shows, update, view, viewPage)
 
 {-| The calendar dialog: a new calendar, or the settings of one (name, color, export)
 and, for its owner, who it is shared with.
@@ -26,6 +26,7 @@ import Ics
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Color as Color
 import Klar.Date as Date
@@ -42,9 +43,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Queue
-import Time
 import Ui
-import WriteKey
 
 
 type alias Form =
@@ -70,7 +69,8 @@ type alias Model =
     , form : Form
     , discard : Discard.Model
     , stop : Stop.Model
-    , writeKey : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -84,10 +84,10 @@ type Msg
     | Description String
     | ColorMsg (Select.Msg String)
     | ZoneMsg (Select.Msg String)
-    | GotZones (Result Api.Failure (List String))
+    | GotZones (Result Problem (List String))
     | GotColorSaved (Result Problem CalendarEntry)
     | Save
-    | GotCreated (Result Problem String)
+    | GotCreated (KlarApi.Reply String)
     | GotSaved (Result Problem ())
     | GotAcl (Result Problem (List AclRule))
     | ShareWithMsg (Select.Msg String)
@@ -97,6 +97,7 @@ type Msg
     | AskStop Stop.Person
     | StopMsg Stop.Msg
     | Focused
+    | GotShared (KlarApi.Reply ())
     | GotAclChange (Result Problem ())
     | AskDelete CalendarEntry
     | AskRemove CalendarEntry
@@ -133,26 +134,39 @@ shareWithId ids =
         ids ++ "-share-with"
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { modal = Modal.init "calendar-settings"
     , form = emptyForm dialogIds
     , discard = Discard.init "calendar-discard"
     , stop = Stop.init dialogIds
-    , writeKey = WriteKey.init "calendar-settings"
+    , keys = KlarApi.keys (seed ++ "-calendar-settings")
+    , openings = KlarApi.keys (seed ++ "-calendar-dialog")
     }
 
 
 {-| The form on the page of a calendar.
 -}
-initPage : Model
-initPage =
+initPage : String -> Model
+initPage seed =
     { modal = Modal.init "calendar-page-dialog"
     , form = emptyForm pageIds
     , discard = Discard.init "calendar-page-discard"
     , stop = Stop.init pageIds
-    , writeKey = WriteKey.init "calendar-page"
+    , keys = KlarApi.keys (seed ++ "-calendar-page")
+    , openings = KlarApi.keys (seed ++ "-calendar-page-dialog")
     }
+
+
+{-| The same with an empty form; the keys of the writes go on.
+-}
+again : Model -> Model
+again model =
+    let
+        fresh =
+            initPage ""
+    in
+    { fresh | keys = model.keys, openings = model.openings }
 
 
 dialogIds : String
@@ -209,8 +223,11 @@ openNew opener model =
     let
         ( modal, cmd ) =
             Modal.open opener (Modal.setInitialFocus [ "calendar-name" ] model.modal)
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
-    ( { model | modal = modal, form = emptyForm dialogIds }, Cmd.map ModalMsg cmd )
+    ( { model | modal = modal, openings = openings, keys = keys, form = emptyForm dialogIds }, Cmd.map ModalMsg cmd )
 
 
 openSettings : CalendarEntry -> Model -> ( Model, Cmd Msg )
@@ -379,23 +396,25 @@ update ctx msg model =
                             calendar =
                                 { summary = String.trim form.name, description = form.description, timeZone = ctx.zoneName }
 
-                            ( writeKey, key ) =
-                                WriteKey.for Api.calendarsUrl (Api.calendarBody calendar) (started ctx model.writeKey)
+                            ( keys, cmd ) =
+                                Api.createCalendarOnce calendar GotCreated model.keys
                         in
-                        ( { next | writeKey = writeKey }, Api.createCalendarOnce key calendar GotCreated, [] )
+                        ( { next | keys = keys }, cmd, [] )
 
-        GotCreated (Ok _) ->
-            let
-                ( modal, cmd ) =
-                    Modal.close model.modal
-            in
-            ( { model | modal = modal, form = emptyForm form.ids, writeKey = WriteKey.confirm model.writeKey }
-            , Cmd.map ModalMsg cmd
-            , [ Notify Theme.Success (Copy.created l (String.trim form.name)), Reload ]
-            )
+        GotCreated reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    let
+                        ( modal, cmd ) =
+                            Modal.close model.modal
+                    in
+                    ( { model | modal = modal, form = emptyForm form.ids, keys = keys }
+                    , Cmd.map ModalMsg cmd
+                    , [ Notify Theme.Success (Copy.created l (String.trim form.name)), Reload ]
+                    )
 
-        GotCreated (Err problem) ->
-            updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) model
+                ( keys, Err problem ) ->
+                    updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) { model | keys = keys }
 
         GotSaved (Ok ()) ->
             ( { model
@@ -433,13 +452,11 @@ update ctx msg model =
                         body =
                             Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]
 
-                        ( writeKey, key ) =
-                            WriteKey.for "collaboration/share" body (started ctx model.writeKey)
+                        -- The server answers an invitation that waits already with that one, and tells nobody again.
+                        ( keys, cmd ) =
+                            Api.connectionWriteAnew "collaboration/share" body (Decode.succeed ()) GotShared model.keys
                     in
-                    ( { model | form = { form | busy = True, invited = Just email, problem = Nothing }, writeKey = writeKey }
-                    , Api.connectionWrite key "collaboration/share" body (Decode.succeed ()) GotAclChange
-                    , []
-                    )
+                    ( { model | form = { form | busy = True, invited = Just email, problem = Nothing }, keys = keys }, cmd, [] )
 
                 _ ->
                     updateForm (\f -> { f | problem = Just (Copy.choosePerson l) }) model
@@ -469,19 +486,15 @@ update ctx msg model =
         Focused ->
             ( model, Cmd.none, [] )
 
-        GotAclChange (Ok ()) ->
-            case form.entry of
-                Just entry ->
-                    ( { model | form = { form | busy = False, shareWith = Select.clear form.shareWith }, writeKey = WriteKey.confirm model.writeKey }
-                    , Api.aclList entry.id GotAcl
-                    , []
-                    )
+        GotShared reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            accessChanged ctx result { model | keys = keys }
 
-                Nothing ->
-                    ( model, Cmd.none, [] )
-
-        GotAclChange (Err problem) ->
-            updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) model
+        GotAclChange result ->
+            accessChanged ctx result model
 
         AskDelete entry ->
             ( model, Cmd.none, [ AskDeleteCalendar entry (form.ids ++ "-delete") ] )
@@ -512,6 +525,24 @@ update ctx msg model =
             ( model, Cmd.none, [ Notify Theme.Danger (Api.message l problem) ] )
 
 
+{-| Who has access was changed, or somebody was invited: the list is asked for again.
+-}
+accessChanged : Context -> Result Problem () -> Model -> ( Model, Cmd Msg, List Out )
+accessChanged ctx result ({ form } as model) =
+    case ( result, form.entry ) of
+        ( Ok (), Just entry ) ->
+            ( { model | form = { form | busy = False, shareWith = Select.clear form.shareWith } }
+            , Api.aclList entry.id GotAcl
+            , []
+            )
+
+        ( Ok (), Nothing ) ->
+            ( model, Cmd.none, [] )
+
+        ( Err problem, _ ) ->
+            updateForm (\f -> { f | busy = False, problem = Just (Api.message (Context.locale ctx) problem) }) model
+
+
 {-| The button that was pressed goes with its row: the focus goes to the next person's, or else to the field
 for one more.
 -}
@@ -528,11 +559,6 @@ afterStop ctx person form =
 withNoOut : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
 withNoOut ( model, cmd ) =
     ( model, cmd, [] )
-
-
-started : Context -> WriteKey.State -> WriteKey.State
-started ctx =
-    WriteKey.start (Time.posixToMillis ctx.now)
 
 
 

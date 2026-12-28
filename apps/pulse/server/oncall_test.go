@@ -258,7 +258,7 @@ func TestGiveAwayOwnShift(t *testing.T) {
 	w := x.send("engineer", "POST", "/api/schedules/1/overrides", body)
 	expect(t, w, 201)
 	var notes int
-	if err := x.store.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=5 AND kind='oncall.override'`).Scan(&notes); err != nil || notes != 1 {
+	if err := x.store.db.QueryRow(`SELECT COUNT(*) FROM klar_notifications WHERE user_id=5 AND kind='oncall.override' AND params->>'change'='created' AND params->>'schedule'<>'' AND params->>'by'<>'' AND params->>'from'<params->>'to'`).Scan(&notes); err != nil || notes != 1 {
 		t.Fatalf("Jonas was told %d times (%v)", notes, err)
 	}
 	// Now still Aisha; the evening is Jonas's; Aisha may take it back by removing the override.

@@ -6,7 +6,6 @@ facts, a twelve-month sparkline and the last ten postings. Arrow keys move in th
 Enter opens the account ledger.
 -}
 
-import Api
 import Api.Accounts exposing (Account)
 import Api.Json
 import Context exposing (Context)
@@ -51,11 +50,11 @@ type alias Model =
 
 
 type Msg
-    = GotAccounts (Result Api.Failure (List Account))
+    = GotAccounts (Result Remote.Problem (List Account))
     | TreeMsg Tree.Msg
     | SplitMsg Splitter.Msg
-    | GotTrend Int (Result Api.Failure (List Api.Accounts.TrendPoint))
-    | GotRecent Int (Result Api.Failure Api.Accounts.LinesAnswer)
+    | GotTrend Int (Result Remote.Problem (List Api.Accounts.TrendPoint))
+    | GotRecent Int (Result Remote.Problem Api.Accounts.LinesAnswer)
     | OpenLedger Int
     | RecentTableMsg Table.Msg
     | Reload

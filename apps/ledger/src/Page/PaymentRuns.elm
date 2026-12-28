@@ -5,7 +5,6 @@ register payments and put in a run with a day and an account; and the runs made 
 says when the account does not cover the run together with the earlier ones.
 -}
 
-import Api
 import Api.PaymentRuns exposing (Payable, PayableBill, Payer, Run)
 import Context exposing (Context)
 import Copy.Bills as B
@@ -14,6 +13,7 @@ import Copy.PaymentRuns as P
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -47,13 +47,14 @@ type alias Model =
     , runTable : Table.State Int
     , dialog : Modal.State
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotPayable (Result Api.Failure Payable)
-    | GotRuns (Result Api.Failure (List Run))
+    = GotPayable (Result Remote.Problem Payable)
+    | GotRuns (Result Remote.Problem (List Run))
     | Reload
     | BillsMsg Table.Msg
     | RunsMsg Table.Msg
@@ -62,7 +63,7 @@ type Msg
     | DialogMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Run)
+    | Saved Submission.Ticket (KlarApi.Reply Run)
 
 
 type alias Fields =
@@ -98,7 +99,8 @@ init seed =
       , runTable = Table.init "payment-runs"
       , dialog = Modal.init "payment-run-dialog"
       , form = Form.init runForm
-      , keys = Api.initKeys (seed ++ "-payrun")
+      , keys = KlarApi.keys (seed ++ "-payrun")
+      , openings = KlarApi.keys (seed ++ "-payrun")
       }
     , load
     )
@@ -150,10 +152,13 @@ update settings msg model =
 
         Ask ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     Modal.open "payment-run-ask" model.dialog
             in
-            ( { model | dialog = dialog, form = startForm model }, Cmd.map DialogMsg cmd, NoEffect )
+            ( { model | dialog = dialog, form = startForm model, keys = keys, openings = openings }, Cmd.map DialogMsg cmd, NoEffect )
 
         Close ->
             Modal.close model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEffect ))
@@ -167,16 +172,19 @@ update settings msg model =
         Save ->
             save settings model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> P.created (Settings.locale settings)) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> P.created (Settings.locale settings)) |> Result.mapError KlarApi.submissionError)
                         runForm
                         model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok run ->
@@ -210,14 +218,10 @@ save settings model =
         attempt =
             Form.submit locale runForm model.form
 
-        ( key, keys ) =
-            Api.takeKey model.keys
-
         send r =
-            Api.requestIn locale
+            Ui.write locale
                 { method = "POST"
-                , path = "/api/payment-runs"
-                , key = key
+                , url = "/api/payment-runs"
                 , body =
                     Just
                         (Encode.object
@@ -226,12 +230,16 @@ save settings model =
                             , ( "billIds", Encode.list (.id >> Encode.int) (chosen model) )
                             ]
                         )
-                , decoder = Api.PaymentRuns.runDecoder
-                , toMsg = Saved r.ticket
                 }
+                Api.PaymentRuns.runDecoder
+                (Saved r.ticket)
+                model.keys
+
+        ( keys, sent ) =
+            Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
     in
     ( { model | form = attempt.state, keys = keys }
-    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
     , NoEffect
     )
 

@@ -17,7 +17,7 @@ message on the field or the line row that caused it, and a stale version (409). 
 from a due plan opens it with the vehicle, the plan and the title filled in.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Vehicles as Vehicles
 import Api.WorkOrders as WorkOrders exposing (Detail)
 import Context exposing (Context)
@@ -28,6 +28,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -66,20 +67,18 @@ type alias Model =
     , base : Remote Detail
     , vehicles : Remote (List Vehicles.Row)
     , stale : Bool
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | GotDetail (Result Failure Detail)
+    | GotDetail (Result Remote.Problem Detail)
     | RetryDetail
-    | GotVehicles (Result Failure (List Vehicles.Row))
+    | GotVehicles (Result Remote.Problem (List Vehicles.Row))
     | RetryVehicles
     | Save
-    | Saved Submission.Ticket (Result Failure Detail)
+    | Saved Submission.Ticket (KlarApi.Reply Detail)
     | TakeLatest
     | Focused
 
@@ -119,9 +118,7 @@ init seed mode =
                     Remote.Loading
       , vehicles = Remote.Loading
       , stale = False
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       }
     , Cmd.batch
         [ loadVehicles
@@ -158,14 +155,14 @@ dirty model =
 saved : Msg -> Maybe Detail
 saved msg =
     case msg of
-        Saved _ (Ok detail) ->
-            Just detail
+        Saved _ reply ->
+            Result.toMaybe (KlarApi.result reply)
 
         _ ->
             Nothing
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotDetail (Err f) ->
@@ -174,8 +171,8 @@ failure msg =
         GotVehicles (Err f) ->
             Just f
 
-        Saved _ (Err f) ->
-            Just f
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -208,7 +205,7 @@ update ctx msg model =
             )
 
         GotDetail (Err f) ->
-            ( { model | base = Remote.settle model.base (Err (Api.failureProblem f)) }, Cmd.none )
+            ( { model | base = Remote.settle model.base (Err f) }, Cmd.none )
 
         RetryDetail ->
             reload model
@@ -220,7 +217,7 @@ update ctx msg model =
             reload model
 
         GotVehicles result ->
-            ( { model | vehicles = Remote.settle model.vehicles (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | vehicles = Remote.settle model.vehicles result }, Cmd.none )
 
         RetryVehicles ->
             ( { model | vehicles = Remote.refresh model.vehicles }, loadVehicles )
@@ -232,23 +229,26 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\d -> Words.saved ctx.locale d.row.number) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\d -> Words.saved ctx.locale d.row.number) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok detail ->
-                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing, stale = False }, Cmd.map FormMsg cmd )
+                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, stale = False }, Cmd.map FormMsg cmd )
 
                 Err f ->
-                    if f.status == 409 && f.code == "conflict" then
+                    if KlarApi.code f == "conflict" then
                         -- the alert stands above the form, the button that was pressed below it
                         ( { answered | stale = True }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "workorder-conflict-alert" Focused ] )
 
@@ -264,16 +264,6 @@ reload model =
 
         Create _ ->
             ( model, Cmd.none )
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 save : Context -> Model -> ( Model, Cmd Msg )
@@ -307,9 +297,6 @@ save ctx model =
                         ( Edit _, encoded ) ->
                             encoded
 
-                ( key, remembered ) =
-                    Ui.attemptKey (model.seed ++ "-workorder-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-
                 ( method, path ) =
                     case model.mode of
                         Edit id ->
@@ -317,13 +304,11 @@ save ctx model =
 
                         Create _ ->
                             ( "POST", "/api/work-orders" )
+
+                ( keys, cmd ) =
+                    Api.write ctx.locale { method = method, url = path, body = Just body } WorkOrders.detailDecoder (Saved request.ticket) model.keys
             in
-            ( { next | attempt = remembered, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.send method path (Just key) (Just body) WorkOrders.detailDecoder (Saved request.ticket)
-                ]
-            )
+            ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ] )
 
 
 {-| A work order booked from a plan names the plan, so that finishing it moves the plan on.

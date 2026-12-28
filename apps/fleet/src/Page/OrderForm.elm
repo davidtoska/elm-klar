@@ -17,7 +17,7 @@ A server-only rule lands on its field (422), a stale version shows the three-way
 (409) and never drops the draft, and a retry of a write that got no answer reuses its key.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Customers as Customers exposing (AddressRow, Hit)
 import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
@@ -26,9 +26,9 @@ import Copy.OrderForm as Words
 import Copy.OrderPage as OrderWords
 import Html exposing (Html)
 import Html.Attributes
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -69,9 +69,7 @@ type alias Model =
     , latest : Remote Detail
     , conflict : ConflictResolver.State
     , merged : Merge
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     , hits : Remote (List Hit)
     , addresses : Remote (List AddressRow)
     , addressesFor : Maybe Int
@@ -90,15 +88,15 @@ type Merge
 
 type Msg
     = FormMsg Form.Msg
-    | GotOrder (Result Failure Detail)
+    | GotOrder (Result Remote.Problem Detail)
     | RetryOrder
-    | GotHits String (Result Failure (List Hit))
+    | GotHits String (Result Remote.Problem (List Hit))
     | RetryHits
-    | GotAddresses Int (Result Failure (List AddressRow))
+    | GotAddresses Int (Result Remote.Problem (List AddressRow))
     | RetryAddresses
     | Save
-    | Saved Submission.Ticket (Result Failure Detail)
-    | GotLatest (Result Failure Detail)
+    | Saved Submission.Ticket (KlarApi.Reply Detail)
+    | GotLatest (Result Remote.Problem Detail)
     | RetryLatest
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
@@ -123,9 +121,7 @@ init seed mode =
       , latest = Remote.NotAsked
       , conflict = ConflictResolver.init "order-conflict"
       , merged = NotMerged
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       , hits = Remote.Loading
       , addresses = Remote.NotAsked
       , addressesFor = Nothing
@@ -157,7 +153,7 @@ loadAddresses customer =
     Api.get (Customers.addressesUrl customer) Customers.addressesDecoder (GotAddresses customer)
 
 
-loadOrder : Int -> (Result Failure Detail -> Msg) -> Cmd Msg
+loadOrder : Int -> (Result Remote.Problem Detail -> Msg) -> Cmd Msg
 loadOrder id toMsg =
     Api.get ("/api/orders/" ++ String.fromInt id) Orders.decoder toMsg
 
@@ -179,8 +175,8 @@ dirty model =
 saved : Msg -> Maybe Detail
 saved msg =
     case msg of
-        Saved _ (Ok detail) ->
-            Just detail
+        Saved _ reply ->
+            Result.toMaybe (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -188,7 +184,7 @@ saved msg =
 
 {-| The failure of a reply, so that Main can end the session on a 401.
 -}
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotOrder (Err f) ->
@@ -200,8 +196,8 @@ failure msg =
         GotAddresses _ (Err f) ->
             Just f
 
-        Saved _ (Err f) ->
-            Just f
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         GotLatest (Err f) ->
             Just f
@@ -219,9 +215,6 @@ update ctx msg model =
     let
         locale =
             ctx.locale
-
-        problem result =
-            Result.mapError Api.failureProblem result
     in
     case msg of
         FormMsg inner ->
@@ -240,7 +233,7 @@ update ctx msg model =
                     ( loaded ctx detail model, loadAddresses detail.customerId )
 
                 Err _ ->
-                    ( { model | base = Remote.settle model.base (problem result) }, Cmd.none )
+                    ( { model | base = Remote.settle model.base result }, Cmd.none )
 
         RetryOrder ->
             case model.mode of
@@ -259,7 +252,7 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | hits = Remote.settle model.hits (problem result) }, Cmd.none )
+                ( { model | hits = Remote.settle model.hits result }, Cmd.none )
 
         RetryHits ->
             ( { model | hits = Remote.refresh model.hits }, searchCustomers (Form.query fields.customer model.form) )
@@ -269,7 +262,7 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else
-                gotAddresses result { model | addresses = Remote.settle model.addresses (problem result) }
+                gotAddresses result { model | addresses = Remote.settle model.addresses result }
 
         RetryAddresses ->
             case model.addressesFor of
@@ -286,23 +279,26 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\d -> Words.orderSaved locale d.number) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\d -> Words.orderSaved locale d.number) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (Ui.errorOf result) model.attempt }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok detail ->
-                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing }, Cmd.map FormMsg cmd )
+                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail }, Cmd.map FormMsg cmd )
 
                 Err f ->
-                    if f.status == 409 && f.code == "conflict" then
+                    if KlarApi.code f == "conflict" then
                         ( { answered | latest = Remote.refresh model.latest }, Cmd.batch [ Cmd.map FormMsg cmd, loadLatest model ] )
 
                     else
@@ -321,7 +317,7 @@ update ctx msg model =
                         ( { model | latest = Remote.settle model.latest (Ok theirs) }, Klar.focus "order-conflict-alert" NoOp )
 
                 _ ->
-                    ( { model | latest = Remote.settle model.latest (problem result) }, Cmd.none )
+                    ( { model | latest = Remote.settle model.latest result }, Cmd.none )
 
         RetryLatest ->
             ( { model | latest = Remote.refresh model.latest }, loadLatest model )
@@ -426,7 +422,7 @@ loaded ctx detail model =
 {-| The addresses of the chosen customer have arrived: a customer chosen from the search gets
 the address of the latest order (or the first site) at once.
 -}
-gotAddresses : Result Failure (List AddressRow) -> Model -> ( Model, Cmd Msg )
+gotAddresses : Result Remote.Problem (List AddressRow) -> Model -> ( Model, Cmd Msg )
 gotAddresses result model =
     case ( result, model.preselect ) of
         ( Ok rows, Just hit ) ->
@@ -480,12 +476,6 @@ save ctx model =
                         _ ->
                             Nothing
 
-                body =
-                    Declaration.encode version request.values
-
-                ( key, remembered ) =
-                    Ui.attemptKey (model.seed ++ "-form-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-
                 ( method, path ) =
                     case model.mode of
                         Edit id ->
@@ -493,13 +483,15 @@ save ctx model =
 
                         _ ->
                             ( "POST", "/api/orders" )
+
+                ( keys, cmd ) =
+                    Api.write ctx.locale
+                        { method = method, url = path, body = Just (Declaration.encode version request.values) }
+                        Orders.decoder
+                        (Saved request.ticket)
+                        model.keys
             in
-            ( { next | attempt = remembered, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.send method path (Just key) (Just body) Orders.decoder (Saved request.ticket)
-                ]
-            )
+            ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ] )
 
 
 loadLatest : Model -> Cmd Msg

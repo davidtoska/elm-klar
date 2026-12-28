@@ -5,7 +5,6 @@ identity, what is left to reconcile and the last import, and below them the list
 was left before it was finished waits there to be continued or discarded.
 -}
 
-import Api
 import Api.Bank
 import Context exposing (Context)
 import Copy
@@ -17,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -46,20 +46,20 @@ type alias Model =
     , table : Table.State Int
     , confirm : ConfirmDialog.State
     , discarding : Maybe Api.Bank.Import
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
-    | GotImports (Result Api.Failure (List Api.Bank.Import))
+    = GotAccounts (Result Remote.Problem (List Api.Bank.BankAccount))
+    | GotImports (Result Remote.Problem (List Api.Bank.Import))
     | Reload
     | TableMsg Table.Msg
     | AskDiscard Api.Bank.Import
     | Discard
     | Keep
     | ConfirmMsg ConfirmDialog.Msg
-    | Discarded (Result Api.Failure ())
+    | Discarded (KlarApi.Reply ())
     | NoOp
 
 
@@ -70,7 +70,7 @@ init seed =
       , table = Table.init "bank-imports"
       , confirm = ConfirmDialog.init "bank-import-discard-dialog"
       , discarding = Nothing
-      , keys = Api.initKeys (seed ++ "-bank")
+      , keys = KlarApi.keys (seed ++ "-bank")
       }
     , load
     )
@@ -110,28 +110,28 @@ update settings msg model =
             case ( ConfirmDialog.isBusy model.confirm, model.discarding ) of
                 ( False, Just import_ ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, send ) =
+                            Ui.write (Settings.locale settings)
+                                { method = "POST"
+                                , url = "/api/bank/imports/" ++ String.fromInt import_.id ++ "/discard"
+                                , body = Just (Encode.object [])
+                                }
+                                (Decode.succeed ())
+                                Discarded
+                                model.keys
                     in
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                    , Api.requestIn (Settings.locale settings)
-                        { method = "POST"
-                        , path = "/api/bank/imports/" ++ String.fromInt import_.id ++ "/discard"
-                        , key = key
-                        , body = Just (Encode.object [])
-                        , decoder = Decode.succeed ()
-                        , toMsg = Discarded
-                        }
-                    , NoEffect
-                    )
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, send, NoEffect )
 
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Discarded result ->
+        Discarded reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok () ->
@@ -143,7 +143,7 @@ update settings msg model =
                     ( closed, Cmd.batch [ cmd, loadImports, Klar.focus "bank-imports-card" NoOp ], effect )
 
                 Err failure ->
-                    ( { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, loadImports, Ui.unauthorized failure )
+                    ( { settled | confirm = ConfirmDialog.setFailed failure model.confirm }, loadImports, Ui.unauthorized failure )
 
         GotAccounts result ->
             let

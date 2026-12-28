@@ -6,7 +6,7 @@ rows selected, all or nothing), the year-end totals and a CSV of the list. Adjus
 totals are for `leave.manage`; everyone who may see all leave reads the rest.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (LedgerRow)
 import Api.LeaveAdmin as Admin exposing (BalanceRow, YearTotal)
 import Context exposing (Context, Out(..))
@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -39,6 +40,8 @@ import Ui
 import Ui.Discard as Discard
 
 
+{-| `keys` names the adjustment dialogs and `adjustKeys` the writes of the one that is open.
+-}
 type alias Model =
     { list : ServerList.State Int BalanceRow
     , last : Maybe ServerList.Request
@@ -52,24 +55,25 @@ type alias Model =
     , form : Form.State ()
     , target : Target
     , notice : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , adjustKeys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg BalanceRow)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer BalanceRow))
-    | GotTotals (Result Failure (List YearTotal))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer BalanceRow))
+    | GotTotals (Result Remote.Problem (List YearTotal))
     | Open BalanceRow
     | DrawerMsg Drawer.Msg
-    | GotLedger Int (Result Failure (List LedgerRow))
+    | GotLedger Int (Result Remote.Problem (List LedgerRow))
     | LedgerTableMsg Table.Msg
     | AdjustOne
     | AdjustSelected
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure ())
+    | Saved Submission.Ticket (KlarApi.Reply ())
     | DiscardMsg Discard.Msg
     | ExportCsv
     | DismissNotice
@@ -92,7 +96,8 @@ init ctx query =
             , form = Form.init Adjust.form
             , target = Many []
             , notice = Nothing
-            , writes = Api.noWrites
+            , keys = Context.keys ctx "adjust"
+            , adjustKeys = Context.keys ctx "adjust"
             }
 
         ( model, cmd, outs ) =
@@ -129,18 +134,18 @@ update ctx msg model =
                     { model | last = Just request }
             in
             case result of
-                Err failure ->
-                    if failure.status == 401 then
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
                         ( remembered, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow ctx remembered (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) remembered.list)
+                        follow ctx remembered (ServerList.update (ServerList.got request result) remembered.list)
 
-                Ok answer ->
-                    follow ctx remembered (ServerList.update (ServerList.got request (Ok answer)) remembered.list)
+                Ok _ ->
+                    follow ctx remembered (ServerList.update (ServerList.got request result) remembered.list)
 
         GotTotals result ->
-            ( { model | totals = Ui.settle model.totals result }, Cmd.none, endOf result )
+            ( { model | totals = Remote.settle model.totals result }, Cmd.none, endOf result )
 
         Open row ->
             let
@@ -164,7 +169,7 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | ledger = Ui.settle model.ledger result }, Cmd.none, endOf result )
+                ( { model | ledger = Remote.settle model.ledger result }, Cmd.none, endOf result )
 
         LedgerTableMsg inner ->
             let
@@ -240,27 +245,21 @@ update ctx msg model =
                                     Many _ ->
                                         "/api/leave/adjustments/bulk"
 
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed ("adjust" ++ path) payload model.writes
+                            ( keys, cmd ) =
+                                Api.write (Ui.lang ctx) { method = "POST", url = path, body = Just payload } (D.succeed ()) (Saved request.ticket) model.adjustKeys
                         in
-                        ( { model | form = attempt.state, writes = writes }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.send (Ui.lang ctx) "POST" path key payload (D.succeed ()) (Saved request.ticket)
-                            ]
-                        , []
-                        )
+                        ( { model | form = attempt.state, adjustKeys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
                     Nothing ->
                         ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.adjustKeys
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission) Adjust.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError KlarApi.submissionError) Adjust.form model.form
             in
             case result of
                 Ok () ->
@@ -283,7 +282,7 @@ update ctx msg model =
 
                         ( refreshed, refreshCmd, outs ) =
                             follow ctx
-                                { model | form = Form.markClean state, writes = writes, modal = modal, notice = Just ( Theme.Success, text ) }
+                                { model | form = Form.markClean state, adjustKeys = keys, modal = modal, notice = Just ( Theme.Success, text ) }
                                 (ServerList.mapTable Table.clearSelection model.list)
 
                         ( again, againCmd, _ ) =
@@ -309,7 +308,7 @@ update ctx msg model =
                     ( again, Cmd.batch [ focus, Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd, refreshCmd, againCmd, ledgerCmd, fetchTotals ctx ], outs )
 
                 Err _ ->
-                    ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, endOf result )
+                    ( { model | form = state, adjustKeys = keys }, Cmd.map FormMsg cmd, endOf result )
 
         ExportCsv ->
             case model.last of
@@ -336,14 +335,18 @@ openAdjust model target =
 
                 Many _ ->
                     Modal.open "bulk-adjust" model.modal
+
+        -- an adjustment asked for in a dialog opened again is one more
+        ( keys, adjustKeys ) =
+            KlarApi.newKeys model.keys
     in
-    ( { model | modal = modal, target = target, form = Form.init Adjust.form |> Form.set Adjust.fields.code (Just "vacation") |> Form.markClean, notice = Nothing }
+    ( { model | modal = modal, keys = keys, adjustKeys = adjustKeys, target = target, form = Form.init Adjust.form |> Form.set Adjust.fields.code (Just "vacation") |> Form.markClean, notice = Nothing }
     , Cmd.map ModalMsg cmd
     , []
     )
 
 
-endOf : Result Failure a -> List Out
+endOf : Result Remote.Problem a -> List Out
 endOf result =
     if Ui.expired result then
         [ SessionEnded ]

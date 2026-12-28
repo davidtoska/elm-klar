@@ -6,7 +6,7 @@ is active and the last sign-in. A dialog creates an account for an employee who 
 active flag of an account. A deactivated account is signed out at its next request.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Api.Admin as Admin exposing (Account)
 import Api.Employee exposing (EmployeeOption)
 import Context exposing (Context)
@@ -16,6 +16,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -85,6 +86,11 @@ type Mode
     | Change Account
 
 
+{-| `formKeys` are the keys of the dialog for a new account and `resetKeys` those of the question before a new
+password, both anew at each opening: a password that is asked for once more is another one than the one that
+got no answer. `keys` is what they are taken from. `told` stands above the table: the one-time password that was
+made, or that one was made and its answer lost.
+-}
 type alias Model =
     { table : Table.State Int
     , accounts : Remote (Page Account)
@@ -95,8 +101,10 @@ type alias Model =
     , form : Form.State ()
     , conflict : Maybe (List Conflict.Change)
     , options : Remote (List (Select.Option String))
-    , writes : Api.Writes
-    , created : Maybe String
+    , keys : KlarApi.Keys
+    , formKeys : KlarApi.Keys
+    , resetKeys : KlarApi.Keys
+    , told : Maybe ( Theme.Tone, String )
     , reset : ConfirmDialog.State
     , resetting : Maybe Account
     }
@@ -104,22 +112,22 @@ type alias Model =
 
 type Msg
     = TableMsg Table.Msg
-    | GotAccounts Int (Result Failure (Page Account))
+    | GotAccounts Int (Result Remote.Problem (Page Account))
     | Refresh
     | OpenCreate
     | OpenChange Account
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
-    | GotOptions String (Result Failure (List EmployeeOption))
+    | GotOptions String (Result Remote.Problem (List EmployeeOption))
     | Save
-    | Replied Submission.Ticket (Result Failure (Maybe Admin.Created))
+    | Replied Submission.Ticket (KlarApi.Reply (Maybe Admin.Created))
     | DiscardMsg Discard.Msg
-    | DismissCreated
+    | DismissTold
     | AskReset Account
     | ResetMsg ConfirmDialog.Msg
     | CloseReset
     | Reset
-    | GotReset (Result Failure Admin.Created)
+    | GotReset (KlarApi.Reply Admin.Created)
     | NoOp
 
 
@@ -140,8 +148,10 @@ init ctx =
         , form = Form.init form
         , conflict = Nothing
         , options = Remote.NotAsked
-        , writes = Api.noWrites
-        , created = Nothing
+        , keys = Context.keys ctx "users"
+        , formKeys = Context.keys ctx "account"
+        , resetKeys = Context.keys ctx "users"
+        , told = Nothing
         , reset = ConfirmDialog.init "reset-password-dialog"
         , resetting = Nothing
         }
@@ -240,7 +250,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | accounts = Ui.settle model.accounts result }, Cmd.none, Ui.expired result )
+                ( { model | accounts = Remote.settle model.accounts result }, Cmd.none, Ui.expired result )
 
         Refresh ->
             let
@@ -249,15 +259,18 @@ update ctx msg model =
             in
             ( next, cmd, False )
 
-        DismissCreated ->
-            ( { model | created = Nothing }, Cmd.none, False )
+        DismissTold ->
+            ( { model | told = Nothing }, Cmd.none, False )
 
         AskReset account ->
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open (resetId account) model.reset
+
+                ( keys, resetKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | reset = dialog, resetting = Just account, created = Nothing }, Cmd.map ResetMsg cmd, False )
+            ( { model | reset = dialog, keys = keys, resetKeys = resetKeys, resetting = Just account, told = Nothing }, Cmd.map ResetMsg cmd, False )
 
         ResetMsg inner ->
             let
@@ -285,21 +298,23 @@ update ctx msg model =
 
                     else
                         let
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed ("reset-" ++ String.fromInt account.id) (E.object []) model.writes
+                            -- a second run would make another password than the one that was shown
+                            ( resetKeys, cmd ) =
+                                Api.write (Ui.lang ctx)
+                                    { method = "POST", url = "/api/users/" ++ String.fromInt account.id ++ "/password", body = Just (E.object []) }
+                                    Admin.createdDecoder
+                                    GotReset
+                                    model.resetKeys
                         in
-                        ( { model | reset = ConfirmDialog.setBusy model.reset, writes = writes }
-                        , Api.send (Ui.lang ctx) "POST" ("/api/users/" ++ String.fromInt account.id ++ "/password") key (E.object []) Admin.createdDecoder GotReset
-                        , False
-                        )
+                        ( { model | reset = ConfirmDialog.setBusy model.reset, resetKeys = resetKeys }, cmd, False )
 
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        GotReset result ->
+        GotReset reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( resetKeys, result ) =
+                    KlarApi.settle reply model.resetKeys
             in
             case result of
                 Ok made ->
@@ -307,17 +322,30 @@ update ctx msg model =
                         ( dialog, cmd ) =
                             ConfirmDialog.close model.reset
                     in
-                    ( { model | reset = dialog, writes = writes, created = Just (A.passwordReset made.user.name made.temporaryPassword (Ui.lang ctx)) }, Cmd.map ResetMsg cmd, False )
+                    ( { model | reset = dialog, resetKeys = resetKeys, told = Just ( Theme.Success, A.passwordReset made.user.name made.temporaryPassword (Ui.lang ctx) ) }, Cmd.map ResetMsg cmd, False )
 
                 Err failure ->
-                    ( { model | reset = ConfirmDialog.setFailed (Api.toProblem failure) model.reset, writes = writes }, Cmd.none, Ui.expired result )
+                    let
+                        told =
+                            -- the server keeps no answer with a password; the next press makes another one
+                            if isDone failure then
+                                Remote.withDetail (A.resetLost (Ui.lang ctx)) failure
+
+                            else
+                                failure
+                    in
+                    ( { model | reset = ConfirmDialog.setFailed told model.reset, resetKeys = resetKeys }, Cmd.none, Ui.expired result )
 
         OpenCreate ->
             let
                 ( modal, cmd ) =
                     Modal.open "create-user" model.modal
+
+                -- an account made in a dialog opened again is another one
+                ( keys, formKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | modal = modal, mode = Create, form = Form.init form, conflict = Nothing, options = Remote.Loading, created = Nothing }
+            ( { model | modal = modal, keys = keys, formKeys = formKeys, mode = Create, form = Form.init form, conflict = Nothing, options = Remote.Loading, told = Nothing }
             , Cmd.batch [ Cmd.map ModalMsg cmd, searchOptions ctx "" ]
             , False
             )
@@ -327,7 +355,7 @@ update ctx msg model =
                 ( modal, cmd ) =
                     Modal.open ("edit-user-" ++ String.fromInt account.id) model.modal
             in
-            ( { model | modal = modal, mode = Change account, form = fill account (Form.init form), conflict = Nothing, created = Nothing }, Cmd.map ModalMsg cmd, False )
+            ( { model | modal = modal, mode = Change account, form = fill account (Form.init form), conflict = Nothing, told = Nothing }, Cmd.map ModalMsg cmd, False )
 
         ModalMsg inner ->
             let
@@ -365,7 +393,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | options = Ui.settle model.options (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }
+                ( { model | options = Remote.settle model.options (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }
                 , Cmd.none
                 , Ui.expired result
                 )
@@ -382,10 +410,7 @@ update ctx msg model =
                 case attempt.request of
                     Just request ->
                         let
-                            payload =
-                                body model.mode request.values
-
-                            ( method, path, decoder ) =
+                            ( method, url, decoder ) =
                                 case model.mode of
                                     Create ->
                                         ( "POST", "/api/users", D.map Just Admin.createdDecoder )
@@ -393,50 +418,49 @@ update ctx msg model =
                                     Change account ->
                                         ( "PUT", "/api/users/" ++ String.fromInt account.id, D.succeed Nothing )
 
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed ("account-" ++ method ++ path) payload model.writes
+                            ( formKeys, cmd ) =
+                                Api.write (Ui.lang ctx) { method = method, url = url, body = Just (body model.mode request.values) } decoder (Replied request.ticket) model.formKeys
                         in
-                        ( { model | form = attempt.state, writes = writes }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.send (Ui.lang ctx) method path key payload decoder (Replied request.ticket)
-                            ]
-                        , False
-                        )
+                        ( { model | form = attempt.state, formKeys = formKeys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
                     Nothing ->
                         ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, False )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
+
+                closed told =
+                    let
+                        ( modal, mcmd ) =
+                            Modal.close model.modal
+
+                        ( next, reload ) =
+                            fetch ctx { model | form = Form.markClean state, formKeys = formKeys, modal = modal, told = told }
+                    in
+                    ( next, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd, reload ], False )
 
                 outcome =
-                    result |> Result.map (\_ -> words "Lagret." "Saved." (Ui.lang ctx)) |> Result.mapError Api.toSubmission
+                    result |> Result.map (\_ -> words "Lagret." "Saved." (Ui.lang ctx)) |> Result.mapError KlarApi.submissionError
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
             in
             case result of
                 Ok created ->
-                    let
-                        ( modal, mcmd ) =
-                            Modal.close model.modal
-
-                        ( next, reload ) =
-                            fetch ctx
-                                { model
-                                    | form = Form.markClean state
-                                    , writes = writes
-                                    , modal = modal
-                                    , created = created |> Maybe.map (\c -> A.accountCreated c.user.name c.temporaryPassword (Ui.lang ctx))
-                                }
-                    in
-                    ( next, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd, reload ], False )
+                    closed (created |> Maybe.map (\c -> ( Theme.Success, A.accountCreated c.user.name c.temporaryPassword (Ui.lang ctx) )))
 
                 Err failure ->
-                    case ( model.mode, Api.current Admin.accountDecoder failure ) of
+                    case ( model.mode, Remote.extension "current" Admin.accountDecoder failure ) of
+                        ( Create, _ ) ->
+                            if isDone failure then
+                                -- an earlier press made the account, and its answer with the password was lost
+                                closed (Just ( Theme.Warning, A.accountLost (Ui.lang ctx) ))
+
+                            else
+                                ( { model | form = state, formKeys = formKeys }, Cmd.map FormMsg cmd, Ui.expired result )
+
                         ( Change old, Just account ) ->
                             -- somebody else saved it first: go on from the account as it is now, with what was chosen on top
                             let
@@ -445,12 +469,12 @@ update ctx msg model =
                                         { base = fill old (Form.init form), mine = state, theirs = fill account state }
 
                                 ( next, reload ) =
-                                    fetch ctx { model | mode = Change account, form = found.merged, conflict = Just found.changes, writes = writes }
+                                    fetch ctx { model | mode = Change account, form = found.merged, conflict = Just found.changes, formKeys = formKeys }
                             in
                             ( next, Cmd.batch [ reload, Klar.focus "account-conflict" NoOp ], False )
 
                         _ ->
-                            ( { model | form = state, writes = writes, conflict = Nothing }, Cmd.map FormMsg cmd, Ui.expired result )
+                            ( { model | form = state, formKeys = formKeys, conflict = Nothing }, Cmd.map FormMsg cmd, Ui.expired result )
 
         NoOp ->
             ( model, Cmd.none, False )
@@ -481,6 +505,13 @@ conflictFields locale =
                     A.inactive locale
         }
     ]
+
+
+{-| The change was made by an earlier press whose answer never came, and the server does not keep that answer.
+-}
+isDone : Remote.Problem -> Bool
+isDone failure =
+    KlarApi.code failure == "alreadyDone"
 
 
 resetId : Account -> String
@@ -543,9 +574,9 @@ view ctx model =
                 , Button.view [ Button.primary, Button.icon Icon.plus, Button.id "create-user", Button.onClick OpenCreate, Button.settings ctx.settings ] (t A.createAccount)
                 ]
             ]
-        , case model.created of
-            Just text ->
-                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.onDismiss DismissCreated, Alert.settings ctx.settings ] text
+        , case model.told of
+            Just ( tone, text ) ->
+                Alert.view [ Alert.tone tone, Alert.polite, Alert.onDismiss DismissTold, Alert.settings ctx.settings ] text
 
             Nothing ->
                 Html.text ""

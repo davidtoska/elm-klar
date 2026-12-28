@@ -2,10 +2,9 @@ port module Main exposing (main)
 
 {-| Ledger: accounting and invoicing. Main owns the session, the shell and the settings; the
 list and detail screens are `Pages`, which delegates to the modules under `Page`. Every request
-goes through `Api`.
+is made by `Klar.Api` and goes through `Transport`.
 -}
 
-import Api
 import Api.Session
 import Browser
 import Browser.Navigation as Nav
@@ -21,6 +20,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
@@ -28,12 +28,13 @@ import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
-import Ledger.Chrome as Chrome exposing (Auth(..))
+import Ledger.Chrome as Chrome exposing (Auth(..), Refusal(..))
 import Navigation
 import Page.Settings
 import Page.SignIn
@@ -41,6 +42,7 @@ import Pages
 import Route exposing (Route)
 import Task
 import Time
+import Transport
 import Ui exposing (Effect(..))
 import Url exposing (Url)
 
@@ -66,14 +68,21 @@ type Source
     = CustomerFormSource
 
 
+{-| The page that is opened gets the seed and the counter as the seed of its own keys; `keys` are those of
+Main (the preferences and the sign-out). `mark` counts the people who have used the page and their sign-ins
+(see `update`). `browser` is the settings of somebody who has chosen none. `refusal` is a sign-out or a demo switch
+that failed, until the next one or another page.
+-}
 type alias Model =
     { route : Route
     , settings : Settings
+    , browser : Settings
     , shell : AppShell.State Route
     , navKey : Nav.Key
     , auth : Auth
     , seed : String
     , counter : Int
+    , keys : KlarApi.Keys
     , query : String
     , signIn : Page.SignIn.Model
     , userMenu : Menu.State
@@ -82,22 +91,33 @@ type alias Model =
     , guard : LeaveGuard.Guard Source Route
     , frame : Frame.Model
     , resume : Maybe Int
+    , mark : Mark
+    , refusal : Maybe Refusal
     }
 
 
+{-| `person` is raised when nothing of the one before is kept, `signIns` at every sign-in, also the same
+person's after a session that ended.
+-}
+type alias Mark =
+    { person : Int, signIns : Int }
+
+
 type Msg
-    = ShellMsg AppShell.Msg
+    = From Mark Route Msg
+    | ShellMsg AppShell.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | UserMenuMsg Menu.Msg
-    | GotSession (Result Api.Failure Api.Session.Session)
-    | GotDemoUsers (Result Api.Failure (List Demo.User))
+    | GotSession (Result Remote.Problem Api.Session.Session)
+    | GotDemoUsers (Result Remote.Problem (List Demo.User))
     | SwitchDemoUser String
-    | GotSwitched (Result Api.Failure Api.Session.Session)
+    | GotSwitched (Result Remote.Problem Api.Session.Session)
     | SignInMsg Page.SignIn.Msg
     | SignOutClicked
-    | GotSignOut (Result Api.Failure ())
-    | SavedPreferences (Result Api.Failure ())
+    | GotSignOut (KlarApi.Reply ())
+    | RefusalRead
+    | SavedPreferences (KlarApi.Reply ())
     | PagesMsg Pages.Msg
     | FrameMsg Frame.Msg
     | SettingsMsg Page.Settings.Msg
@@ -148,29 +168,26 @@ init raw url key =
     in
     ( { route = route
       , settings = flags.settings
+      , browser = flags.browser
       , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings []) (Route.section route)
       , navKey = key
       , auth = Checking
       , seed = flags.seed
       , counter = 0
+      , keys = KlarApi.keys flags.seed
       , query = Route.queryOf url
       , signIn = Page.SignIn.init
       , userMenu = Menu.init "user-menu"
       , demoUsers = []
       , pages = Pages.init
       , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
-      , frame = Frame.init
+      , frame = Frame.init (KlarApi.keys (flags.seed ++ "-frame"))
       , resume = Nothing
+      , mark = { person = 0, signIns = 0 }
+      , refusal = Nothing
       }
     , Cmd.batch
-        [ Api.request
-            { method = "GET"
-            , path = "/api/session"
-            , key = ""
-            , body = Nothing
-            , decoder = Api.Session.sessionDecoder
-            , toMsg = GotSession
-            }
+        [ Ui.get "/api/session" Api.Session.sessionDecoder GotSession
         , Task.map2 Tuple.pair Time.here Time.now |> Task.perform GotTime
         ]
     )
@@ -186,11 +203,6 @@ permissions model =
             []
 
 
-nextKey : Model -> ( String, Model )
-nextKey model =
-    ( "ledger-" ++ model.seed ++ "-" ++ String.fromInt model.counter, { model | counter = model.counter + 1 } )
-
-
 title : Model -> String
 title model =
     Route.title (Settings.locale model.settings) model.route
@@ -200,9 +212,34 @@ title model =
 -- UPDATE
 
 
+{-| Every command is marked with the sign-in it was sent in. What comes back to the pages and the frame
+after somebody else has signed in is dropped: the saved views and the inbox of the one before must be
+neither shown nor saved. The same person keeps the page after a session that ended, so its answers still
+count; only a late "you are not signed in" says nothing of the session that began since. The route is there for
+an answer about one invoice that comes when another one is open: it is dropped as well.
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            step msg model
+    in
+    ( next, Cmd.map (From next.mark next.route) cmd )
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
     case msg of
+        From mark route inner ->
+            if route /= model.route && isOfRoute inner then
+                ( model, Cmd.none )
+
+            else if mark == model.mark then
+                step inner model
+
+            else
+                late mark inner model
+
         ShellMsg inner ->
             let
                 ( shell, cmd, address ) =
@@ -222,6 +259,7 @@ update msg model =
                                 | route = route
                                 , query = Route.queryOf url
                                 , guard = guard
+                                , refusal = Nothing
                                 , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section route) shell
                             }
 
@@ -281,7 +319,7 @@ update msg model =
             ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
 
         SwitchDemoUser email ->
-            ( model, Demo.switch email GotSwitched )
+            ( { model | refusal = Nothing }, Demo.switch (Settings.locale model.settings) email GotSwitched )
 
         GotSwitched (Ok session) ->
             -- Reset as a sign-in does; the address stays when the new role may open it.
@@ -302,8 +340,12 @@ update msg model =
             else
                 ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href home) ] )
 
-        GotSwitched (Err _) ->
-            ( model, Cmd.none )
+        GotSwitched (Err problem) ->
+            if KlarApi.sessionEnded problem then
+                ( sessionEnded model, Cmd.none )
+
+            else
+                ( { model | refusal = Just (SwitchFailed problem) }, Cmd.none )
 
         GotSession (Err _) ->
             ( { model | auth = SignedOut }, Cmd.none )
@@ -311,7 +353,7 @@ update msg model =
         SignInMsg inner ->
             let
                 ( form, cmd, started ) =
-                    Page.SignIn.update model.seed inner model.signIn
+                    Page.SignIn.update (Settings.locale model.settings) inner model.signIn
             in
             case started of
                 Just opened ->
@@ -322,15 +364,33 @@ update msg model =
 
         SignOutClicked ->
             let
-                ( key, keyed ) =
-                    nextKey model
+                ( keys, request ) =
+                    KlarApi.write { method = "DELETE", url = "/api/session", body = Nothing } (Decode.succeed ()) model.keys
             in
-            ( keyed
-            , Api.requestIn (Settings.locale model.settings) { method = "DELETE", path = "/api/session", key = key, body = Nothing, decoder = Decode.succeed (), toMsg = GotSignOut }
-            )
+            ( { model | keys = keys, refusal = Nothing }, Transport.send (Settings.locale model.settings) request GotSignOut )
 
-        GotSignOut _ ->
-            ( signedOut model, Cmd.none )
+        GotSignOut reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys }
+            in
+            case ( result, model.auth ) of
+                ( Err problem, SignedIn _ ) ->
+                    if KlarApi.sessionEnded problem then
+                        ( signedOut settled, Cmd.none )
+
+                    else
+                        -- the cookie still opens the session: the sign-in page would say something else
+                        ( { settled | refusal = Just (SignOutFailed problem) }, Cmd.none )
+
+                _ ->
+                    ( signedOut settled, Cmd.none )
+
+        RefusalRead ->
+            ( { model | refusal = Nothing }, Cmd.map ShellMsg (AppShell.goToContent model.shell) )
 
         PagesMsg inner ->
             let
@@ -338,7 +398,7 @@ update msg model =
                     Pages.update model.settings inner model.pages
 
                 ( frame, frameCmd ) =
-                    Frame.syncLive (Pages.liveUnread pages) model.frame
+                    Frame.syncLive (Pages.liveNews pages) model.frame
             in
             apply effect
                 ( { model | pages = pages, frame = frame, guard = LeaveGuard.setDirty CustomerFormSource (Pages.isDirty pages) model.guard }
@@ -355,7 +415,7 @@ update msg model =
             in
             case fired of
                 Just action ->
-                    update action next
+                    step action next
 
                 Nothing ->
                     ( next, Cmd.none )
@@ -363,7 +423,7 @@ update msg model =
         FrameMsg inner ->
             let
                 ( frame, cmd, out ) =
-                    Frame.update model.settings model.seed inner model.frame
+                    Frame.update model.settings inner model.frame
             in
             frameOut out ( { model | frame = frame }, Cmd.map FrameMsg cmd )
 
@@ -372,30 +432,109 @@ update msg model =
                 settings =
                     Page.Settings.update inner model.settings
 
-                ( key, keyed ) =
-                    nextKey model
+                ( keys, request ) =
+                    KlarApi.savePreferences settings model.keys
+
+                ( pages, pagesCmd ) =
+                    Pages.reworded settings model.pages
             in
-            ( { keyed
-                | settings = settings
+            ( { model
+                | keys = keys
+                , settings = settings
+                , pages = pages
                 , shell = AppShell.setPage (Navigation.entries settings (permissions model)) (Route.section model.route) model.shell
               }
             , Cmd.batch
                 [ remember settings
-                , Api.requestIn (Settings.locale settings)
-                    { method = "PUT"
-                    , path = "/api/preferences"
-                    , key = key
-                    , body = Just (Settings.encodePreferences settings)
-                    , decoder = Decode.succeed ()
-                    , toMsg = SavedPreferences
-                    }
+                , Transport.send (Settings.locale settings) request SavedPreferences
+                , Cmd.map PagesMsg pagesCmd
                 ]
             )
 
-        SavedPreferences _ ->
+        SavedPreferences reply ->
             -- The preferences are already applied and kept in the browser; a failed save to the
             -- server only means the next sign-in elsewhere starts from the browser's choice.
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+
+{-| An answer to what was sent before the last sign-in.
+-}
+late : Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
+    case ( msg, model.auth ) of
+        ( GotSignOut reply, _ ) ->
+            -- it ended a session that is over: whoever is here has signed in since, or is about to
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+        ( GotSwitched (Err _), _ ) ->
             ( model, Cmd.none )
+
+        ( _, SignedIn _ ) ->
+            if mark.person /= model.mark.person then
+                if isOfSession msg then
+                    ( model, Cmd.none )
+
+                else
+                    step msg model
+
+            else
+                let
+                    ( next, cmd ) =
+                        step msg model
+                in
+                if next.auth == SignedOut then
+                    -- the 401 of the session before this one; what waited for that answer is asked for again
+                    resumed { next | auth = model.auth, signIn = model.signIn, resume = model.resume }
+                        |> Tuple.mapSecond (\load -> Cmd.batch [ cmd, load ])
+
+                else
+                    ( next, cmd )
+
+        _ ->
+            if mark.person /= model.mark.person && isOfSession msg then
+                ( model, Cmd.none )
+
+            else
+                step msg model
+
+
+{-| The page of a person whose session ended and began again. With a draft it stays as it was (C13);
+without one it is entered again, for what it was waiting for was answered with a 401.
+-}
+resumed : Model -> ( Model, Cmd Msg )
+resumed model =
+    if Pages.isDirty model.pages then
+        ( model, Cmd.none )
+
+    else
+        enter model
+
+
+{-| Whether a message belongs to the page of one route.
+-}
+isOfRoute : Msg -> Bool
+isOfRoute msg =
+    case msg of
+        PagesMsg inner ->
+            Pages.isOfRoute inner
+
+        _ ->
+            False
+
+
+{-| Whether a message is about what the person who is signed in sees.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        PagesMsg _ ->
+            True
+
+        FrameMsg _ ->
+            True
+
+        _ ->
+            False
 
 
 {-| What the frame asked of the application: an address, the other language or mode, the pause of
@@ -405,7 +544,7 @@ frameOut : Frame.Out -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 frameOut out ( model, cmd ) =
     let
         also message =
-            update message model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+            step message model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
     in
     case out of
         Frame.Stay ->
@@ -488,10 +627,20 @@ renamed name auth =
 and, in a demo, fetch the demo users for the user menu.
 -}
 signedIn : Api.Session.Session -> Model -> ( Model, Cmd Msg )
-signedIn session model =
+signedIn session before =
+    let
+        mark =
+            before.mark
+
+        model =
+            { before | mark = { mark | signIns = mark.signIns + 1 }, refusal = Nothing }
+    in
     if model.resume == Just session.user.id then
-        -- the same person after a session that ended: the page and its draft stay as they were (C13)
-        ( { model | auth = SignedIn session, resume = Nothing, signIn = Page.SignIn.init }, Cmd.none )
+        resumed { model | auth = SignedIn session, resume = Nothing, signIn = Page.SignIn.init }
+
+    else if model.resume /= Nothing then
+        -- somebody else: nothing of the one before is kept, neither the page nor the views and the inbox
+        signedInFresh session (signedOut model)
 
     else
         signedInFresh session model
@@ -500,22 +649,18 @@ signedIn session model =
 signedInFresh : Api.Session.Session -> Model -> ( Model, Cmd Msg )
 signedInFresh session model =
     let
+        base =
+            Flags.unchosen model.browser model.settings
+
         settings =
             session.preferences
-                |> Maybe.andThen (Decode.decodeValue (Settings.preferencesDecoder model.settings) >> Result.toMaybe)
-                |> Maybe.withDefault model.settings
+                |> Maybe.andThen (Decode.decodeValue (Settings.preferencesDecoder base) >> Result.toMaybe)
+                |> Maybe.withDefault base
 
         ( next, cmd ) =
             enter { model | auth = SignedIn session, settings = settings }
-
-        kept =
-            if session.preferences == Nothing then
-                Cmd.none
-
-            else
-                remember settings
     in
-    ( next, Cmd.batch [ cmd, kept, Demo.fetchIf session.demo GotDemoUsers ] )
+    ( next, Cmd.batch [ cmd, remember settings, Demo.fetchIf session.demo GotDemoUsers ] )
 
 
 {-| Back to the sign-in screen with nothing of the old session kept. The address stays, so the
@@ -523,11 +668,24 @@ person comes back to the page they were on.
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | auth = SignedOut, signIn = Page.SignIn.init, pages = Pages.init, frame = Frame.init, resume = Nothing, guard = LeaveGuard.setDirty CustomerFormSource False model.guard }
+    let
+        mark =
+            model.mark
+    in
+    { model
+        | auth = SignedOut
+        , signIn = Page.SignIn.init
+        , pages = Pages.init
+        , frame = Frame.init model.frame.writes
+        , resume = Nothing
+        , mark = { mark | person = mark.person + 1 }
+        , guard = LeaveGuard.setDirty CustomerFormSource False model.guard
+    }
 
 
 {-| The server ended the session while the person worked: the sign-in page says so, and the open
-page and its draft are kept for the same person (C13).
+page and its draft are kept for the same person (C13). A page that asks for several things hears it
+several times, and the later ones change nothing.
 -}
 sessionEnded : Model -> Model
 sessionEnded model =
@@ -536,7 +694,7 @@ sessionEnded model =
             { model | auth = SignedOut, signIn = Page.SignIn.expired, resume = Just session.user.id }
 
         _ ->
-            signedOut model
+            { model | auth = SignedOut }
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -593,6 +751,7 @@ view model =
         , settings = { settings = SettingsMsg, pages = PagesMsg, frame = FrameMsg }
         , switchDemoUser = SwitchDemoUser
         , signOut = SignOutClicked
+        , refusalRead = RefusalRead
         }
         { auth = model.auth
         , settings = model.settings
@@ -606,4 +765,5 @@ view model =
         , frame = model.frame
         , keys = keyList model
         , leave = LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
+        , refusal = model.refusal
         }

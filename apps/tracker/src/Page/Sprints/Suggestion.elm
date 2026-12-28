@@ -5,10 +5,11 @@ sprint and its capacity (`GET /api/projects/<key>/next-sprint`). A field the per
 is never replaced; one that still holds the suggestion of the project chosen before is.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as D exposing (Decoder)
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
+import Klar.Remote as Remote
 import Page.Sprints.Form exposing (fields)
 
 
@@ -31,7 +32,7 @@ decoder =
         (D.field "capacity" D.int)
 
 
-get : Int -> (Result Failure Suggestion -> msg) -> Cmd msg
+get : Int -> (Result Remote.Problem Suggestion -> msg) -> Cmd msg
 get project toMsg =
     Api.get ("projects/" ++ String.fromInt project ++ "/next-sprint") decoder toMsg
 

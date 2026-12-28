@@ -207,7 +207,18 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	} else {
 		l.From, l.Joins = "leave_requests r", leavePerson+" "+leaveNames
 	}
-	return q.Page(&l, func(rows *sql.Rows) (any, error) { return s.scanLeave(rows, q.user) })
+	page, err := q.Page(&l, func(rows *sql.Rows) (any, error) { return s.scanLeave(rows, q.user) })
+	if err != nil {
+		return nil, err
+	}
+	// A decision on many has many records, so the newest event of all goes back with it (events.go).
+	out := leavePage{Page: page}
+	return out, db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM klar_audit`).Scan(&out.Event)
+}
+
+type leavePage struct {
+	*klar.Page
+	Event int64 `json:"event"`
 }
 
 // employeeColumn finds a column of the employees table in the conditions of the list.
@@ -278,7 +289,11 @@ func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 	if l.Status == "cancelled" {
 		flow = "cancelled" // whoever had not answered will not be asked any more
 	}
-	return map[string]any{"request": l, "spell": spell, "certificate": certificate, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
+	event, err := newestEvent(db, "leave", id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"request": l, "event": event, "spell": spell, "certificate": certificate, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
 		"canDecide": canDecide, "canComment": mayComment(db, q.user, l), "canRevoke": canRevoke(steps, q.user.EmployeeID, l, s.today()), "questionAsked": question}, rows.Err()
 }
 

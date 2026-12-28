@@ -4,15 +4,15 @@ module Page.Calendars exposing (Model, Msg, enter, init, overlays, quietly, upda
 list in the side bar; and the page of one calendar, with the form the dialog of the side bar has.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Calendars as Calendars exposing (Item)
-import Api.Write as Write
 import CalendarSettings
 import Context exposing (Context, Out(..))
 import Copy.Calendars
 import Copy.Settings as Copy
 import Gcal exposing (AccessRole(..))
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -23,7 +23,7 @@ import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Tabs as Tabs
 import Klar.Text as Text
@@ -31,7 +31,6 @@ import Klar.Theme as Theme
 import Page.Calendars.Feeds as Feeds
 import Route
 import Ui
-import WriteKey
 
 
 type Tab
@@ -46,36 +45,36 @@ type alias Model =
     , form : CalendarSettings.Model
     , feeds : Feeds.Model
     , busy : Maybe String
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure (List Item))
+    = Got (Result Problem (List Item))
     | TabsMsg (Tabs.Msg Tab)
     | FormMsg CalendarSettings.Msg
     | FeedsMsg Feeds.Msg
     | Subscribe Item Bool
-    | Subscribed_ Bool (Result Failure Item)
+    | Subscribed_ Bool (KlarApi.Reply Item)
     | New
     | Retry
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { items = Remote.NotAsked
     , open = Nothing
     , tabs = Tabs.init "calendars-tabs" Mine
-    , form = CalendarSettings.initPage
-    , feeds = Feeds.init
+    , form = CalendarSettings.initPage seed
+    , feeds = Feeds.init seed
     , busy = Nothing
-    , keys = WriteKey.init "calendars"
+    , keys = KlarApi.keys (seed ++ "-calendars")
     }
 
 
 enter : Maybe String -> Model -> ( Model, Cmd Msg )
 enter open model =
-    ( { model | open = open, form = CalendarSettings.initPage, feeds = Feeds.init, items = Remote.refresh model.items }, Calendars.fetch Got )
+    ( { model | open = open, form = CalendarSettings.again model.form, feeds = Feeds.again model.feeds, items = Remote.refresh model.items }, Calendars.fetch Got )
 
 
 {-| The lists are read again after a change made elsewhere on the page; an open form keeps its text.
@@ -103,7 +102,7 @@ update ctx msg model =
         Got result ->
             let
                 next =
-                    { model | items = Remote.settle model.items (Result.mapError Api.toProblem result) }
+                    { model | items = Remote.settle model.items result }
             in
             case ( result, opened next ) of
                 ( Ok _, Just item ) ->
@@ -120,14 +119,14 @@ update ctx msg model =
                                     Feeds.enter item.id model.feeds
 
                                 else
-                                    ( Feeds.init, Cmd.none )
+                                    ( Feeds.again model.feeds, Cmd.none )
                         in
                         ( { next | form = form, feeds = feeds }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FeedsMsg feedsCmd ], [] )
 
                 ( Err failure, _ ) ->
                     ( next
                     , Cmd.none
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionLost ]
 
                       else
@@ -149,41 +148,43 @@ update ctx msg model =
         Subscribe item listed ->
             let
                 ( keys, cmd ) =
-                    Write.send ctx.now (Subscribed_ listed) (Calendars.subscribe item.id listed) model.keys
+                    Api.writeAnew (Calendars.subscribe item.id listed) (Subscribed_ listed) model.keys
             in
             ( { model | busy = Just item.id, keys = keys }, cmd, [] )
 
-        Subscribed_ listed (Ok item) ->
-            ( { model
-                | busy = Nothing
-                , keys = WriteKey.confirm model.keys
-                , items =
-                    Remote.map
-                        (List.map
-                            (\old ->
-                                if old.id == item.id then
-                                    item
+        Subscribed_ listed reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok item ) ->
+                    ( { model
+                        | busy = Nothing
+                        , keys = keys
+                        , items =
+                            Remote.map
+                                (List.map
+                                    (\old ->
+                                        if old.id == item.id then
+                                            item
 
-                                else
-                                    old
+                                        else
+                                            old
+                                    )
+                                )
+                                model.items
+                      }
+                    , Cmd.none
+                    , [ Notify Theme.Success
+                            (if listed then
+                                Copy.added l item.name
+
+                             else
+                                Copy.removed l item.name
                             )
-                        )
-                        model.items
-              }
-            , Cmd.none
-            , [ Notify Theme.Success
-                    (if listed then
-                        Copy.added l item.name
-
-                     else
-                        Copy.removed l item.name
+                      , Reload
+                      ]
                     )
-              , Reload
-              ]
-            )
 
-        Subscribed_ _ (Err failure) ->
-            ( { model | busy = Nothing, keys = WriteKey.confirm model.keys }, Cmd.none, [ Notify Theme.Danger (Api.message l (Api.toProblem failure)) ] )
+                ( keys, Err failure ) ->
+                    ( { model | busy = Nothing, keys = keys }, Cmd.none, [ Notify Theme.Danger (Api.message l failure) ] )
 
         New ->
             ( model, Cmd.none, [ NewCalendar "calendars-new" ] )

@@ -6,12 +6,12 @@ at once with the row's version, and a 409 shows the server's message and the row
 
 import Api
 import Api.Alerts as Alerts exposing (RuleRow)
-import Api.Catalogue as Catalogue
 import Context exposing (Context, Out(..))
 import Copy.Alerts as Copy
 import Copy.Catalogue exposing (needsPermission)
 import Copy.OnCall exposing (ownedBy)
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
@@ -21,6 +21,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -36,15 +37,15 @@ import Ui.Rules as Rules
 type alias Model =
     { list : ServerList.State Int RuleRow
     , saving : List Int
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg RuleRow)
-    | GotRules ServerList.Request (Result Api.Failure (ServerList.Answer RuleRow))
+    | GotRules ServerList.Request (Result Remote.Problem (ServerList.Answer RuleRow))
     | Toggle RuleRow Bool
-    | Toggled RuleRow Bool (Result Api.Failure RuleRow)
+    | Toggled RuleRow Bool (KlarApi.Reply RuleRow)
     | Open RuleRow
 
 
@@ -64,7 +65,7 @@ init ctx query =
             else
                 asked
     in
-    follow ctx { list = base, saving = [], counter = 0 } step
+    follow ctx { list = base, saving = [], keys = KlarApi.keys ctx.keySeed } step
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -88,7 +89,7 @@ fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl "/alert-rules" request)
-        (Catalogue.answerDecoder Alerts.ruleRowDecoder)
+        (KlarApi.pageDecoder Alerts.ruleRowDecoder)
         (GotRules request)
 
 
@@ -103,11 +104,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotRules request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotRules request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -117,15 +118,19 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | saving = row.id :: model.saving, counter = model.counter + 1 }
-                , Alerts.setEnabled l (ctx.keySeed ++ "-rule-" ++ String.fromInt model.counter) row on (Toggled row on)
-                , []
-                )
+                let
+                    ( keys, cmd ) =
+                        Alerts.setEnabled l row on (Toggled row on) model.keys
+                in
+                ( { model | saving = row.id :: model.saving, keys = keys }, cmd, [] )
 
-        Toggled row on result ->
+        Toggled row on reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 free =
-                    { model | saving = List.filter (\id -> id /= row.id) model.saving }
+                    { model | keys = keys, saving = List.filter (\id -> id /= row.id) model.saving }
             in
             case result of
                 Ok saved ->
@@ -136,7 +141,7 @@ update ctx msg model =
                     ( next, cmd, Notify Theme.Success (Copy.toggled l saved.name on) :: outs )
 
                 Err failure ->
-                    if Api.endsSession failure then
+                    if KlarApi.sessionEnded failure then
                         ( free, Cmd.none, [ SessionEnded ] )
 
                     else
@@ -145,11 +150,11 @@ update ctx msg model =
                                 follow ctx free (ServerList.refresh free.list)
 
                             text =
-                                if failure.status == 409 then
-                                    Copy.conflictToggled l failure.message
+                                if Remote.kind failure == Remote.conflict then
+                                    Copy.conflictToggled l (Api.explain l failure)
 
                                 else
-                                    failure.message
+                                    Api.explain l failure
                         in
                         ( next, cmd, Notify Theme.Danger text :: outs )
 

@@ -79,7 +79,7 @@ test('J12 a priority change on all matching orders: the dialog asks with the cou
 
 test('F22 a saved view with its layout is applied, a new one is saved, and both are there after sign-out and sign-in', { timeout: 150000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
-  const stored = (await api(server.url, cookie, 'GET', '/api/views/orders')).body;
+  const stored = (await api(server.url, cookie, 'GET', '/api/saved-views/orders')).body.views;
   assert.equal(stored[0].name, 'Unplanned orders', 'the seeded view is stored for the dispatcher');
   await signOut();
   await signIn(page, server.url, people.dana, '/orders?window=all');
@@ -102,7 +102,7 @@ test('F22 a saved view with its layout is applied, a new one is saved, and both 
   assert.ok(await page.evaluate(`(() => { const b = Array.from(document.querySelectorAll('[role=dialog] button')).find(e => e.innerText.trim() === 'Save'); if (b) b.click(); return !!b; })()`), 'the Save button');
   const afterSave = await (async () => {
     for (let i = 0; i < 20; i++) {
-      const v = (await api(server.url, cookie, 'GET', '/api/views/orders')).body;
+      const v = (await api(server.url, cookie, 'GET', '/api/saved-views/orders')).body.views;
       if (v.some(x => x.name === 'F22 Failed ones')) return v;
       await new Promise(r => setTimeout(r, 250));
     }
@@ -142,7 +142,7 @@ const saveView = async (cookie, list, prefix, name) => {
   await page.wait(`document.getElementById('${prefix}-views-name').value === ${JSON.stringify(name)}`, 'the typed name');
   assert.ok(await page.evaluate(`(() => { const b = Array.from(document.querySelectorAll('[role=dialog] button')).find(e => e.innerText.trim() === 'Save'); if (b) b.click(); return !!b; })()`), 'the Save button');
   for (let i = 0; i < 20; i++) {
-    const v = (await api(server.url, cookie, 'GET', `/api/views/${list}`)).body;
+    const v = (await api(server.url, cookie, 'GET', `/api/saved-views/${list}`)).body.views;
     if (v.some(x => x.name === name)) return v;
     await new Promise(r => setTimeout(r, 250));
   }
@@ -151,7 +151,7 @@ const saveView = async (cookie, list, prefix, name) => {
 
 test('F22 routes: the seeded view narrows the list to its status, a new view is saved, and both are there after sign-out and sign-in', { timeout: 150000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
-  assert.equal((await api(server.url, cookie, 'GET', '/api/views/routes')).body[0].name, 'Drafts', 'the seeded view is stored for the dispatcher');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/saved-views/routes')).body.views[0].name, 'Drafts', 'the seeded view is stored for the dispatcher');
   await signOut();
   await signIn(page, server.url, people.dana, '/routes?window=all');
   await see(page, 'Routes');
@@ -179,7 +179,7 @@ test('F22 routes: the seeded view narrows the list to its status, a new view is 
 
 test('F22 exceptions: the seeded view asks the queue for open ones only, a new view is saved, and both are there after sign-out and sign-in', { timeout: 150000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
-  assert.equal((await api(server.url, cookie, 'GET', '/api/views/exceptions')).body[0].name, 'Open exceptions', 'the seeded view is stored for the dispatcher');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/saved-views/exceptions')).body.views[0].name, 'Open exceptions', 'the seeded view is stored for the dispatcher');
   await signOut();
   await signIn(page, server.url, people.dana, '/exceptions');
   await see(page, 'Exceptions');

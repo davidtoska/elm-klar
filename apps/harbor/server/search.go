@@ -214,6 +214,9 @@ func (c *Ctx) putViews() (any, error) {
 	if len(text) > 64*1024 {
 		return nil, invalid("views", say("The views are too large to keep.", "Visningene er for store til å lagres."))
 	}
+	if e = c.quietWhenKept(`SELECT count(*) FROM saved_views WHERE org=? AND actor=? AND list=? AND json=?`, c.a.Org, c.a.ID, list, text); e != nil {
+		return nil, e
+	}
 	if _, e = c.db.Exec(`INSERT INTO saved_views(org,actor,list,json) VALUES(?,?,?,?) ON CONFLICT(org,actor,list) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, list, text); e != nil {
 		return nil, e
 	}

@@ -1,13 +1,14 @@
-module Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
+module Page.Issue.Sync exposing (endedBy, statusChange, syncControls)
 
 {-| Pure helpers of the issue page's updates: putting the controls back in step with the server and
 reading what an answer means.
 -}
 
-import Api exposing (Failure, IssueDetail)
+import Api exposing (IssueDetail)
 import Context exposing (Out(..))
 import Dict
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.InlineEdit as InlineEdit
 import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote
@@ -15,14 +16,9 @@ import Klar.Select as Select
 import Page.Issue.Types exposing (Change, Model, statusNameOf)
 
 
-problem : Result Failure a -> Result Remote.Problem a
-problem =
-    Result.mapError Api.toProblem
-
-
-endedBy : Failure -> List Out
-endedBy failure =
-    if failure.status == 401 then
+endedBy : Remote.Problem -> List Out
+endedBy problem =
+    if KlarApi.sessionEnded problem then
         [ SessionEnded ]
 
     else

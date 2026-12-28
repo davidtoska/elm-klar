@@ -3,7 +3,8 @@ module Page.MessageCompose exposing (Model, Msg, init, overlays, update, view)
 {-| Compose a message to guardians (screen 31): subject, Markdown text with a preview, an optional
 Norwegian version, the audience as a tree, and the live sentence from the server ("Recipients: 212
 guardians; 150 Norwegian, 62 English"). Save keeps a draft; Send asks first and cannot be taken
-back. A draft opens here again from the list.
+back. A send that failed is tried again as it was, without saving the same draft first: the message may have gone
+out although the answer was lost, and then the draft can no longer be saved. A draft opens here again from the list.
 -}
 
 import Api
@@ -13,6 +14,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
@@ -35,6 +37,8 @@ import RouteTitle
 import Ui exposing (Effect(..))
 
 
+{-| `written` is the draft as this page last saved it.
+-}
 type alias Model =
     { draftId : Maybe Int
     , students : List Int
@@ -51,14 +55,15 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , sent : Maybe Message
     , busy : Bool
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , theirs : Maybe Message
-    , keys : Api.Keys
+    , written : Maybe String
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotChoices (Result Api.Failure Choices)
+    = GotChoices (Result Remote.Problem Choices)
     | RetryChoices
     | RetryCount
     | LoadAgain
@@ -68,14 +73,14 @@ type Msg
     | BodyMsg MarkdownEditor.Msg
     | BodyNbMsg MarkdownEditor.Msg
     | TreeMsg (TreeSelect.Msg String)
-    | GotCount String (Result Api.Failure Count)
+    | GotCount String (Result Remote.Problem Count)
     | SaveClicked
     | SendClicked
     | DialogMsg ConfirmDialog.Msg
     | ConfirmSend
     | CancelSend
-    | Saved Bool (Result Api.Failure Message)
-    | Sent (Result Api.Failure Message)
+    | Saved Bool (KlarApi.Reply Message)
+    | Sent (KlarApi.Reply Message)
 
 
 {-| A new message, or the draft that was opened. `preset` names audience nodes to start with.
@@ -106,7 +111,8 @@ init context nonce draft students =
       , busy = False
       , failure = Nothing
       , theirs = Nothing
-      , keys = Api.initKeys nonce
+      , written = Nothing
+      , keys = KlarApi.keys nonce
       }
     , loadChoices context
     )
@@ -253,12 +259,10 @@ askCount context model =
 
     else
         ( { model | count = Remote.Loading, counted = key }
-        , Api.request
+        , Api.query
             { language = Context.language context.settings
-            , method = "POST"
             , path = "/api/messages/audience-count"
-            , key = "count"
-            , body = Just (Encode.object [ ( "audience", Encode.list (\n -> Encode.object [ ( "kind", Encode.string n.kind ), ( "id", Encode.int n.id ) ]) nodes ) ])
+            , body = Encode.object [ ( "audience", Encode.list (\n -> Encode.object [ ( "kind", Encode.string n.kind ), ( "id", Encode.int n.id ) ]) nodes ) ]
             , decoder = Messages.countDecoder
             , toMsg = GotCount key
             }
@@ -389,34 +393,32 @@ update context msg model =
         ConfirmSend ->
             let
                 ( next, cmd, effect ) =
-                    save context True model
+                    case model.draftId of
+                        Just id ->
+                            if not model.busy && model.written == Just (draftText model) then
+                                send context id model
+
+                            else
+                                save context True model
+
+                        Nothing ->
+                            save context True model
             in
             ( { next | dialog = ConfirmDialog.setBusy next.dialog }, cmd, effect )
 
-        Saved thenSend result ->
+        Saved thenSend reply ->
+            let
+                ( settledKeys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok saved ->
                     let
                         settled =
-                            { model | draftId = Just saved.row.id, version = saved.row.version, keys = Api.settleKey result model.keys, failure = Nothing }
+                            { model | draftId = Just saved.row.id, version = saved.row.version, keys = settledKeys, failure = Nothing }
                     in
                     if thenSend then
-                        let
-                            ( key, keys ) =
-                                Api.takeKey settled.keys
-                        in
-                        ( { settled | keys = keys }
-                        , Api.request
-                            { language = Context.language context.settings
-                            , method = "POST"
-                            , path = "/api/messages/" ++ String.fromInt saved.row.id ++ "/send"
-                            , key = key
-                            , body = Just (Encode.object [])
-                            , decoder = Messages.messageDecoder
-                            , toMsg = Sent
-                            }
-                        , NoEffect
-                        )
+                        send context saved.row.id settled
 
                     else
                         ( { settled | busy = False }
@@ -425,12 +427,16 @@ update context msg model =
                         )
 
                 Err failure ->
-                    failed model failure
+                    failed { model | keys = settledKeys, written = Nothing } failure
 
-        Sent result ->
+        Sent reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok sent ->
-                    ( { model | busy = False, sent = Just sent, keys = Api.settleKey result model.keys }
+                    ( { model | busy = False, sent = Just sent, keys = keys }
                     , Cmd.none
                     , GoToAnnounce (Route.href (Route.MessageDetail sent.row.id))
                         (text locale "Meldingen er sendt" "Message sent")
@@ -438,23 +444,57 @@ update context msg model =
                     )
 
                 Err failure ->
-                    failed model failure
+                    failed { model | keys = keys } failure
 
 
-failed : Model -> Api.Failure -> ( Model, Cmd Msg, Effect )
+failed : Model -> Remote.Problem -> ( Model, Cmd Msg, Effect )
 failed model failure =
     let
         ( dialog, cmd ) =
             ConfirmDialog.close model.dialog
     in
-    ( { model | busy = False, failure = Just failure, theirs = Api.current Messages.messageDecoder failure, dialog = dialog, keys = Api.settleKey (Err failure) model.keys }
+    ( { model | busy = False, failure = Just failure, theirs = Api.current Messages.messageDecoder failure, dialog = dialog }
     , Cmd.map DialogMsg cmd
-    , if failure.status == 401 then
-        Unauthorized
-
-      else
-        NoEffect
+    , Ui.ended (Err failure)
     )
+
+
+{-| The draft in the form as one text, to tell whether it is still the one that was saved.
+-}
+draftText : Model -> String
+draftText model =
+    Encode.encode 0 (draftOf 0 model)
+
+
+draftOf : Int -> Model -> Encode.Value
+draftOf version model =
+    Messages.draftBody
+        { version = version
+        , subject = model.subject
+        , body = MarkdownEditor.value model.body
+        , subjectNb = model.subjectNb
+        , bodyNb = MarkdownEditor.value model.bodyNb
+        , audience = currentAudience model
+        }
+
+
+{-| Send the draft that was saved. Its version goes with it, so what somebody else wrote since is not sent.
+-}
+send : Context -> Int -> Model -> ( Model, Cmd Msg, Effect )
+send context id model =
+    let
+        ( keys, sending ) =
+            Api.write
+                { language = Context.language context.settings
+                , method = "POST"
+                , path = "/api/messages/" ++ String.fromInt id ++ "/send"
+                , body = Just (Encode.object [ ( "version", Encode.int model.version ) ])
+                , decoder = Messages.messageDecoder
+                , toMsg = Sent
+                }
+                model.keys
+    in
+    ( { model | busy = True, keys = keys, failure = Nothing }, sending, NoEffect )
 
 
 save : Context -> Bool -> Model -> ( Model, Cmd Msg, Effect )
@@ -464,9 +504,6 @@ save context thenSend model =
 
     else
         let
-            ( key, keys ) =
-                Api.takeKey model.keys
-
             ( method, path ) =
                 case model.draftId of
                     Just id ->
@@ -474,29 +511,19 @@ save context thenSend model =
 
                     Nothing ->
                         ( "POST", "/api/messages" )
+
+            ( keys, sending ) =
+                Api.write
+                    { language = Context.language context.settings
+                    , method = method
+                    , path = path
+                    , body = Just (draftOf model.version model)
+                    , decoder = Messages.messageDecoder
+                    , toMsg = Saved thenSend
+                    }
+                    model.keys
         in
-        ( { model | busy = True, keys = keys, failure = Nothing }
-        , Api.request
-            { language = Context.language context.settings
-            , method = method
-            , path = path
-            , key = key
-            , body =
-                Just
-                    (Messages.draftBody
-                        { version = model.version
-                        , subject = model.subject
-                        , body = MarkdownEditor.value model.body
-                        , subjectNb = model.subjectNb
-                        , bodyNb = MarkdownEditor.value model.bodyNb
-                        , audience = currentAudience model
-                        }
-                    )
-            , decoder = Messages.messageDecoder
-            , toMsg = Saved thenSend
-            }
-        , NoEffect
-        )
+        ( { model | busy = True, keys = keys, failure = Nothing, written = Just (draftText model) }, sending, NoEffect )
 
 
 countSentence : Locale -> Remote Count -> String
@@ -542,7 +569,7 @@ view context model =
             }
         , case model.failure of
             Just failure ->
-                if failure.status == 422 then
+                if Remote.kind failure == Remote.validation then
                     Html.text ""
 
                 else

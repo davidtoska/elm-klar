@@ -18,7 +18,7 @@ module Page.EmployeeEdit exposing (Contact, ContactFields, Fields, Model, Msg, V
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Employee exposing (Detail)
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -29,6 +29,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -147,7 +148,7 @@ type alias Model =
     { id : Int
     , source : Remote Detail
     , form : Form.State ()
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , conflict : Maybe Conflict
     , resolver : ConflictResolver.State
     , pending : PendingChanges.Model
@@ -162,10 +163,10 @@ type alias Conflict =
 
 type Msg
     = FormMsg Form.Msg
-    | GotDetail (Result Failure Detail)
+    | GotDetail (Result Remote.Problem Detail)
     | Save
-    | Replied Submission.Ticket (Result Failure Detail)
-    | GotTheirs (Result Failure Detail)
+    | Replied Submission.Ticket (KlarApi.Reply Detail)
+    | GotTheirs (Result Remote.Problem Detail)
     | Reload
     | ResolverMsg ConflictResolver.Msg
     | ApplyMerge (List ( String, Maybe String ))
@@ -179,16 +180,16 @@ init ctx id =
     ( { id = id
       , source = Remote.Loading
       , form = Form.init form
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "employee"
       , conflict = Nothing
       , resolver = ConflictResolver.init "employee-conflict"
-      , pending = PendingChanges.init
+      , pending = PendingChanges.init ctx
       }
     , Cmd.batch [ load ctx id GotDetail, Cmd.map PendingMsg (PendingChanges.load ctx id) ]
     )
 
 
-load : Context -> Int -> (Result Failure Detail -> Msg) -> Cmd Msg
+load : Context -> Int -> (Result Remote.Problem Detail -> Msg) -> Cmd Msg
 load ctx id toMsg =
     Api.get (Ui.lang ctx) ("/api/employees/" ++ String.fromInt id) Api.Employee.detailDecoder toMsg
 
@@ -415,7 +416,7 @@ update ctx msg model =
                     ( { model | source = Remote.Loaded detail, conflict = Nothing, form = fill detail model.form }, Cmd.none, False )
 
                 Err failure ->
-                    ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, Ui.expired result )
+                    ( { model | source = Remote.Failed failure }, Cmd.none, Ui.expired result )
 
         Reload ->
             ( { model | source = Remote.Loading }, load ctx model.id GotDetail, False )
@@ -428,31 +429,31 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 outcome =
-                    result |> Result.map (\_ -> Ui.t ctx C.savedDetails) |> Result.mapError (chooseAbove ctx >> Api.toSubmission)
+                    result |> Result.map (\_ -> Ui.t ctx C.savedDetails) |> Result.mapError (chooseAbove ctx >> KlarApi.submissionError)
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
             in
             case result of
                 Ok detail ->
-                    ( { model | form = fill detail state, source = Remote.Loaded detail, writes = writes, conflict = Nothing }
+                    ( { model | form = fill detail state, source = Remote.Loaded detail, keys = keys, conflict = Nothing }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Nav.pushUrl ctx.key (Route.toPath (Route.Employee detail.employee.id)) ]
                     , False
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if isConflict failure then
                         case Remote.toMaybe model.source of
                             Just detail ->
                                 ( { model
                                     | form = state
-                                    , writes = writes
+                                    , keys = keys
                                     , conflict = Just { yours = ofForm detail model.form, theirs = Remote.Loading }
                                     , resolver = ConflictResolver.reset model.resolver
                                   }
@@ -462,15 +463,15 @@ update ctx msg model =
                                 )
 
                             Nothing ->
-                                ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, False )
+                                ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, False )
 
                     else
-                        ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
+                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Ui.expired result )
 
         GotTheirs result ->
             case model.conflict of
                 Just conflict ->
-                    ( { model | conflict = Just { conflict | theirs = Ui.settle conflict.theirs result } }, Cmd.none, Ui.expired result )
+                    ( { model | conflict = Just { conflict | theirs = Remote.settle conflict.theirs result } }, Cmd.none, Ui.expired result )
 
                 Nothing ->
                     ( model, Cmd.none, False )
@@ -534,13 +535,20 @@ update ctx msg model =
 
 {-| By the button of a refused save: where the choice between the two versions is.
 -}
-chooseAbove : Context -> Failure -> Failure
+chooseAbove : Context -> Remote.Problem -> Remote.Problem
 chooseAbove ctx failure =
-    if failure.status == 409 then
-        { failure | message = Ui.t ctx C.conflictAbove }
+    if isConflict failure then
+        Remote.withDetail (Ui.t ctx C.conflictAbove) failure
 
     else
         failure
+
+
+{-| Somebody else saved first. A refused `Idempotency-Key` is a 409 as well, and is not.
+-}
+isConflict : Remote.Problem -> Bool
+isConflict failure =
+    KlarApi.code failure == "conflict"
 
 
 {-| One write per press: nothing is sent while a save is on its way.
@@ -561,14 +569,15 @@ save ctx detail version model =
                     payload =
                         body detail version request.values
 
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed "employee" payload model.writes
+                    ( keys, cmd ) =
+                        Api.write (Ui.lang ctx)
+                            { method = "PUT", url = "/api/employees/" ++ String.fromInt model.id, body = Just payload }
+                            Api.Employee.detailDecoder
+                            (Replied request.ticket)
+                            model.keys
                 in
-                ( { model | form = attempt.state, writes = writes, conflict = Nothing }
-                , Cmd.batch
-                    [ Cmd.map FormMsg attempt.cmd
-                    , Api.send (Ui.lang ctx) "PUT" ("/api/employees/" ++ String.fromInt model.id) key payload Api.Employee.detailDecoder (Replied request.ticket)
-                    ]
+                ( { model | form = attempt.state, keys = keys, conflict = Nothing }
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ]
                 , False
                 )
 

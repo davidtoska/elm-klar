@@ -5,7 +5,7 @@ depot, and the grouping. The query lives in the address: a control that changes 
 address and the page reads it back when it is entered, so the screen can be linked and reloaded.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy.Reports as Words
 import Html exposing (Html)
@@ -32,7 +32,7 @@ type alias State =
 type Msg
     = RangeMsg DateRangePicker.Msg
     | DepotMsg (Select.Msg Int)
-    | GotDepots (Result Failure (List Api.Depot))
+    | GotDepots (Result Remote.Problem (List Api.Depot))
 
 
 init : String -> State
@@ -110,7 +110,7 @@ query frame =
 
 
 type alias Step =
-    { state : State, cmd : Cmd Msg, changed : Maybe Frame, failed : Maybe Failure }
+    { state : State, cmd : Cmd Msg, changed : Maybe Frame, failed : Maybe Remote.Problem }
 
 
 {-| A step: the new state and the frame to go to when a control changed it, and a failure of the depot list.
@@ -163,7 +163,7 @@ update msg state =
             }
 
         GotDepots result ->
-            { state = { state | depots = Remote.settle state.depots (Result.mapError Api.failureProblem result) }
+            { state = { state | depots = Remote.settle state.depots result }
             , cmd = Cmd.none
             , changed = Nothing
             , failed =

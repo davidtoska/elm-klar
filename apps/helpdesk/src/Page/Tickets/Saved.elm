@@ -5,11 +5,11 @@ module Page.Tickets.Saved exposing (ViewRow, localAddress, systemName, toSavedVi
 
 import Api
 import Api.Tickets exposing (Ticket)
-import Context exposing (Context)
 import Copy.Names as Names
 import Dict
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
@@ -118,15 +118,12 @@ viewsDecoder =
         )
 
 
-writeView : Context -> Remote (List ViewRow) -> Int -> List (Rule.Field Ticket) -> (Result Api.Failure () -> msg) -> Int -> SavedViews.Change -> Cmd msg
-writeView context viewRows writes fs written index change =
+{-| The write of one change to the saved views. A change of a view that is no longer in the list sends
+nothing.
+-}
+writeView : Locale -> Remote (List ViewRow) -> List (Rule.Field Ticket) -> (KlarApi.Reply () -> msg) -> SavedViews.Change -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+writeView l viewRows fs written change state =
     let
-        l =
-            Context.locale context
-
-        key =
-            context.keySeed ++ "-view-" ++ String.fromInt (writes + index)
-
         rows =
             Remote.withDefault [] viewRows
 
@@ -142,15 +139,15 @@ writeView context viewRows writes fs written index change =
     in
     case change of
         SavedViews.Created view_ ->
-            Api.write l "POST" key "/api/views" (body view_ { version = 1, pinned = False }) (D.succeed ()) written
+            Api.write l { method = "POST", url = "/api/views", body = Just (body view_ { version = 1, pinned = False }) } Api.empty written state
 
         SavedViews.Updated view_ ->
             case view_.key |> Maybe.andThen (\k -> List.head (List.filter (\row -> row.key == k) rows)) of
                 Just row ->
-                    Api.write l "PUT" key ("/api/views/" ++ row.key) (body view_ row) (D.succeed ()) written
+                    Api.write l { method = "PUT", url = "/api/views/" ++ row.key, body = Just (body view_ row) } Api.empty written state
 
                 Nothing ->
-                    Cmd.none
+                    ( state, Cmd.none )
 
         SavedViews.Deleted viewKey ->
-            Api.write l "DELETE" key ("/api/views/" ++ viewKey) E.null (D.succeed ()) written
+            Api.write l { method = "DELETE", url = "/api/views/" ++ viewKey, body = Nothing } Api.empty written state

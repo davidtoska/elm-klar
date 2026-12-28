@@ -144,6 +144,9 @@ func (s *Server) markNotifications(c *Ctx, column, summary string) (any, error) 
 		return nil, err
 	}
 	n, _ := res.RowsAffected()
+	if n == 0 {
+		return asItIs(c, map[string]any{"changed": 0, "unread": unreadItems(c.DB, c.User.ID)}, nil)
+	}
 	if err = c.Audit("notification."+strings.TrimSuffix(column, "_at"), "notification", c.User.ID, summary, request(c)); err != nil {
 		return nil, err
 	}
@@ -200,6 +203,17 @@ func (s *Server) putNotificationSettings(c *Ctx) (any, error) {
 	}
 	if len(bad) > 0 {
 		return nil, invalid(c, bad)
+	}
+	now, err := notificationSettings(c.DB, c.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	same := true
+	for k, on := range in {
+		same = same && now[k] == on
+	}
+	if same {
+		return asItIs(c, now, nil)
 	}
 	for k, on := range in {
 		v := 0

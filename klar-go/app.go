@@ -85,18 +85,6 @@ type Config[U Account] struct {
 	// this answer, and the token is the HttpOnly cookie's secret.
 	Session func(c *Ctx[U]) (any, error)
 
-	// Language answers the language a signed-in user has chosen in the application, "en" or
-	// "nb"; "" (or any other text) leaves the choice to the Accept-Language header, which a
-	// browser always sends. It holds for Ctx.Say, Fail, Fields and every error, and is named
-	// in the answer's Content-Language. It is asked on each request with a session, right
-	// after LoadUser (so c.User is the user LoadUser gave, and Config.Tenant has not run),
-	// and by Ctx.SignIn for the new user; let LoadUser read the choice with the user. A
-	// request without a user (a Public route, a failed sign-in) follows the header. Nil
-	// always follows the header.
-	//
-	//	Language: func(c *klar.Ctx[*User]) string { return c.User.Language },
-	Language func(c *Ctx[U]) string
-
 	// PermissionName is what people call a permission, in English and Norwegian, for the 403
 	// of a route's permission and of Ctx.Require: "Your role may not do this. It needs the
 	// permission \"Close tickets\"." Nil, or an empty name, leaves the second sentence out;
@@ -250,6 +238,8 @@ type App[U Account] struct {
 	db     *sql.DB
 	mux    *http.ServeMux
 	routes []Route
+
+	preferences map[string][]string // the keys ServePreferences serves and their values; nil without it
 
 	handler http.Handler // serve, inside Config.Wrap
 	files   clientFiles

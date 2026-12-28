@@ -15,6 +15,7 @@ import Copy.School as School
 import Html exposing (Html)
 import Json.Decode as Decode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as Conflict
@@ -48,18 +49,18 @@ type alias Model =
     , departments : Remote (List Department)
     , found : Remote (List (Select.Option Int))
     , searched : String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotCourse (Result Api.Failure Course)
-    | GotDepartments (Result Api.Failure (List Department))
-    | GotFound String (Result Api.Failure (List (Select.Option Int)))
+    = GotCourse (Result Remote.Problem Course)
+    | GotDepartments (Result Remote.Problem (List Department))
+    | GotFound String (Result Remote.Problem (List (Select.Option Int)))
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Course)
-    | GotLatest (Result Api.Failure Course)
+    | Saved Submission.Ticket (KlarApi.Reply Course)
+    | GotLatest (Result Remote.Problem Course)
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
     | Reload
@@ -76,7 +77,7 @@ init context nonce id =
       , departments = Remote.Loading
       , found = Remote.Loading
       , searched = ""
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , Cmd.batch
         [ loadDepartments context
@@ -110,7 +111,7 @@ loadCourse context id =
     loadWith context id GotCourse
 
 
-loadWith : Context -> Int -> (Result Api.Failure Course -> Msg) -> Cmd Msg
+loadWith : Context -> Int -> (Result Remote.Problem Course -> Msg) -> Cmd Msg
 loadWith context id toMsg =
     Ui.get context.settings ("/api/courses/" ++ String.fromInt id) Api.Catalogue.courseDecoder toMsg
 
@@ -153,15 +154,6 @@ withNames : Course -> Form.State () -> Form.State ()
 withNames course state =
     List.map2 (\row p -> Form.setOption row.course (Select.option p.courseId (p.code ++ " " ++ p.title))) (Spec.prerequisiteRowFields state) course.prerequisites
         |> List.foldl identity state
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -237,41 +229,43 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method =
+                                if model.id == Nothing then
+                                    "POST"
 
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method =
-                            if model.id == Nothing then
-                                "POST"
-
-                            else
-                                "PUT"
-                        , path = model.id |> Maybe.map (\n -> "/api/courses/" ++ String.fromInt n) |> Maybe.withDefault "/api/courses"
-                        , key = key
-                        , body = Just (Spec.encode (Remote.toMaybe model.base |> Maybe.map .version |> Maybe.withDefault 0) r.values)
-                        , decoder = Api.Catalogue.courseDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                                else
+                                    "PUT"
+                            , path = model.id |> Maybe.map (\n -> "/api/courses/" ++ String.fromInt n) |> Maybe.withDefault "/api/courses"
+                            , body = Just (Spec.encode (Remote.toMaybe model.base |> Maybe.map .version |> Maybe.withDefault 0) r.values)
+                            , decoder = Api.Catalogue.courseDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.keys
             in
             if busy then
                 ( model, Cmd.none, NoEffect )
 
             else
                 ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok course ->
@@ -281,14 +275,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         ( { settled | latest = Remote.refresh model.latest, conflict = Conflict.reset model.conflict }
                         , Cmd.batch [ Cmd.map FormMsg cmd, model.id |> Maybe.map (\n -> loadWith context n GotLatest) |> Maybe.withDefault Cmd.none ]
                         , NoEffect
                         )
 
                     else
-                        ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                        ( settled, Cmd.map FormMsg cmd, Ui.ended result )
 
         GotLatest result ->
             let

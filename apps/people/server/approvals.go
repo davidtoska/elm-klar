@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"time"
 )
 
@@ -317,13 +316,6 @@ func clearChain(db DB, request int64) error {
 		return err
 	}
 	_, err := db.Exec(`DELETE FROM approval_steps WHERE subject='leave' AND subject_id=?`, request)
-	return err
-}
-
-// notify writes one notification row; the notification centre (S16) reads them.
-func notify(db DB, employee int64, kind string, params map[string]any, entity string, entityID int64, now string) error {
-	raw, _ := json.Marshal(params)
-	_, err := db.Exec(`INSERT INTO notifications(employee_id,kind,params,entity,entity_id,created_at) VALUES(?,?,?,?,?,?)`, employee, kind, string(raw), entity, entityID, now)
 	return err
 }
 

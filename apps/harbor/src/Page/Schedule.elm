@@ -7,7 +7,7 @@ why. The dialog is the same command without a gesture. The day, the span and the
 the address.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Api.Schedule as Schedule
 import Context exposing (Context)
@@ -31,6 +31,7 @@ import Page.ScheduleModel as Model exposing (Draft, Msg(..), Sent, Span(..), act
 import Page.ScheduleView
 import Route
 import Time
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -45,7 +46,7 @@ type Out
     = Stay
     | Replace String
     | Open String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -254,11 +255,11 @@ update ctx scope msg model =
                         )
 
                     Err failure ->
-                        signedOutOr failure ( { model | plan = Remote.settle model.plan (Err (Api.failureProblem failure)), saving = Nothing, focusNext = Nothing }, Cmd.none, Stay )
+                        signedOutOr failure ( { model | plan = Remote.settle model.plan (Err failure), saving = Nothing, focusNext = Nothing }, Cmd.none, Stay )
 
         DotsCame path result ->
             ( if path == Schedule.planPath (Calendar.visibleRange model.calendar) then
-                { model | dots = Remote.settle model.dots (result |> Result.map .bookings |> Result.mapError Api.failureProblem) }
+                { model | dots = Remote.settle model.dots (result |> Result.map .bookings) }
 
               else
                 model
@@ -269,7 +270,7 @@ update ctx scope msg model =
         BacklogCame result ->
             case result of
                 Err failure ->
-                    signedOutOr failure ( { model | backlog = Remote.settle model.backlog (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                    signedOutOr failure ( { model | backlog = Remote.settle model.backlog (Err failure) }, Cmd.none, Stay )
 
                 Ok waiting ->
                     ( { model
@@ -380,7 +381,7 @@ update ctx scope msg model =
             submit ctx scope ScheduleForm.cancel (always "unbook") model
 
         Decided sent result ->
-            decided ctx scope sent result model
+            decided ctx scope sent result { model | wish = Wish.settle result model.wish }
 
         ToastMsg inner ->
             Toast.update inner model.toast |> (\( toast, cmd ) -> ( { model | toast = toast }, Cmd.map ToastMsg cmd, Stay ))
@@ -392,18 +393,20 @@ update ctx scope msg model =
             ( { model | dots = Remote.refresh model.dots, backlog = Remote.refresh model.backlog }, Cmd.batch [ getDots scope model, getBacklog scope ], Stay )
 
 
-signedOutOr : Failure -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
+signedOutOr : Remote.Problem -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
 signedOutOr failure ( model, cmd, out ) =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         ( model, cmd, SignedOut failure )
 
     else
         ( model, cmd, out )
 
 
+{-| What is asked for in a dialog that is opened again is another wish, on the plan as it is now.
+-}
 openDialog : String -> ScheduleForm.Model -> Model -> ( Model, Cmd Msg, Out )
 openDialog from form model =
-    Modal.open from model.modal |> (\( modal, cmd ) -> ( { model | modal = modal, form = Just form }, Cmd.map ModalMsg cmd, Stay ))
+    Modal.open from model.modal |> (\( modal, cmd ) -> ( { model | modal = modal, form = Just form, wish = Wish.next model.wish }, Cmd.map ModalMsg cmd, Stay ))
 
 
 closeDialog : Model -> ( Model, Cmd Msg )
@@ -482,7 +485,7 @@ place : Context -> (String -> String) -> String -> Int -> Draft -> Model -> ( Mo
 place ctx scope name revision draft model =
     case draft.when of
         TimeGrid.Timed when ->
-            ( { model | saving = Just draft, sequence = model.sequence + 1 }
+            ( { model | saving = Just draft }
             , Schedule.send scope
                 { key = key ctx model
                 , action = name
@@ -499,7 +502,7 @@ place ctx scope name revision draft model =
 
 key : Context -> Model -> String
 key ctx model =
-    ctx.keySeed ++ "-schedule-" ++ String.fromInt model.sequence
+    ctx.keySeed ++ "-schedule-" ++ Wish.number model.wish
 
 
 submit : Context -> (String -> String) -> (Context -> ScheduleForm.Model -> Result ScheduleForm.Model (List ( String, String ))) -> (ScheduleForm.Model -> String) -> Model -> ( Model, Cmd Msg, Out )
@@ -528,10 +531,16 @@ submit ctx scope check name model =
                                         |> List.head
                                         |> Maybe.map (\j -> ( j.title, j.revision ))
                                         |> Maybe.withDefault ( "", 0 )
+
+                        job =
+                            ScheduleForm.jobId form |> Maybe.withDefault ""
+
+                        ( wish, press ) =
+                            Wish.begin job revision model.wish
                     in
-                    ( { model | busy = True, sequence = model.sequence + 1, form = Just { form | errors = Dict.empty } }
+                    ( { model | busy = True, wish = wish, form = Just { form | errors = Dict.empty } }
                     , Schedule.send scope
-                        { key = key ctx model, action = name form, workItem = ScheduleForm.jobId form |> Maybe.withDefault "", revision = revision, fields = fields }
+                        { key = key ctx model, action = name form, workItem = job, revision = press.revision, fields = fields }
                         (Decided { action = name form, title = title, dialog = True })
                     , Stay
                     )
@@ -543,7 +552,7 @@ submit ctx scope check name model =
 {-| The server's answer. After a yes the draft stays until the plan has come again; after a no it is
 gone at once, and the reason is said (in the dialog, or in a toast after a gesture).
 -}
-decided : Context -> (String -> String) -> Sent -> Result Failure Outcome -> Model -> ( Model, Cmd Msg, Out )
+decided : Context -> (String -> String) -> Sent -> Result Remote.Problem Outcome -> Model -> ( Model, Cmd Msg, Out )
 decided ctx scope sent result model =
     let
         locale =
@@ -584,11 +593,11 @@ decided ctx scope sent result model =
         Err failure ->
             let
                 stale =
-                    failure.status == 409
+                    Remote.kind failure == Remote.conflict
 
                 said =
                     if stale then
-                        { failure | message = T.changedElsewhere locale }
+                        Api.problem Remote.conflict { code = "conflict", message = T.changedElsewhere locale, fields = Dict.empty }
 
                     else
                         failure
@@ -611,7 +620,7 @@ decided ctx scope sent result model =
             else
                 let
                     ( toast, toastCmd ) =
-                        Toast.push [ Toast.title (T.refused locale), Toast.message said.message, Toast.tone Theme.Danger, Toast.key "refused", Toast.settings ctx.settings ] model.toast
+                        Toast.push [ Toast.title (T.refused locale), Toast.message (Api.message locale said), Toast.tone Theme.Danger, Toast.key "refused", Toast.settings ctx.settings ] model.toast
                 in
                 signedOutOr failure
                     ( { model | saving = Nothing, toast = toast }

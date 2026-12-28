@@ -7,7 +7,9 @@ alert that nobody has taken (screen 10).
 import Api
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 
 
@@ -30,7 +32,7 @@ type alias Row =
 
 
 type alias Incident =
-    { number : Int, severity : String, status : String, ackedBy : Maybe String }
+    { number : Int, severity : String, status : String, ackedBy : Maybe String, revision : Int }
 
 
 type alias Paging =
@@ -71,11 +73,12 @@ valuesDecoder =
 
 incidentDecoder : D.Decoder Incident
 incidentDecoder =
-    D.map4 Incident
+    D.map5 Incident
         (D.field "number" D.int)
         (D.field "severity" D.string)
         (D.field "status" D.string)
         (D.maybe (D.at [ "ackedBy", "name" ] D.string))
+        (D.field "revision" D.int)
 
 
 pagingDecoder : D.Decoder Paging
@@ -89,23 +92,24 @@ pagingDecoder =
         (D.field "at" Api.moment)
 
 
-get : Locale -> (Result Api.Failure (List Row) -> msg) -> Cmd msg
+get : Locale -> (Result Remote.Problem (List Row) -> msg) -> Cmd msg
 get locale toMsg =
     Api.get locale "/alerts/inbox" (D.list rowDecoder) toMsg
 
 
-ackAlert : Locale -> String -> Int -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
-ackAlert locale key id toMsg =
-    Api.send locale "POST" ("/alerts/" ++ String.fromInt id ++ "/ack") key Nothing (D.succeed [ id ]) toMsg
+ackAlert : Locale -> Int -> (KlarApi.Reply (List Int) -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+ackAlert locale id toMsg =
+    Api.send locale "POST" ("/alerts/" ++ String.fromInt id ++ "/ack") Nothing (D.succeed [ id ]) toMsg
 
 
-{-| Everything of one service, or of one rule; the answer is the events that were taken, which Undo gives back.
+{-| Everything of one service, or of one rule; the answer is the events that were taken, which Undo gives back. The list is
+the events that were on the screen, so that a press after a new alert is not taken for the one before (`Api.seen`).
 -}
-ackMany : Locale -> String -> ( String, E.Value ) -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
-ackMany locale key target toMsg =
-    Api.send locale "POST" "/alerts/ack" key (Just (E.object [ target ])) (D.field "eventIds" (D.list D.int)) toMsg
+ackMany : Locale -> ( String, E.Value ) -> List Int -> (KlarApi.Reply (List Int) -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+ackMany locale target events toMsg =
+    Api.send locale "POST" "/alerts/ack" (Just (E.object [ target, Api.seen (String.join " " (List.map String.fromInt events)) ])) (D.field "eventIds" (D.list D.int)) toMsg
 
 
-ackIncident : Locale -> String -> Int -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
-ackIncident locale key number toMsg =
-    Api.send locale "POST" ("/incidents/" ++ String.fromInt number ++ "/ack") key Nothing (D.succeed []) toMsg
+ackIncident : Locale -> Incident -> (KlarApi.Reply (List Int) -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+ackIncident locale incident toMsg =
+    Api.send locale "POST" ("/incidents/" ++ String.fromInt incident.number ++ "/ack") (Just (E.object [ Api.seen (String.fromInt incident.revision) ])) (D.succeed []) toMsg

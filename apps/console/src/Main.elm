@@ -2,7 +2,7 @@ module Main exposing (main)
 
 {-| Console: the admin console of Fjordbase AS. Main owns the session (`Checking`, `SignedOut`
 or `SignedIn`), the shell, the settings, the toasts and which route is open; the pages live
-behind `Pages`. Every request goes through `Api`.
+behind `Pages`. Every request is made by `Klar.Api` and goes through `Transport`.
 -}
 
 import Api
@@ -13,11 +13,13 @@ import Browser
 import Browser.Events
 import Browser.Navigation as Nav
 import Context exposing (Out(..))
+import Copy
 import Copy.Support as SupportTexts
 import Dict
 import Flags
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard exposing (Change(..))
 import Klar.Menu as Menu
@@ -39,9 +41,10 @@ import Shell.Keys exposing (keyRoute, shortcuts)
 import Shell.Palette as Palette
 import Shell.Types exposing (Auth(..), Model, Msg(..))
 import Shell.View as View
-import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, mayElse, originOf, peopleOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, tokenOf)
+import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, mayElse, originOf, peopleOf, placeOf, recheck, reload, session, signedInAnew, signedInAs, signedOut, slugOf, syncBell, tokenOf)
 import Task
 import Time
+import Transport
 import Url exposing (Url)
 
 
@@ -102,11 +105,15 @@ init raw url key =
       , origin = originOf url
       , query = Route.queryOf url
       , settings = flags.settings
+      , browser = flags.browser
       , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings Nothing Nothing) route
       , navKey = key
       , auth = Checking
       , seed = flags.seed
       , counter = 0
+      , keys = KlarApi.keys flags.seed
+      , resume = Nothing
+      , session = 0
       , zoneKey = "browser"
       , browserZone = Time.utc
       , demoUsers = []
@@ -118,22 +125,14 @@ init raw url key =
       , pages = Pages.init
       , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
       , live = Live.init
-      , bell = Bell.init
+      , bell = Bell.init (KlarApi.keys (flags.seed ++ "-bell"))
       , palette = Palette.init
       , help = ShortcutHelp.init "shortcut-help"
       , shortcuts = Shortcut.init
       , tenantNames = Dict.empty
       }
     , Cmd.batch
-        [ Api.request
-            { locale = Settings.locale flags.settings
-            , method = "GET"
-            , path = "/api/session"
-            , key = ""
-            , body = Nothing
-            , decoder = Api.Session.sessionDecoder
-            , toMsg = GotSession
-            }
+        [ Transport.send (Settings.locale flags.settings) (KlarApi.get "/api/session" Api.Session.sessionDecoder) GotSession
         , Task.map2 Tuple.pair Time.here Time.now |> Task.perform GotTime
         , loadAccept flags.settings route
         ]
@@ -144,15 +143,80 @@ init raw url key =
 -- UPDATE
 
 
-{-| Every message is counted: the count is in the seed of the Idempotency-Keys (`Shell.Wiring.keySeed`).
+{-| Every command is marked with the session it was sent in, and each sign-in is another one, also the same
+person's. What comes back to the pages and the shell from an earlier one is dropped: somebody else may use the
+page now, and must not get their rows, and a late "you are not signed in" is not about the session of today.
 -}
 update : Msg -> Model -> ( Model, Cmd Msg )
-update msg previous =
+update msg model =
+    let
+        ( next, cmd ) =
+            step msg model
+    in
+    ( next, Cmd.map (From next.session) cmd )
+
+
+{-| The answers that belong to the person who asked. The sign-in page, the drawing and the clock do not.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        PagesMsg _ ->
+            True
+
+        BellMsg _ ->
+            True
+
+        PaletteMsg _ ->
+            True
+
+        GotTenantName _ _ ->
+            True
+
+        GotChanges _ ->
+            True
+
+        Rechecked _ ->
+            True
+
+        Reloaded _ _ ->
+            True
+
+        GotStop _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Every message is counted: the count is in the seed of the Idempotency-Keys (`Shell.Wiring.keySeed`).
+-}
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg previous =
     let
         model =
             { previous | counter = previous.counter + 1 }
     in
     case msg of
+        From sent inner ->
+            case ( sent == model.session, inner ) of
+                ( False, GotSignOut reply ) ->
+                    -- it ended a session that is over: whoever is here has signed in since
+                    ( { previous | keys = Tuple.first (KlarApi.settle reply previous.keys) }, Cmd.none )
+
+                ( False, GotSwitch (Err _) ) ->
+                    ( previous, Cmd.none )
+
+                ( False, _ ) ->
+                    if isOfSession inner then
+                        ( previous, Cmd.none )
+
+                    else
+                        step inner previous
+
+                ( True, _ ) ->
+                    step inner previous
+
         ShellMsg inner ->
             let
                 ( shell, cmd, address ) =
@@ -235,50 +299,59 @@ update msg previous =
 
         SwitchTo email ->
             ( model
-            , Api.request
-                { locale = Settings.locale model.settings
-                , method = "POST"
-                , path = "/api/session/switch"
-                , key = "console-" ++ keySeed model ++ "-switch"
-                , body = Just (Encode.object [ ( "email", Encode.string email ) ])
-                , decoder = Api.Session.sessionDecoder
-                , toMsg = GotSwitch
-                }
+            , Transport.send (Settings.locale model.settings)
+                (KlarApi.query "/api/session/switch" (Encode.object [ ( "email", Encode.string email ) ]) Api.Session.sessionDecoder)
+                GotSwitch
             )
 
         GotSwitch (Ok signedIn) ->
-            -- Every page model is dropped: nothing of the earlier person may stay on screen.
-            enterHome signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard }
+            enterHome signedIn { model | resume = Nothing }
 
-        GotSwitch (Err _) ->
-            ( model, Cmd.none )
+        GotSwitch (Err problem) ->
+            if KlarApi.sessionEnded problem then
+                signedOut True model
+
+            else
+                apply (Notify Theme.Danger (Copy.switchFailed (Settings.locale model.settings) (Api.message (Settings.locale model.settings) problem))) ( model, Cmd.none )
 
         Focused ->
             ( model, Cmd.none )
 
-        PreferenceSaved _ ->
-            ( model, Cmd.none )
+        PreferenceSaved reply ->
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
 
         StopViewing ->
-            ( model
-            , Banner.stop (Settings.locale model.settings) ("console-" ++ keySeed model ++ "-stop") GotStop
-            )
+            let
+                ( keys, request ) =
+                    Banner.stop model.keys
+            in
+            ( { model | keys = keys }, Transport.send (Settings.locale model.settings) request GotStop )
 
-        GotStop (Ok tenantId) ->
-            ( model, reload model (Route.Tenant tenantId) )
+        GotStop reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        GotStop (Err failure) ->
-            if failure.status == 401 then
-                signedOut True model
+                settled =
+                    { model | keys = keys }
+            in
+            case result of
+                Ok tenantId ->
+                    ( settled, reload settled (Route.Tenant tenantId) )
 
-            else
-                apply (Notify Theme.Danger (SupportTexts.stopFailed (Settings.locale model.settings))) ( model, Cmd.none )
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
+                        signedOut True settled
+
+                    else
+                        apply (Notify Theme.Danger (SupportTexts.stopFailed (Settings.locale model.settings))) ( settled, Cmd.none )
 
         Reloaded route (Ok signedIn) ->
-            -- start or stop of a view as a member: every page model is dropped
+            -- Start or stop of a view as a member. The keys start afresh too: the end of the view before,
+            -- when its answer was lost, is not the end of the next one, though the request is the same.
             let
                 ( next, cmd ) =
-                    signedInAs signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard, route = route, query = "" }
+                    signedInAnew signedIn { model | keys = KlarApi.keys (keySeed model ++ "-shell"), route = route, query = "" }
             in
             ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href route) ] )
 
@@ -291,12 +364,12 @@ update msg previous =
                     case ( signedIn.impersonation, answered.impersonation ) of
                         ( Just viewing, Nothing ) ->
                             -- the customer switched support access off, a colleague ended it, or the time was up
-                            update (Reloaded (Route.Tenant viewing.tenantId) (Ok answered)) model
+                            step (Reloaded (Route.Tenant viewing.tenantId) (Ok answered)) model
                                 |> apply (Notify Theme.Warning (SupportTexts.sessionOver (Settings.locale model.settings) viewing.tenantName))
 
                         _ ->
                             if signedIn.user.id == answered.user.id && signedIn.secondFactor /= answered.secondFactor then
-                                update (Reloaded model.route (Ok answered)) model
+                                step (Reloaded model.route (Ok answered)) model
 
                             else if signedIn.user.id == answered.user.id && mayElse signedIn answered then
                                 -- another role: the menu, the header and the page follow at once
@@ -312,7 +385,7 @@ update msg previous =
                     ( model, Cmd.none )
 
         Rechecked (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 signedOut True model
 
             else
@@ -359,10 +432,10 @@ update msg previous =
                     ( model, Cmd.none )
 
         GotChanges (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 signedOut True model
 
-            else if failure.code == "mfaRequired" then
+            else if KlarApi.code failure == "mfaRequired" then
                 -- the organisation asks for two-step sign-in now: the page that sets it up is next
                 ( model, recheck model )
 
@@ -401,7 +474,7 @@ update msg previous =
                                 Cmd.none
                             ]
                         )
-                        |> reloadBell first
+                        |> syncBell answer
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -409,7 +482,7 @@ update msg previous =
         BellMsg inner ->
             let
                 ( bell, cmd, outs ) =
-                    Bell.update model.settings (keySeed model) inner model.bell
+                    Bell.update model.settings inner model.bell
             in
             applyAll outs ( { model | bell = bell }, Cmd.map BellMsg cmd )
 
@@ -437,7 +510,7 @@ update msg previous =
                     apply (SetPreference key value) ( model, Cmd.none )
 
                 Palette.StopViewing ->
-                    update StopViewing model
+                    step StopViewing model
 
         HelpMsg inner ->
             let
@@ -470,7 +543,7 @@ update msg previous =
             in
             case ( fired, session model ) of
                 ( Just fire, Just _ ) ->
-                    update fire next
+                    step fire next
 
                 _ ->
                     ( next, Cmd.none )
@@ -516,7 +589,7 @@ update msg previous =
         SignInMsg inner ->
             let
                 ( form, cmd, result ) =
-                    Page.SignIn.update model.settings (keySeed model) inner model.signIn
+                    Page.SignIn.update model.settings inner model.signIn
             in
             case result of
                 Just signedIn ->
@@ -551,20 +624,31 @@ update msg previous =
                     ( { model | provider = provider }, Cmd.map ProviderMsg cmd )
 
         SignOutClicked ->
-            ( model
-            , Api.request
-                { locale = Settings.locale model.settings
-                , method = "DELETE"
-                , path = "/api/session"
-                , key = "console-" ++ keySeed model ++ "-out"
-                , body = Just (Encode.object [])
-                , decoder = Decode.succeed ()
-                , toMsg = GotSignOut
-                }
-            )
+            let
+                ( keys, request ) =
+                    KlarApi.write { method = "DELETE", url = "/api/session", body = Nothing } (Decode.succeed ()) model.keys
+            in
+            ( { model | keys = keys }, Transport.send (Settings.locale model.settings) request GotSignOut )
 
-        GotSignOut _ ->
-            signedOut False model
+        GotSignOut reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys }
+            in
+            case ( result, model.auth ) of
+                ( Err problem, SignedIn _ ) ->
+                    if KlarApi.sessionEnded problem then
+                        signedOut False settled
+
+                    else
+                        -- the cookie still opens the session: the sign-in page would say something else
+                        apply (Notify Theme.Danger (Copy.signOutFailed (Settings.locale model.settings) (Api.message (Settings.locale model.settings) problem))) ( settled, Cmd.none )
+
+                _ ->
+                    signedOut False settled
 
         PagesMsg inner ->
             case session model of

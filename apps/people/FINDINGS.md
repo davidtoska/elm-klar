@@ -20,7 +20,8 @@ The library was improved in three rounds after this app was built. What it answe
    should try `Klar.ServerList` with the filter bar, which owns this.
 4. **No built-in persistence of language, theme and density.** `Settings` holds
    them, the application stores and restores them. Workaround: a `preferences` table
-   and `PUT /api/me/preferences`, applied after sign-in.
+   and `PUT /api/me/preferences`, applied after sign-in. (Closed 27 December: klar-go keeps them, `PUT /api/preferences`,
+   and `Klar.Api.savePreferences` sends them.)
 5. **Built-in strings follow `Settings` only where the component gets
    `X.settings`.** A `Select` without `Select.settings` silently stays English.
    Workaround: every view passes `model.settings`. A klar-lint rule for a missing
@@ -33,7 +34,7 @@ The library was improved in three rounds after this app was built. What it answe
    A declaration is a constant, so its labels cannot follow the language, and a
    `Form.State` made with English labels does not fit a declaration with Norwegian
    ones (the keys are slugs of the labels). Workaround: the declaration is a function
-   of the application's `t` (`Page.EmployeeForm.form`), the state is made on entering
+   of the application's `t` (`Page.EmployeeEdit.form`), the state is made on entering
    the page in the language of that moment, and the language cannot change while a form
    page is open (it is changed on the settings page). `Spec.serverKey` keeps the server
    names stable. A label that takes the language at `Form.bind` would remove this.
@@ -55,6 +56,7 @@ The library was improved in three rounds after this app was built. What it answe
 13. **Idempotency-Key per attempt is the application's job.** `Shared.keyFor` keeps the key of a
     request that got no answer (network, timeout, 5xx) and reuses it for the same body, so the
     server can recognise the repeat; a changed body gets a new key. Nothing in `Form.submit`/`finish` helps.
+    (Closed 27 December: `Klar.Api.write` and `settle` do it.)
 14. **No confirmation on "Cancel request".** `ConfirmDialog` needs an overlay host in the shell;
     the cancel button acts at once (the server only cancels what the person may cancel).
 15. **`Form.bind` takes a `Locale`, not `Settings`**, so every `datePicker` needs its own
@@ -327,6 +329,54 @@ S11b (absence calendar, deputy, CSV). Notes:
   the grid in the last column, so the message above the sheet says the value too.
 - **The Process tab** drew a read-only `WorkflowBuilder` (with its disabled palette) above the stages, so the process stood there
   twice. The builder is gone, the tab is only for those who run checklists, and each stage names who works on it.
+
+## The shared core of the server and the client (27 December 2026)
+
+The preferences, the inbox, the `Idempotency-Key`s and the reading of answers moved to klar-go and `Klar.Api`. What the app did
+wrong before, and does right now:
+
+- **Somebody else in the same tab got the saved views of the one before**, when a session had ended and another person signed in, and
+  when an answer was still on its way at a sign-out. Another person starts from empty pages, and what was asked for in another session
+  is dropped (`Main.elm`). A late 401 no longer ends the next session of the same person. `scripts/browser-persons.test.mjs`.
+- **A grant could be answered as an older one.** Grant (answer lost), taken back by a colleague, Save again: the same key, the old answer,
+  and the grant was not there. A press that sets a state takes a new key each time (`Api.writeAnew`).
+- **A dialog that is opened again is a new wish** and takes new keys (`Klar.Api.newKeys`): the same goal or the same adjustment twice can be meant.
+- **A list of saved views that could not be read said nothing**, and neither did a save that failed. The button says the first, and the
+  second can be tried again (`Page/ListViews.elm`).
+- **A deputy could not be ended after the session had ended**: "End" told the 401 as a notice. It leads to
+  the sign-in page like everywhere else.
+- **A notice belongs to a user in klar-go, and to an employee here.** An employee can be told something before the account exists. Such
+  notices wait in `notifications_waiting` and are delivered when the account is made, in the order of the time they were sent.
+
+- **Done, undone, done again was answered as the first time.** An open key belongs to the same address and body, and stays open when an
+  answer is lost. Approve, undo (answer lost), approve, undo: the page said "Decision undone." and the request stayed approved. The
+  same held for follow-ups, a last day, a deputy, a day off, a scheduled change that was cancelled, a pay round that was sent back and
+  a review cycle's next phase. A step now carries the `event` or the `version` the person saw, or the dialog takes new keys at each
+  opening. New keys alone would be wrong for the two steps that go on from wherever they are: a page that is behind would skip a phase
+  of a review cycle or answer the next round of a checklist. Those say which phase or step they are about, and the server refuses another.
+- **A save of the views by HR took the default from others**, because every row got a new id. A view keeps its id now (`server/views.go`).
+- **The settings page went back on a choice made in the palette**: its three fields kept what they had, and the next change of one of them
+  sent all three. They follow what holds.
+- **The address of the one before stood in the sign-in form** after a sign-out, and **a demo switch that failed threw the person out** to the
+  sign-in page. Both are gone.
+- `Page/EmployeeForm.elm` was imported by nothing and did not compile, and is deleted; `Page/EmployeeEdit.elm` has its work. So are 20
+  unused imports.
+
+- **A one-time password was in the database in clear text for a day**, in the stored answer that a repeat gets. The two routes that make one
+  call `NoReplay`, and the page tells a lost answer in words (`Page/Users.elm`, `server/password_test.go`).
+- **A mark or a dismissal that failed made the inbox look old** ("Refresh failed"), though nothing was read. The list stays as it was, and an
+  alert in the bell says that the notifications were not changed, or, without an answer, that it is not certain.
+- **A save answered after its form was left** marked the next form of the same kind as saved and left it, so what was typed there was lost without a
+  question. An answer to a page that was left is dropped now (`Main.answered`,
+  `browser-persons.test.mjs`).
+- In a fresh demo database today's notice stood below older ones in the bell: the sick leave was seeded before the notices.
+- **Somebody who never chose a language got that of the one before** at the same machine, and the look too. They get the browser's.
+- **A press repeated after a lost answer was a second change** for grants, a department's move and saved views: one more row in the log, and a
+  raised version of the department. The handler looks first (`req.asItIs`, `server/pressed_twice_test.go`). The log counts only the grants
+  that were different.
+
+Not closed: a leave form that stays open after a lost answer, while the same request is cancelled in another tab, gets the old
+answer when it is saved again; the page of the request then shows it as cancelled.
 
 ## KLAR GAPs in the code
 

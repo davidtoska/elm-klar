@@ -4,11 +4,11 @@ module Api.Organization exposing (Organization, Site, addSite, decoder, fetch, s
 `PATCH api/sites/<id>`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.People exposing (Hour)
-import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -42,17 +42,21 @@ siteDecoder =
         (Decode.field "version" Decode.int)
 
 
-fetch : (Result Failure Organization -> msg) -> Cmd msg
+fetch : (Result Problem Organization -> msg) -> Cmd msg
 fetch =
-    Api.call { method = "GET", path = "api/org", key = Nothing, body = Nothing } (Decode.field "item" decoder)
+    Api.get
+        "api/org"
+        (Decode.field "item" decoder)
 
 
-sites : (Result Failure (List Site) -> msg) -> Cmd msg
+sites : (Result Problem (List Site) -> msg) -> Cmd msg
 sites =
-    Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing } (Decode.field "items" (Decode.list siteDecoder))
+    Api.get
+        "api/sites"
+        (Decode.field "items" (Decode.list siteDecoder))
 
 
-save : Organization -> Request Organization
+save : Organization -> Api.Write Organization
 save org =
     { method = "PUT"
     , path = "api/org"
@@ -66,7 +70,7 @@ save org =
     }
 
 
-saveSite : Site -> Request Site
+saveSite : Site -> Api.Write Site
 saveSite site =
     { method = "PATCH"
     , path = Builder.relative [ "api", "sites", site.id ] []
@@ -77,7 +81,7 @@ saveSite site =
 
 {-| A new site: the server gives it its id.
 -}
-addSite : Site -> Request Site
+addSite : Site -> Api.Write Site
 addSite site =
     { method = "POST"
     , path = "api/sites"

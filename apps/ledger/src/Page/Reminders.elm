@@ -5,7 +5,6 @@ reminder. Whoever may send ticks them, sees how many and what the fees come to, 
 answer lists the letters to print. `?ids=1,2` (from the invoices) shows those only, ticked.
 -}
 
-import Api
 import Api.Invoices
 import Api.Reminders exposing (Candidate, Run)
 import Context exposing (Context)
@@ -15,6 +14,7 @@ import Copy.Reminders as R
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -56,14 +56,15 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , run : Maybe Run
     , letters : Table.State Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Candidate)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Candidate))
-    | GotCompany (Result Api.Failure Api.Invoices.Company)
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Candidate))
+    | GotCompany (Result Remote.Problem Api.Invoices.Company)
     | LevelChosen String
     | ShowAll
     | Ask
@@ -71,7 +72,7 @@ type Msg
     | Confirm
     | Cancel
     | ConfirmMsg ConfirmDialog.Msg
-    | Sent (Result Api.Failure Run)
+    | Sent (KlarApi.Reply Run)
     | DismissRun
     | LettersMsg Table.Msg
 
@@ -87,7 +88,8 @@ init seed =
     , confirm = ConfirmDialog.init "reminder-dialog"
     , run = Nothing
     , letters = Table.init "reminder-letters"
-    , keys = Api.initKeys (seed ++ "-reminders")
+    , keys = KlarApi.keys (seed ++ "-reminders")
+    , openings = KlarApi.keys (seed ++ "-reminders")
     }
 
 
@@ -213,10 +215,13 @@ update settings msg model =
 
         Ask ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     ConfirmDialog.open "reminder-send" (ConfirmDialog.clearFailure model.confirm)
             in
-            ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
+            ( { model | confirm = dialog, keys = keys, openings = openings }, Cmd.map ConfirmMsg cmd, NoEffect )
 
         Cancel ->
             if ConfirmDialog.isBusy model.confirm then
@@ -235,31 +240,25 @@ update settings msg model =
             case ( ConfirmDialog.isBusy model.confirm, MoneyInput.problem (feeAttributes settings model.company) model.fee, target model ) of
                 ( False, Nothing, Just wanted ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
                         fee =
                             MoneyInput.value model.fee |> Maybe.map Money.toMinor |> Maybe.withDefault 0
+
+                        ( keys, send ) =
+                            Ui.write (Settings.locale settings)
+                                { method = "POST", url = "/api/reminders/runs", body = Just (Encode.object (( "fee", Encode.int fee ) :: wanted.body)) }
+                                Api.Reminders.runDecoder
+                                Sent
+                                model.keys
                     in
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                    , Api.requestIn (Settings.locale settings)
-                        { method = "POST"
-                        , path = "/api/reminders/runs"
-                        , key = key
-                        , body = Just (Encode.object (( "fee", Encode.int fee ) :: wanted.body))
-                        , decoder = Api.Reminders.runDecoder
-                        , toMsg = Sent
-                        }
-                    , NoEffect
-                    )
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, send, NoEffect )
 
                 _ ->
                     ( { model | fee = MoneyInput.touch model.fee }, Cmd.none, NoEffect )
 
-        Sent result ->
+        Sent reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok run ->
@@ -276,7 +275,7 @@ update settings msg model =
                     ( refreshed, Cmd.batch [ closeCmd, Cmd.map ListMsg cleared.cmd, listCmd ], effect )
 
                 Err failure ->
-                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
         DismissRun ->
             ( { model | run = Nothing }, Cmd.none, NoEffect )

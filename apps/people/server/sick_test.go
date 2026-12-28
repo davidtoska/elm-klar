@@ -140,7 +140,7 @@ func TestManagerRegistersForReport(t *testing.T) {
 	if body["employeeId"] != float64(20) || body["registeredByName"] != "Henrik Solberg" {
 		t.Errorf("registered: %v", body)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=20 AND kind='leave.registered' AND entity_id=?`, id); n != 1 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=20 AND kind='leave.registered' AND entity_id=?`, id); n != 1 {
 		t.Errorf("%d notifications to the person", n)
 	}
 	if sp := spell(t, r.manager, id); sp["canReturn"] != true {

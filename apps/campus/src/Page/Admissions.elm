@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Icon as Icon
@@ -61,19 +62,19 @@ type alias Model =
     , detail : Detail.Model
     , moved : Maybe Int
     , places : Places.Model
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotIntakes (Result Api.Failure Intakes)
-    | GotBoard Int (Result Api.Failure Board)
+    = GotIntakes (Result Remote.Problem Intakes)
+    | GotBoard Int (Result Remote.Problem Board)
     | Reload
     | YearMsg (Select.Msg Int)
     | LevelMsg (Select.Msg Int)
     | Show Bool
     | KanbanMsg Kanban.Msg
-    | SavedMove Int (Result Api.Failure Data.Detail)
+    | SavedMove Int (KlarApi.Reply Data.Detail)
     | RetryMove
     | TableMsg Table.Msg
     | OpenCard Int
@@ -85,7 +86,7 @@ type Msg
     | SetNote String
     | CancelOffer
     | ConfirmOffer
-    | Offered (Result Api.Failure Int)
+    | Offered (KlarApi.Reply Int)
 
 
 boardWith : List String -> Kanban.State
@@ -121,7 +122,7 @@ init nonce =
     , detail = Detail.init nonce
     , moved = Nothing
     , places = Places.init nonce
-    , keys = Api.initKeys nonce
+    , keys = KlarApi.keys nonce
     }
 
 
@@ -351,9 +352,13 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        SavedMove round result ->
+        SavedMove round reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             if round /= model.round then
-                ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+                ( { model | keys = keys }, Cmd.none, NoEffect )
 
             else
                 let
@@ -361,7 +366,7 @@ update context msg model =
                         Ui.settle model.save (Result.map (\_ -> ()) result)
 
                     settled =
-                        { model | save = save, keys = Api.settleKey result model.keys }
+                        { model | save = save, keys = keys }
                 in
                 case result of
                     Ok detail ->
@@ -375,7 +380,7 @@ update context msg model =
                             focus =
                                 model.pending |> Maybe.map (\change -> Cmd.map KanbanMsg (Kanban.focusCard Ids.int (Kanban.cardId change) model.kanban)) |> Maybe.withDefault Cmd.none
                         in
-                        if failure.code == "conflict" then
+                        if KlarApi.code failure == "conflict" then
                             -- the card is older than the server's: read the board, the message stays on the page
                             ( { back | board = Remote.refresh back.board }, Cmd.batch [ focus, loadBoard context model.round (asked model) ], effect )
 
@@ -473,26 +478,43 @@ update context msg model =
 
         ConfirmOffer ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-            in
-            ( { model | keys = keys, offer = ConfirmDialog.setBusy model.offer }
-            , Api.request
-                { language = Context.language context.settings
-                , method = "POST"
-                , path = "/api/applications/offer"
-                , key = key
-                , body = Just (Encode.object [ ( "ids", Encode.list Encode.int (Table.selectedIds Ids.int model.table) ), ( "decisionNote", Encode.string model.note ) ])
-                , decoder = Decode.field "offered" Decode.int
-                , toMsg = Offered
-                }
-            , NoEffect
-            )
+                chosen =
+                    Table.selectedIds Ids.int model.table
 
-        Offered result ->
+                cards =
+                    Remote.toMaybe model.board |> Maybe.map (.stages >> List.concatMap .cards) |> Maybe.withDefault []
+
+                versionOf id =
+                    List.filter (\card -> card.id == id) cards |> List.head |> Maybe.map .version |> Maybe.withDefault 0
+
+                -- an applicant moved back may be offered the place again: the versions make that another write
+                ( keys, sending ) =
+                    Api.write
+                        { language = Context.language context.settings
+                        , method = "POST"
+                        , path = "/api/applications/offer"
+                        , body =
+                            Just
+                                (Encode.object
+                                    [ ( "ids", Encode.list Encode.int chosen )
+                                    , ( "versions", Encode.list (versionOf >> Encode.int) chosen )
+                                    , ( "decisionNote", Encode.string model.note )
+                                    ]
+                                )
+                        , decoder = Decode.field "offered" Decode.int
+                        , toMsg = Offered
+                        }
+                        model.keys
+            in
+            ( { model | keys = keys, offer = ConfirmDialog.setBusy model.offer }, sending, NoEffect )
+
+        Offered reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
 
                 locale =
                     Settings.locale context.settings
@@ -511,14 +533,8 @@ update context msg model =
                         )
 
                 Err failure ->
-                    ( { settled | offer = ConfirmDialog.setFailed (Api.toProblem failure) model.offer }
-                    , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                    ( { settled | offer = ConfirmDialog.setFailed failure model.offer }, Cmd.none, Ui.ended result )
+                        |> andReload context (Remote.kind failure == Remote.conflict)
 
 
 andReload : Context -> Bool -> ( Model, Cmd Msg, Effect ) -> ( Model, Cmd Msg, Effect )
@@ -543,25 +559,25 @@ send context change model =
             case BoardView.applyMove (Settings.locale context.settings) change board of
                 Ok moved ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
                         id =
                             Kanban.cardId change
 
                         version =
                             board.stages |> List.concatMap .cards |> List.filter (\a -> a.id == id) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
+
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "POST"
+                                , path = "/api/applications/" ++ String.fromInt id ++ "/move"
+                                , body = Just (Spec.encodeStage { version = version, stage = Kanban.target change, position = Kanban.position change } Nothing)
+                                , decoder = Data.detailDecoder
+                                , toMsg = SavedMove (model.round + 1)
+                                }
+                                model.keys
                     in
                     ( { model | board = Remote.Loaded moved, before = Just board, pending = Just change, round = model.round + 1, problem = Nothing, keys = keys }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/applications/" ++ String.fromInt id ++ "/move"
-                        , key = key
-                        , body = Just (Spec.encodeStage { version = version, stage = Kanban.target change, position = Kanban.position change } Nothing)
-                        , decoder = Data.detailDecoder
-                        , toMsg = SavedMove (model.round + 1)
-                        }
+                    , sending
                     )
 
                 Err problem ->

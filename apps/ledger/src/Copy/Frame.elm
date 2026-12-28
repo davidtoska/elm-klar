@@ -12,6 +12,8 @@ module Copy.Frame exposing
     , liveLabel
     , livePaused
     , liveTitle
+    , markFailed
+    , markUncertain
     , navigationGroup
     , newCustomer
     , newEntry
@@ -167,6 +169,18 @@ shortcutNew locale =
 bellLabel : Locale -> String
 bellLabel locale =
     Locale.pick locale { nb = "Varsler", en = "Notifications" }
+
+
+markFailed : Locale -> String
+markFailed locale =
+    Locale.pick locale { nb = "Varslene ble ikke endret", en = "The notifications were not changed" }
+
+
+{-| The answer to a mark never came, so it may have gone through.
+-}
+markUncertain : Locale -> String
+markUncertain locale =
+    Locale.pick locale { nb = "Det er ikke sikkert at varslene ble endret", en = "It is not certain that the notifications were changed" }
 
 
 openAll : Locale -> String

@@ -68,6 +68,13 @@ export function byRole(role, name) {
 export async function click(page, role, name) {
   const target = byRole(role, name);
   await page.wait(`!!${target}`, `${role} "${name}"`);
+  // A submenu is drawn to the right of its item and moves to the left about 100 ms later when it has no room
+  // there: a press in between goes down on the item and up beside it, and nothing is chosen.
+  if (role.startsWith('menuitem')) {
+    await page.wait(`(() => { const r = ${target}?.getBoundingClientRect(), at = r && r.x + ' ' + r.y;
+      if (at !== window.__menuAt) { window.__menuAt = at; window.__menuSince = performance.now(); }
+      return !!r && performance.now() - window.__menuSince > 200; })()`, `${role} "${name}" to stand still`);
+  }
   const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'});
     const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });

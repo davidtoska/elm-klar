@@ -6,7 +6,7 @@ reads out. Built for 390 px, large controls, one stop to a screen. A wrong code 
 own field and the stop stays arrived.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Driver as Driver exposing (Outcome(..), Stop)
 import Api.Orders as Orders
 import Context exposing (Context)
@@ -20,6 +20,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -39,6 +40,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
+import Outbox
 import Page.MyRoute as MyRoute
 import Page.MyStop.Counted as Counted
 import Page.MyStop.Done as Done
@@ -47,14 +49,21 @@ import Page.MyStop.Proof as Proof
 import Page.MyStop.Refusal as Refusal
 import Page.MyStop.Uploads as Uploads exposing (Phase(..), toUpload, tracker)
 import Task
+import Transport
 import Ui
 import Ui.Refused as Refused
 
 
+{-| A recording that was sent and is not accepted: the action, the body and the key it was sent with. The
+key belongs to the recording, which may go on in the outbox when this page is gone.
+-}
+type alias Recording =
+    { action : String, key : String, body : String }
+
+
 type alias Model =
     { stop : Stop
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     , outcome : Outcome
     , reason : Maybe String
     , lateReason : Maybe String
@@ -70,9 +79,9 @@ type alias Model =
     -- the question about files that are not stored when the driver records the stop
     , ask : ConfirmDialog.State
     , busy : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , fields : Dict String String
-    , attempt : Ui.Attempt
+    , attempt : Maybe Recording
     , done : Bool
     , held : Bool
     }
@@ -81,7 +90,7 @@ type alias Model =
 type Msg
     = NoOp
     | Arrive
-    | Arrived (Result Failure Stop)
+    | Arrived (Result Remote.Problem Stop)
     | Pick Outcome
     | PickReason String
     | PickLate String
@@ -94,22 +103,21 @@ type Msg
     | Add (List File)
     | Start Int
     | Progress Int Int Http.Progress
-    | Uploaded Int Int (Result Failure Orders.File)
+    | Uploaded Int Int (Result Remote.Problem Orders.File)
     | Cancel Int
     | Remove Int
     | DeleteFile Int
-    | FileDeleted Int (Result Failure ())
+    | FileDeleted Int (KlarApi.Reply ())
     | Submit
     | AskMsg ConfirmDialog.Msg
     | WithoutFiles
-    | Recorded (Result Failure Stop)
+    | Recorded (Result Remote.Problem Stop)
 
 
 init : String -> Stop -> Model
 init seed s =
     { stop = s
-    , seed = seed
-    , counter = 0
+    , keys = KlarApi.keys (seed ++ "-stop")
     , outcome = Delivered
     , reason = Nothing
     , lateReason = Nothing
@@ -152,22 +160,22 @@ sync s model =
 {-| What a recording that met no network needs to be sent later: the action and the body with the
 key of the first try. `model` is the page as it was when the answer came.
 -}
-unsent : Msg -> Model -> Maybe { action : String, key : String, body : String }
+unsent : Msg -> Model -> Maybe Recording
 unsent msg model =
     let
-        keep action f =
-            if f.status == 0 then
-                Maybe.map (\a -> { action = action, key = a.key, body = a.body }) model.attempt
+        keep f =
+            if List.member (Remote.kind f) [ Remote.network, Remote.timeout ] then
+                model.attempt
 
             else
                 Nothing
     in
     case msg of
         Arrived (Err f) ->
-            keep "arrive" f
+            keep f
 
         Recorded (Err f) ->
-            keep "complete" f
+            keep f
 
         _ ->
             Nothing
@@ -221,7 +229,7 @@ recorded msg =
             Nothing
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Arrived (Err f) ->
@@ -229,6 +237,9 @@ failure msg =
 
         Recorded (Err f) ->
             Just f
+
+        FileDeleted _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         Uploaded _ _ (Err f) ->
             Just f
@@ -306,17 +317,17 @@ update ctx msg model =
 
         Add files ->
             let
-                entries =
-                    Uploads.fromFiles model.nextId files
+                ( keys, entries ) =
+                    Uploads.fromFiles model.nextId files model.keys
 
                 added =
-                    { model | uploads = model.uploads ++ entries, nextId = model.nextId + List.length files, queue = UploadQueue.clear model.queue }
+                    { model | keys = keys, uploads = model.uploads ++ entries, nextId = model.nextId + List.length files, queue = UploadQueue.clear model.queue }
             in
-            List.foldl (\entry ( m, cmds ) -> startUpload entry.id m |> Tuple.mapSecond (\c -> c :: cmds)) ( added, [] ) entries
+            List.foldl (\entry ( m, cmds ) -> startUpload ctx entry.id m |> Tuple.mapSecond (\c -> c :: cmds)) ( added, [] ) entries
                 |> Tuple.mapSecond (\cmds -> Cmd.batch (Klar.focus "stop-files-choose" NoOp :: cmds))
 
         Start id ->
-            startUpload id model
+            startUpload ctx id model
 
         Progress id ticket (Http.Sending s) ->
             ( mapCurrent id ticket (\e -> { e | phase = Sending s.sent }) model, Cmd.none )
@@ -352,17 +363,20 @@ update ctx msg model =
             )
 
         DeleteFile id ->
-            ( model, Api.send "DELETE" ("/api/files/" ++ String.fromInt id) (Just (model.seed ++ "-del-" ++ String.fromInt id)) Nothing (D.succeed ()) (FileDeleted id) )
+            Api.write ctx.locale { method = "DELETE", url = "/api/files/" ++ String.fromInt id, body = Nothing } (D.succeed ()) (FileDeleted id) model.keys
+                |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
-        FileDeleted id (Ok _) ->
-            let
-                s =
-                    model.stop
-            in
-            ( { model | stop = { s | files = List.filter (\f -> f.id /= id) s.files } }, Klar.focus "stop-files" NoOp )
+        FileDeleted id reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    let
+                        s =
+                            model.stop
+                    in
+                    ( { model | keys = keys, stop = { s | files = List.filter (\f -> f.id /= id) s.files } }, Klar.focus "stop-files" NoOp )
 
-        FileDeleted _ (Err f) ->
-            ( { model | problem = Just f }, Cmd.none )
+                ( keys, Err f ) ->
+                    ( { model | keys = keys, problem = Just f }, Cmd.none )
 
         Submit ->
             if model.busy then
@@ -396,19 +410,23 @@ update ctx msg model =
 
         Recorded (Err f) ->
             let
+                fields =
+                    KlarApi.fields f
+
                 refused =
-                    Dict.member "deliveryCode" f.fields
+                    Dict.member "deliveryCode" fields
+
+                next =
+                    answered f model
             in
-            ( { model
-                | busy = False
-                , attempt = Ui.attemptAnswered (Just f) model.attempt
-                , problem =
-                    if f.status == 422 && not (Dict.isEmpty f.fields) then
-                        Nothing
+            ( { next
+                | problem =
+                    if Dict.isEmpty fields then
+                        Just f
 
                     else
-                        Just f
-                , fields = f.fields
+                        Nothing
+                , fields = fields
                 , pin =
                     if refused then
                         PinInput.clear model.pin
@@ -454,30 +472,56 @@ andRecord ( model, cmd ) =
     record model |> Tuple.mapSecond (\send -> Cmd.batch [ cmd, send ])
 
 
-answered : Failure -> Model -> Model
-answered f model =
-    { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }
-
-
-{-| One write on the stop with its Idempotency-Key; the same body again reuses the key.
+{-| A recording that failed keeps its key, as `KlarApi.settle` has it, unless the key can never succeed.
 -}
-write : Model -> String -> E.Value -> (Result Failure Stop -> Msg) -> ( Model, Cmd Msg )
+answered : Remote.Problem -> Model -> Model
+answered f model =
+    { model
+        | busy = False
+        , problem = Just f
+        , attempt =
+            if List.member (KlarApi.code f) [ "alreadyDone", "idempotencyKeyReused" ] then
+                Nothing
+
+            else
+                model.attempt
+    }
+
+
+{-| One recording on the stop with a key of its own; the same one again reuses the key.
+-}
+write : Model -> String -> E.Value -> (Result Remote.Problem Stop -> Msg) -> ( Model, Cmd Msg )
 write model action payload toMsg =
     let
-        ( key, attempt ) =
-            Ui.attemptKey (model.seed ++ "-" ++ action ++ "-" ++ String.fromInt model.counter) model.attempt (E.encode 0 payload)
+        body =
+            E.encode 0 payload
+
+        fresh =
+            KlarApi.newKey model.keys |> Tuple.mapSecond (\key -> { action = action, key = key, body = body })
+
+        ( keys, recording ) =
+            case model.attempt of
+                Just before ->
+                    if before.action == action && before.body == body then
+                        ( model.keys, before )
+
+                    else
+                        fresh
+
+                Nothing ->
+                    fresh
     in
-    ( { model | busy = True, problem = Nothing, counter = model.counter + 1, attempt = attempt }
+    ( { model | busy = True, problem = Nothing, keys = keys, attempt = Just recording }
     , if model.held then
-        Task.perform toMsg (Task.succeed (Err { status = 0, code = "network", message = "", fields = Dict.empty }))
+        Task.perform toMsg (Task.succeed (Err (Remote.problem Remote.network)))
 
       else
-        Api.send "POST" ("/api/stops/" ++ String.fromInt model.stop.id ++ "/" ++ action) (Just key) (Just payload) Driver.stopDecoder toMsg
+        Transport.sendPlain (Outbox.request { stopId = model.stop.id, action = action, key = recording.key, payload = payload }) toMsg
     )
 
 
-startUpload : Int -> Model -> ( Model, Cmd Msg )
-startUpload id model =
+startUpload : Context -> Int -> Model -> ( Model, Cmd Msg )
+startUpload ctx id model =
     case List.filter (\e -> e.id == id) model.uploads of
         entry :: _ ->
             let
@@ -485,7 +529,7 @@ startUpload id model =
                     entry.ticket + 1
             in
             ( mapEntry id (\e -> { e | ticket = ticket, phase = Sending 0 }) model
-            , Api.upload ("/api/stops/" ++ String.fromInt model.stop.id ++ "/files") (model.seed ++ "-file-" ++ String.fromInt id) (tracker id) entry.file Orders.fileDecoder (Uploaded id ticket)
+            , Transport.upload ctx.locale { url = "/api/stops/" ++ String.fromInt model.stop.id ++ "/files", key = entry.key, tracker = tracker id, file = entry.file } Orders.fileDecoder (Uploaded id ticket)
             )
 
         [] ->

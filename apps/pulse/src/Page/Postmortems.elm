@@ -5,12 +5,12 @@ the address, so a filtered list can be shared.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Postmortems as Postmortems exposing (Row)
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Incidents
 import Copy.Postmortems as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
@@ -19,6 +19,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -35,7 +36,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Got ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | Got ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | Open Row
 
 
@@ -71,7 +72,7 @@ follow ctx step =
                 (\request ->
                     Api.get (Settings.locale ctx.settings)
                         (Api.listUrl "/postmortems" request)
-                        (Catalogue.answerDecoder Postmortems.decoder)
+                        (KlarApi.pageDecoder Postmortems.decoder)
                         (Got request)
                 )
                 step.requests
@@ -91,11 +92,11 @@ update ctx msg model =
             follow ctx (ServerList.update inner model.list)
 
         Got request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         Got request (Ok answer) ->
             follow ctx (ServerList.update (ServerList.got request (Ok answer)) model.list)

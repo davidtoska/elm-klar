@@ -5,18 +5,18 @@ budget left and burn rates, linking to the SLO's own page.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Slos as Slos exposing (Slo)
 import Context exposing (Context)
 import Copy.Slos as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Progress as Progress
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -29,11 +29,11 @@ tabName l =
     Copy.slosTitle l
 
 
-load : Context -> String -> (Result Api.Failure (List Slo) -> msg) -> Cmd msg
+load : Context -> String -> (Result Remote.Problem (List Slo) -> msg) -> Cmd msg
 load ctx key toMsg =
     Api.get (Settings.locale ctx.settings)
         ("/slos?pageSize=100&sort=name&dir=asc&service=" ++ key)
-        (Catalogue.answerDecoder Slos.decoder |> Slos.rowsOf)
+        (KlarApi.pageDecoder Slos.decoder |> Slos.rowsOf)
         toMsg
 
 

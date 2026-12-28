@@ -12,6 +12,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Ids as Ids
@@ -46,22 +47,22 @@ type alias Model =
     , busy : Bool
     , failure : Maybe String
     , stale : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotSection (Result Api.Failure Section)
-    | GotRoster (Result Api.Failure Roster)
-    | GotCandidates (Result Api.Failure (List Candidate))
+    = GotSection (Result Remote.Problem Section)
+    | GotRoster (Result Remote.Problem Roster)
+    | GotCandidates (Result Remote.Problem (List Candidate))
     | TransferMsg (Transfer.Msg Int)
     | GroupMsg (Select.Msg Int)
     | TableMsg Table.Msg
     | Reason Int String
     | Check
-    | Checked (Result Api.Failure (List Candidate))
+    | Checked (Result Remote.Problem (List Candidate))
     | Apply
-    | Applied (Result Api.Failure Roster)
+    | Applied (KlarApi.Reply Roster)
     | Reload
 
 
@@ -82,7 +83,7 @@ init context nonce id =
       , busy = False
       , failure = Nothing
       , stale = False
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , load context id
     )
@@ -285,48 +286,42 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-                in
-                ( { model | busy = True, keys = keys, failure = Nothing, fieldErrors = Dict.empty }
-                , post context key model "/roster/check" Checked
-                , NoEffect
-                )
+                ( { model | busy = True, failure = Nothing, fieldErrors = Dict.empty }, check context model, NoEffect )
 
         Checked result ->
             case result of
                 Ok verdicts ->
-                    ( { model | busy = False, verdicts = Just verdicts, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+                    ( { model | busy = False, verdicts = Just verdicts }, Cmd.none, NoEffect )
 
                 Err failure ->
-                    failed context failure { model | busy = False, keys = Api.settleKey result model.keys }
+                    failed context failure { model | busy = False }
 
         Apply ->
             case ( model.busy || model.verdicts == Nothing || not (isDirty model), model.roster ) of
                 ( False, Remote.Loaded _ ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.write (put context model) model.keys
                     in
-                    ( { model | busy = True, keys = keys, failure = Nothing, fieldErrors = Dict.empty }
-                    , put context key model
-                    , NoEffect
-                    )
+                    ( { model | busy = True, keys = keys, failure = Nothing, fieldErrors = Dict.empty }, sending, NoEffect )
 
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Applied result ->
+        Applied reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok _ ->
-                    ( { model | busy = False, original = chosen model, verdicts = Nothing, keys = Api.settleKey result model.keys }
+                    ( { model | busy = False, original = chosen model, verdicts = Nothing, keys = keys }
                     , Cmd.none
                     , GoToAnnounce (Route.href (Route.SectionDetail model.id)) (say "Elevlisten er lagret" "Roster saved" (Settings.locale context.settings)) (Plural.count (Settings.locale context.settings) (List.length (chosen model)) { nb = ( "elev på listen", "elever på listen" ), en = ( "student on the roster", "students on the roster" ) })
                     )
 
                 Err failure ->
-                    failed context failure { model | busy = False, keys = Api.settleKey result model.keys }
+                    failed context failure { model | busy = False, keys = keys }
 
 
 blockedFor : Context -> Candidate -> Bool
@@ -334,24 +329,24 @@ blockedFor context c =
     c.outcome == "blocked" && not (c.overridable && Context.can context "enrolment.override")
 
 
-failed : Context -> Api.Failure -> Model -> ( Model, Cmd Msg, Effect )
+failed : Context -> Remote.Problem -> Model -> ( Model, Cmd Msg, Effect )
 failed context failure model =
+    let
+        fields =
+            KlarApi.fields failure
+    in
     ( { model
         | failure =
-            if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+            if Remote.kind failure == Remote.validation && not (Dict.isEmpty fields) then
                 Nothing
 
             else
                 Just (Api.reason (Settings.locale context.settings) failure)
-        , stale = failure.status == 409 && failure.code == "conflict"
-        , fieldErrors = failure.fields
+        , stale = Remote.kind failure == Remote.conflict && KlarApi.code failure == "conflict"
+        , fieldErrors = fields
       }
     , Cmd.none
-    , if failure.status == 401 then
-        Unauthorized
-
-      else
-        NoEffect
+    , Ui.ended (Err failure)
     )
 
 
@@ -362,21 +357,19 @@ body model =
     ]
 
 
-post : Context -> String -> Model -> String -> (Result Api.Failure (List Candidate) -> Msg) -> Cmd Msg
-post context key model suffix toMsg =
-    Api.request
+check : Context -> Model -> Cmd Msg
+check context model =
+    Api.query
         { language = Context.language context.settings
-        , method = "POST"
-        , path = "/api/sections/" ++ String.fromInt model.id ++ suffix
-        , key = key
-        , body = Just (Encode.object (body model))
+        , path = "/api/sections/" ++ String.fromInt model.id ++ "/roster/check"
+        , body = Encode.object (body model)
         , decoder = Api.Sections.candidatesDecoder
-        , toMsg = toMsg
+        , toMsg = Checked
         }
 
 
-put : Context -> String -> Model -> Cmd Msg
-put context key model =
+put : Context -> Model -> Api.Write Roster Msg
+put context model =
     let
         version =
             model.roster |> Remote.toMaybe |> Maybe.map .version |> Maybe.withDefault 0
@@ -386,15 +379,13 @@ put context key model =
                 |> List.filter (\i -> reasonOf model i /= "")
                 |> List.map (\i -> ( String.fromInt i, Encode.string (reasonOf model i) ))
     in
-    Api.request
-        { language = Context.language context.settings
-        , method = "PUT"
-        , path = "/api/sections/" ++ String.fromInt model.id ++ "/roster"
-        , key = key
-        , body = Just (Encode.object (( "version", Encode.int version ) :: body model ++ [ ( "overrides", Encode.object overrides ) ]))
-        , decoder = Api.Sections.rosterDecoder
-        , toMsg = Applied
-        }
+    { language = Context.language context.settings
+    , method = "PUT"
+    , path = "/api/sections/" ++ String.fromInt model.id ++ "/roster"
+    , body = Just (Encode.object (( "version", Encode.int version ) :: body model ++ [ ( "overrides", Encode.object overrides ) ]))
+    , decoder = Api.Sections.rosterDecoder
+    , toMsg = Applied
+    }
 
 
 

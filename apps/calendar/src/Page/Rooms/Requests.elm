@@ -5,16 +5,16 @@ the day of the room with the request drawn in it. A approves, X declines with a 
 approves in another room; the next request then opens.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Board as Board exposing (Board, Request)
 import Api.Occurrences as Served
 import Api.Rooms exposing (Room)
 import Context exposing (Context, Out(..))
 import Copy.Rooms as Copy
 import Html exposing (Html)
-import Json.Decode as Decode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -25,7 +25,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.Text as Text
@@ -36,7 +36,6 @@ import Klar.WorkQueue as WorkQueue
 import Page.Rooms.RequestParts as Parts exposing (dateOf, facts, keyOf, summary, timeOf)
 import Queue
 import Time
-import WriteKey
 
 
 type alias Model =
@@ -57,7 +56,8 @@ type alias Model =
     , board : Remote Board
     , grid : TimeGrid.State
     , sending : Bool
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -93,27 +93,27 @@ type alias Page =
 
 type Msg
     = NoOp
-    | Got Int (Result Failure Page)
-    | GotMore (Result Failure Page)
+    | Got Int (Result Problem Page)
+    | GotMore (Result Problem Page)
     | LoadMore
     | Retry
     | QueueMsg WorkQueue.Msg
-    | GotDay { room : String, date : Date } (Result Failure Board)
+    | GotDay { room : String, date : Date } (Result Problem Board)
     | RetryDay
     | GridMsg TimeGrid.Msg
     | Show From Panel
     | ReasonTyped String
     | OtherMsg (Select.Msg String)
-    | GotRooms String (Result Failure (List Room))
+    | GotRooms String (Result Problem (List Room))
     | RetryRooms
     | Approve From
     | Decline
     | MoveIt
-    | Decided String Request (Result Failure Int)
+    | Decided String Request (KlarApi.Reply Int)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { items = Remote.NotAsked
     , total = 0
     , round = 0
@@ -131,7 +131,8 @@ init =
     , board = Remote.NotAsked
     , grid = TimeGrid.init "request-day" |> TimeGrid.setSpan TimeGrid.day
     , sending = False
-    , keys = WriteKey.init "room-requests"
+    , keys = KlarApi.keys (seed ++ "-room-requests")
+    , openings = KlarApi.keys (seed ++ "-room-requests-read")
     }
 
 
@@ -195,9 +196,20 @@ update ctx msg model =
 
         Got round result ->
             let
+                -- What a freshly read list still has is not decided: a decision about it is a new wish.
+                ( openings, keys ) =
+                    case ( model.sending, result ) of
+                        ( False, Ok _ ) ->
+                            KlarApi.newKeys model.openings
+
+                        _ ->
+                            ( model.openings, model.keys )
+
                 counted =
                     { model
-                        | items = Remote.settle model.items (result |> Result.map .items |> Result.mapError Api.toProblem)
+                        | openings = openings
+                        , keys = keys
+                        , items = Remote.settle model.items (result |> Result.map .items)
                         , total = result |> Result.map .total |> Result.withDefault model.total
                     }
             in
@@ -253,7 +265,7 @@ update ctx msg model =
                 |> follow ctx model
 
         GotMore (Err failure) ->
-            ( { model | loadingMore = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+            ( { model | loadingMore = False }, Cmd.none, [ Notify Theme.Danger (Api.message (Context.locale ctx) failure) ] )
 
         LoadMore ->
             ( { model | loadingMore = True }, Board.requests (model.page + 1) GotMore, [] )
@@ -281,7 +293,7 @@ update ctx msg model =
 
         GotDay day result ->
             if model.day == Just day then
-                ( { model | board = Remote.settle model.board (Result.mapError Api.toProblem result) }
+                ( { model | board = Remote.settle model.board result }
                 , reveal ctx model
                 , []
                 )
@@ -320,7 +332,7 @@ update ctx msg model =
 
         GotRooms key result ->
             if selectedKey model == Just key then
-                ( { model | rooms = Remote.settle model.rooms (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+                ( { model | rooms = Remote.settle model.rooms result }, Cmd.none, [] )
 
             else
                 ( model, Cmd.none, [] )
@@ -346,16 +358,18 @@ update ctx msg model =
                 Nothing ->
                     ( { model | missing = True }, Cmd.none, [] )
 
-        Decided decision request (Ok others) ->
-            decided ctx decision request others { model | sending = False, keys = WriteKey.confirm model.keys }
+        Decided decision request reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok others ) ->
+                    decided ctx decision request others { model | sending = False, keys = keys }
 
-        Decided _ _ (Err failure) ->
-            -- Somebody else may have decided it, or the room was taken: read both again.
-            let
-                ( next, cmd ) =
-                    load { model | sending = False, keys = WriteKey.confirm model.keys }
-            in
-            ( next, cmd, [ Notify Theme.Danger failure.message ] )
+                ( keys, Err failure ) ->
+                    -- Somebody else may have decided it, or the room was taken: read both again.
+                    let
+                        ( next, cmd ) =
+                            load { model | sending = False, keys = keys }
+                    in
+                    ( next, cmd, [ Notify Theme.Danger (Api.message (Context.locale ctx) failure) ] )
 
 
 plain : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
@@ -390,13 +404,10 @@ send ctx decision room model =
                                 ""
                         }
 
-                ( keys, key ) =
-                    WriteKey.for asked.path asked.body (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
+                ( keys, cmd ) =
+                    Api.write asked (Decided decision request) model.keys
             in
-            ( { model | sending = True, keys = keys }
-            , Api.call { method = "POST", path = asked.path, key = Just key, body = Just asked.body } (Decode.field "declined" Decode.int) (Decided decision request)
-            , []
-            )
+            ( { model | sending = True, keys = keys }, cmd, [] )
 
         _ ->
             ( model, Cmd.none, [] )

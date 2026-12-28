@@ -15,7 +15,7 @@ file whose answer was lost is stored once. The block has its own state and its o
 failure here leaves the issue as it is.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Discussion as Discussion
@@ -25,6 +25,7 @@ import Html exposing (Html)
 import Http
 import Json.Decode as D
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -53,7 +54,7 @@ type alias Listing =
 
 
 type alias Entry =
-    { id : Int, file : File, status : UploadQueue.Status, ticket : Int }
+    { id : Int, file : File, key : String, status : UploadQueue.Status, ticket : Int }
 
 
 type alias Model =
@@ -64,29 +65,29 @@ type alias Model =
     , nextId : Int
     , confirm : ConfirmDialog.State
     , target : Maybe Attachment
-    , deletes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = NoOp
-    | Got Int (Result Failure Listing)
+    | Got Int (Result Remote.Problem Listing)
     | Reload
     | QueueMsg UploadQueue.Msg
     | Add (List File)
     | Start Int
     | Progress Int Int Http.Progress
-    | Uploaded Int Int (Result Failure Attachment)
+    | Uploaded Int Int (Result Remote.Problem Attachment)
     | Cancel Int
     | Remove Int
     | AskDelete Attachment
     | ConfirmMsg ConfirmDialog.Msg
     | Delete
-    | Deleted (Result Failure ())
+    | Deleted (KlarApi.Reply ())
 
 
-init : Model
-init =
+init : String -> Model
+init prefix =
     { issue = 0
     , files = Remote.NotAsked
     , queue = UploadQueue.init queueId
@@ -94,7 +95,7 @@ init =
     , nextId = 1
     , confirm = ConfirmDialog.init "issue-file-delete"
     , target = Nothing
-    , deletes = 0
+    , keys = KlarApi.keys prefix
     }
 
 
@@ -138,17 +139,17 @@ subscriptions model =
     Sub.batch (List.map (\e -> Http.track (tracker e.id) (Progress e.id e.ticket)) model.uploads)
 
 
-ended : Failure -> List Out
-ended failure =
-    if failure.status == 401 then
+ended : Remote.Problem -> List Out
+ended problem =
+    if KlarApi.sessionEnded problem then
         [ SessionEnded ]
 
     else
         []
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
-update ctx msg model =
+update : Msg -> Model -> ( Model, Cmd Msg, List Out )
+update msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none, [] )
@@ -158,7 +159,7 @@ update ctx msg model =
 
         Got issue result ->
             if issue == model.issue then
-                ( { model | files = Remote.settle model.files (Result.mapError Api.failureProblem result) }
+                ( { model | files = Remote.settle model.files result }
                 , Cmd.none
                 , outsOf result
                 )
@@ -175,18 +176,27 @@ update ctx msg model =
 
         Add files ->
             let
-                entries =
-                    List.indexedMap (\i f -> { id = model.nextId + i, file = f, status = UploadQueue.pending, ticket = 0 }) files
+                ( keys, entries ) =
+                    List.foldl
+                        (\file ( from, made ) ->
+                            let
+                                ( next, key ) =
+                                    KlarApi.newKey from
+                            in
+                            ( next, made ++ [ { id = model.nextId + List.length made, file = file, key = key, status = UploadQueue.pending, ticket = 0 } ] )
+                        )
+                        ( model.keys, [] )
+                        files
 
                 added =
-                    { model | uploads = model.uploads ++ entries, nextId = model.nextId + List.length files, queue = UploadQueue.clear model.queue }
+                    { model | uploads = model.uploads ++ entries, nextId = model.nextId + List.length files, queue = UploadQueue.clear model.queue, keys = keys }
             in
-            List.foldl (\entry ( m, cmds ) -> start ctx entry.id m |> Tuple.mapSecond (\cmd -> cmd :: cmds)) ( added, [] ) entries
+            List.foldl (\entry ( m, cmds ) -> start entry.id m |> Tuple.mapSecond (\cmd -> cmd :: cmds)) ( added, [] ) entries
                 |> Tuple.mapSecond (\cmds -> Cmd.batch (Klar.focus (queueId ++ "-choose") NoOp :: cmds))
                 |> quiet
 
         Start id ->
-            start ctx id model |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Klar.focus queueId NoOp ]) |> quiet
+            start id model |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Klar.focus queueId NoOp ]) |> quiet
 
         Progress id ticket (Http.Sending s) ->
             quiet ( mapCurrent id ticket (\e -> { e | status = UploadQueue.transferring { sent = s.sent, total = Just s.size } }) model, Cmd.none )
@@ -209,8 +219,8 @@ update ctx msg model =
                 -- Cancelled, but the server had it: show what is there.
                 quiet (load model.issue model)
 
-        Uploaded id ticket (Err failure) ->
-            ( mapCurrent id ticket (\e -> { e | status = UploadQueue.failed (Api.failureProblem failure) }) model, Cmd.none, ended failure )
+        Uploaded id ticket (Err problem) ->
+            ( mapCurrent id ticket (\e -> { e | status = UploadQueue.failed problem }) model, Cmd.none, ended problem )
 
         Cancel id ->
             quiet
@@ -244,33 +254,27 @@ update ctx msg model =
         Delete ->
             case model.target of
                 Just file ->
-                    quiet
-                        ( { model | confirm = ConfirmDialog.setBusy model.confirm, deletes = model.deletes + 1 }
-                        , Api.send
-                            { method = "DELETE"
-                            , path = "attachments/" ++ String.fromInt file.id
-                            , body = Nothing
-                            , key = Just (ctx.keySeed ++ "fd" ++ String.fromInt model.deletes)
-                            }
-                            (D.succeed ())
-                            Deleted
-                        )
+                    { model | confirm = ConfirmDialog.setBusy model.confirm }
+                        |> Api.write { method = "DELETE", path = "attachments/" ++ String.fromInt file.id, body = Nothing } (D.succeed ()) Deleted
+                        |> quiet
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Deleted (Ok ()) ->
-            let
-                ( confirm, cmd ) =
-                    ConfirmDialog.close model.confirm
+        Deleted reply ->
+            case Api.settle reply model of
+                ( settled, Ok () ) ->
+                    let
+                        ( confirm, cmd ) =
+                            ConfirmDialog.close settled.confirm
 
-                ( next, request ) =
-                    load model.issue { model | confirm = confirm, target = Nothing }
-            in
-            quiet ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, request, Klar.focus (queueId ++ "-choose") NoOp ] )
+                        ( next, request ) =
+                            load settled.issue { settled | confirm = confirm, target = Nothing }
+                    in
+                    quiet ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, request, Klar.focus (queueId ++ "-choose") NoOp ] )
 
-        Deleted (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm }, Cmd.none, ended failure )
+                ( settled, Err problem ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed problem settled.confirm }, Cmd.none, ended problem )
 
 
 quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
@@ -278,11 +282,11 @@ quiet ( model, cmd ) =
     ( model, cmd, [] )
 
 
-outsOf : Result Failure a -> List Out
+outsOf : Result Remote.Problem a -> List Out
 outsOf result =
     case result of
-        Err failure ->
-            ended failure
+        Err problem ->
+            ended problem
 
         Ok _ ->
             []
@@ -290,8 +294,8 @@ outsOf result =
 
 {-| Send one file. The key belongs to the entry, so a retry is the same write.
 -}
-start : Context -> Int -> Model -> ( Model, Cmd Msg )
-start ctx id model =
+start : Int -> Model -> ( Model, Cmd Msg )
+start id model =
     case List.filter (\e -> e.id == id) model.uploads |> List.head of
         Just entry ->
             let
@@ -302,7 +306,7 @@ start ctx id model =
             , Api.upload
                 { path = "issues/" ++ String.fromInt model.issue ++ "/attachments"
                 , file = entry.file
-                , key = ctx.keySeed ++ "fu" ++ String.fromInt id
+                , key = entry.key
                 , tracker = tracker id
                 }
                 attachment

@@ -1,8 +1,8 @@
 module ServerListSaveLockedTest exposing (suite)
 
-{-| The `save` of a `ServerList.Step` holds only the user's own views: a locked view
-(a shared view someone else owns) comes from the server and is left out, and
-`SavedViews.changes` from the views before to `save` does not delete it. The lock is
+{-| The `save` of a `ServerList.Step` holds all the views: a locked view (a shared view
+someone else owns) too, since it can be the user's default, and
+`SavedViews.changes` from the views before to `save` gives nothing for it. The lock is
 kept in the JSON of `SavedViews.encode`, so a list the server sends keeps it.
 -}
 
@@ -71,12 +71,14 @@ madeTeamDefault =
 
 suite : Test
 suite =
-    describe "ServerList: save holds only the user's own views"
-        [ test "a locked view is left out of save" <|
+    describe "ServerList: save holds all the views, the locked ones too"
+        [ test "a locked view is in save, as the default it was made" <|
             \_ ->
                 case madeTeamDefault of
                     Ok step ->
-                        Expect.equal (Maybe.map (List.map .name) step.save) (Just [ "Mine" ])
+                        Expect.equal
+                            (Maybe.map (List.map (\saved -> ( saved.name, saved.isLocked, saved.isDefault ))) step.save)
+                            (Just [ ( "Mine", False, False ), ( "Team", True, True ) ])
 
                     Err problem ->
                         Expect.fail problem
@@ -84,7 +86,7 @@ suite =
             \_ ->
                 case madeTeamDefault of
                     Ok step ->
-                        Expect.equal step.save (Just [ { mine | isDefault = False } ])
+                        Expect.equal step.save (Just [ { mine | isDefault = False }, SavedViews.asDefault team ])
 
                     Err problem ->
                         Expect.fail problem
@@ -118,7 +120,7 @@ suite =
 
                     Err problem ->
                         Expect.fail problem
-        , test "a default moved from one locked view to another still gives save, with the same own views" <|
+        , test "a default moved from one locked view to another still gives save, with both" <|
             \_ ->
                 let
                     board =
@@ -129,7 +131,7 @@ suite =
                 in
                 case click [ Selector.id "orders-views-trigger" ] start |> Result.andThen (\opened -> click (button "Default view: Board") opened.state) of
                     Ok step ->
-                        Expect.equal step.save (Just [ { mine | isDefault = False } ])
+                        Expect.equal step.save (Just [ { mine | isDefault = False }, team, SavedViews.asDefault board ])
 
                     Err problem ->
                         Expect.fail problem

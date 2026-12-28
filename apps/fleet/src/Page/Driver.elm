@@ -7,7 +7,7 @@ the driving-time rules), shifts, routes, the absences marked on a `Calendar`, th
 the history and "Register absence" (a `Modal` with its consequences in a `ConfirmDialog`).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Drivers as Drivers exposing (Absence, Detail)
 import Context exposing (Context)
 import Copy.Drivers as Words
@@ -19,6 +19,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Calendar as Calendar
@@ -56,16 +57,13 @@ type alias Model =
     , absence : Absence.Model
     , dialog : ConfirmDialog.State
     , removing : Maybe Absence
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     , flash : Maybe String
-    , problem : Maybe Failure
     }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
+    = GotDetail (Result Remote.Problem Detail)
     | RetryDetail
     | Reload
     | ShiftsMsg Table.Msg
@@ -75,13 +73,13 @@ type Msg
     | OpenAbsence
     | AskRemove Absence
     | RemoveAbsence Int
-    | Removed (Result Failure ())
+    | Removed (KlarApi.Reply ())
     | Focused
     | Ask
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | Confirm
-    | Deactivated (Result Failure Detail)
+    | Deactivated (KlarApi.Reply Detail)
 
 
 open : String -> Maybe String -> Int -> ( Model, Cmd Msg )
@@ -91,14 +89,11 @@ open seed flash id =
       , shifts = Table.init "driver-shifts"
       , routes = Table.init "driver-routes"
       , calendar = Calendar.init "driver-absences"
-      , absence = Absence.init seed
+      , absence = Absence.init (seed ++ "-absence")
       , dialog = ConfirmDialog.init "driver-dialog"
       , removing = Nothing
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       , flash = flash
-      , problem = Nothing
       }
     , load id
     )
@@ -123,21 +118,17 @@ dirty model =
     Absence.dirty model.absence
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotDetail (Err f) ->
             Just f
 
-        Removed (Err f) ->
-            Just f
+        Removed reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Deactivated (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+        Deactivated reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         AbsenceMsg inner ->
             Absence.failure inner
@@ -150,7 +141,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none )
 
         RetryDetail ->
             ( { model | detail = Remote.refresh model.detail }, load model.id )
@@ -198,26 +189,25 @@ update ctx msg model =
             ConfirmDialog.open ("absence-remove-" ++ String.fromInt absence.id) model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d, removing = Just absence, flash = Nothing }) (Cmd.map DialogMsg)
 
         RemoveAbsence id ->
-            let
-                ( key, attempt ) =
-                    Ui.attemptKey (model.seed ++ "-unabsent-" ++ String.fromInt model.counter) model.attempt (String.fromInt id)
-            in
-            ( { model | counter = model.counter + 1, attempt = attempt, problem = Nothing, dialog = ConfirmDialog.setBusy model.dialog }
-            , Api.send "DELETE" ("/api/absences/" ++ String.fromInt id) (Just key) Nothing (D.succeed ()) Removed
-            )
+            Api.write ctx.locale { method = "DELETE", url = "/api/absences/" ++ String.fromInt id, body = Nothing } (D.succeed ()) Removed model.keys
+                |> Tuple.mapFirst (\keys -> { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog })
 
-        Removed (Ok ()) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | dialog = dialog, flash = Just (Words.word ctx.locale "absenceRemoved"), attempt = Nothing, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map DialogMsg cmd, load model.id, Klar.focus "driver-flash" Focused ] )
+        Removed reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | keys = keys, dialog = dialog, flash = Just (Words.word ctx.locale "absenceRemoved"), detail = Remote.refresh model.detail }
+                    , Cmd.batch [ Cmd.map DialogMsg cmd, load model.id, Klar.focus "driver-flash" Focused ]
+                    )
+
+                ( keys, Err f ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed f model.dialog }, Cmd.none )
 
         Focused ->
             ( model, Cmd.none )
-
-        Removed (Err f) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
 
         Ask ->
             ConfirmDialog.open "driver-deactivate" model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d, removing = Nothing }) (Cmd.map DialogMsg)
@@ -235,29 +225,30 @@ update ctx msg model =
         Confirm ->
             case Remote.toMaybe model.detail of
                 Just detail ->
-                    let
-                        body =
-                            E.object [ ( "version", E.int detail.row.version ) ]
-
-                        ( key, attempt ) =
-                            Ui.attemptKey (model.seed ++ "-deactivate-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-                    in
-                    ( { model | counter = model.counter + 1, attempt = attempt, dialog = ConfirmDialog.setBusy model.dialog }
-                    , Api.send "POST" ("/api/drivers/" ++ String.fromInt model.id ++ "/deactivate") (Just key) (Just body) Drivers.detailDecoder Deactivated
-                    )
+                    Api.write ctx.locale
+                        { method = "POST"
+                        , url = "/api/drivers/" ++ String.fromInt model.id ++ "/deactivate"
+                        , body = Just (E.object [ ( "version", E.int detail.row.version ) ])
+                        }
+                        Drivers.detailDecoder
+                        Deactivated
+                        model.keys
+                        |> Tuple.mapFirst (\keys -> { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog })
 
                 Nothing ->
                     ( model, Cmd.none )
 
-        Deactivated (Ok detail) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | detail = Remote.Loaded detail, dialog = dialog, attempt = Nothing, flash = Just (Words.word ctx.locale "deactivated") }, Cmd.map DialogMsg cmd )
+        Deactivated reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | keys = keys, detail = Remote.Loaded detail, dialog = dialog, flash = Just (Words.word ctx.locale "deactivated") }, Cmd.map DialogMsg cmd )
 
-        Deactivated (Err f) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+                ( keys, Err f ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed f model.dialog }, Cmd.none )
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
@@ -368,12 +359,6 @@ view ctx permissions model =
             [ case model.flash of
                 Just text ->
                     [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "driver-flash", Alert.settings ctx.settings ] text ]
-
-                Nothing ->
-                    [ Html.text "" ]
-            , case model.problem of
-                Just f ->
-                    [ Ui.failureAlert ctx.settings f ]
 
                 Nothing ->
                     [ Html.text "" ]

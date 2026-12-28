@@ -19,6 +19,7 @@ import Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -48,6 +49,7 @@ import Page.Tickets.Controls as Controls
 import Page.Tickets.Fields as Fields
 import Page.Tickets.Saved as Saved exposing (ViewRow)
 import Route
+import Url.Builder as Builder
 
 
 {-| What the filters of the list choose from.
@@ -82,36 +84,37 @@ type alias State =
     , toasts : Toast.State Msg
     , undoing : Int
     , busy : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Ticket)
-    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Ticket))
-    | GotQueues (Result Api.Failure (List QueueInfo))
-    | GotTopics (Result Api.Failure (List Tickets.Topic))
-    | GotUsers (Result Api.Failure (List Session.User))
-    | GotTags (Result Api.Failure (List Tickets.Tag))
-    | GotMacros (Result Api.Failure (List Tickets.Macro))
-    | GotViews (Result Api.Failure (List ViewRow))
-    | ViewWritten (Result Api.Failure ())
+    | GotList ServerList.Request (Result Remote.Problem (ServerList.Answer Ticket))
+    | GotQueues (Result Remote.Problem (List QueueInfo))
+    | GotTopics (Result Remote.Problem (List Tickets.Topic))
+    | GotUsers (Result Remote.Problem (List Session.User))
+    | GotTags (Result Remote.Problem (List Tickets.Tag))
+    | GotMacros (Result Remote.Problem (List Tickets.Macro))
+    | GotViews (Result Remote.Problem (List ViewRow))
+    | ViewWritten (KlarApi.Reply ())
     | BulkMenuMsg Menu.Msg
     | BulkPick Action
-    | GotPreview (Result Api.Failure Preview)
+    | GotPreview (KlarApi.Reply Preview)
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmBulk
     | CancelBulk
-    | GotBulk (Result Api.Failure Done)
+    | GotBulk (KlarApi.Reply Done)
     | DismissDone
     | ResultMsg Modal.Msg
     | ToastMsg Toast.Msg
     | UndoBulk (List Bulk.UndoStep)
-    | GotUndo (Result Api.Failure Done)
+    | GotUndo (KlarApi.Reply Done)
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { list = (ServerList.init "tickets" []).state |> ServerList.setDefaultSort [ ( Table.columnId "created", Table.Descending ) ] |> .state
     , ready = False
     , waiting = Nothing
@@ -130,8 +133,11 @@ init =
     , toasts = Toast.init "ticket-toasts"
     , undoing = 0
     , busy = False
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
+        -- the views are written with `forms` (`Api.behind`), so the rest begins with names of its own
+        |> Api.newKeys
 
 
 {-| The list's query, for the back link of a ticket.
@@ -269,17 +275,17 @@ update context address msg state =
         resource result set =
             let
                 next =
-                    set (Result.mapError .problem result) state
+                    set result state
             in
-            case ( state.waiting, result ) of
-                ( _, Err error ) ->
-                    if Api.expired error then
+            case result of
+                Err error ->
+                    if KlarApi.sessionEnded error then
                         ( next, Cmd.none, Just SessionEnded )
 
                     else
                         proceed next
 
-                _ ->
+                Ok _ ->
                     proceed next
 
         proceed next =
@@ -302,11 +308,11 @@ update context address msg state =
             follow context address (ServerList.savedViews state.list) (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
-            if Api.expired error then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Just SessionEnded )
 
             else
-                follow context address (ServerList.savedViews state.list) (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow context address (ServerList.savedViews state.list) (ServerList.update (ServerList.got request (Err error)) state.list) state
 
         GotQueues result ->
             resource result (\r s -> { s | queues = Remote.settle s.queues r })
@@ -343,15 +349,17 @@ update context address msg state =
                 Err error ->
                     resource (Err error) (\r s -> { s | viewRows = Remote.settle s.viewRows r })
 
-        ViewWritten (Ok ()) ->
-            ( state, Api.get l "/api/views" Saved.viewsDecoder GotViews, Nothing )
+        ViewWritten reply ->
+            case Api.behind (Api.settle reply) state of
+                ( next, Ok () ) ->
+                    ( next, Api.get l "/api/views" Saved.viewsDecoder GotViews, Nothing )
 
-        ViewWritten (Err error) ->
-            if Api.expired error then
-                ( state, Cmd.none, Just SessionEnded )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( next, Cmd.none, Just SessionEnded )
 
-            else
-                ( state, Api.get l "/api/views" Saved.viewsDecoder GotViews, Just (Notify Theme.Danger error.message) )
+                    else
+                        ( next, Api.get l "/api/views" Saved.viewsDecoder GotViews, Just (Notify Theme.Danger (Api.message l error)) )
 
         BulkMenuMsg inner ->
             let
@@ -375,30 +383,40 @@ update context address msg state =
                                 ServerList.Matching { except } ->
                                     [ ( "filter", E.string (Fields.filterOf state.lastUrl) ), ( "except", E.list E.int except ) ]
 
-                        body fields_ preview =
-                            E.object (targetFields ++ action.fields ++ [ ( "preview", E.bool preview ) ] ++ fields_)
+                        body =
+                            E.object (targetFields ++ action.fields ++ [ ( "preview", E.bool True ) ])
+
+                        -- The preview changes nothing, so it is asked for anew each time.
+                        ( next, cmd ) =
+                            Api.writeAnew l { method = "POST", url = "/api/tickets/bulk", body = Just body } Bulk.previewDecoder GotPreview state
                     in
-                    ( { state | busy = True, done = Nothing, pending = Just ( action, targetFields, { wouldChange = 0, wouldSendReplies = 0, skipped = [] } ) }
-                    , Api.write l "POST" (context.keySeed ++ "-bulk-p" ++ String.fromInt state.writes) "/api/tickets/bulk" (body [] True) Bulk.previewDecoder GotPreview
+                    ( { next | busy = True, done = Nothing, pending = Just ( action, targetFields, { wouldChange = 0, wouldSendReplies = 0, skipped = [] } ) }
+                    , cmd
                     , Nothing
                     )
 
-        GotPreview (Err error) ->
-            if Api.expired error then
-                ( state, Cmd.none, Just SessionEnded )
+        GotPreview reply ->
+            let
+                ( settledState, result ) =
+                    Api.settle reply state
+            in
+            case ( result, state.pending ) of
+                ( Err error, _ ) ->
+                    if KlarApi.sessionEnded error then
+                        ( settledState, Cmd.none, Just SessionEnded )
 
-            else
-                ( { state | busy = False, pending = Nothing, writes = state.writes + 1 }, Cmd.none, Just (Notify Theme.Danger error.message) )
+                    else
+                        ( { settledState | busy = False, pending = Nothing }, Cmd.none, Just (Notify Theme.Danger (Api.message l error)) )
 
-        GotPreview (Ok preview) ->
-            case state.pending of
-                Nothing ->
-                    ( { state | busy = False }, Cmd.none, Nothing )
+                ( Ok _, Nothing ) ->
+                    ( { settledState | busy = False }, Cmd.none, Nothing )
 
-                Just ( action, targetFields, _ ) ->
+                ( Ok preview, Just ( action, targetFields, _ ) ) ->
                     let
+                        -- Every choice in the menu is a new wish: the same macro on the same tickets sends its
+                        -- replies again. A second press in the dialog is the same wish and keeps its key.
                         withPreview =
-                            { state | pending = Just ( action, targetFields, preview ), writes = state.writes + 1 }
+                            Api.newKeys { settledState | pending = Just ( action, targetFields, preview ) }
                     in
                     if preview.wouldChange == 0 then
                         let
@@ -442,34 +460,36 @@ update context address msg state =
                 in
                 ( { state | confirm = dialog, pending = Nothing }, Cmd.map ConfirmMsg cmd, Nothing )
 
-        GotBulk (Err error) ->
-            if Api.expired error then
-                ( state, Cmd.none, Just SessionEnded )
+        GotBulk reply ->
+            case Api.settle reply state of
+                ( settledState, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( settledState, Cmd.none, Just SessionEnded )
 
-            else if ConfirmDialog.isOpen state.confirm then
-                ( { state | busy = False, confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, Nothing )
+                    else if ConfirmDialog.isOpen state.confirm then
+                        ( { settledState | busy = False, confirm = ConfirmDialog.setFailed error state.confirm }, Cmd.none, Nothing )
 
-            else
-                ( { state | busy = False, pending = Nothing }, Cmd.none, Just (Notify Theme.Danger error.message) )
+                    else
+                        ( { settledState | busy = False, pending = Nothing }, Cmd.none, Just (Notify Theme.Danger (Api.message l error)) )
 
-        GotBulk (Ok done) ->
-            let
-                ( dialog, dialogCmd ) =
-                    ConfirmDialog.close state.confirm
+                ( settledState, Ok done ) ->
+                    let
+                        ( dialog, dialogCmd ) =
+                            ConfirmDialog.close state.confirm
 
-                cleared =
-                    ServerList.mapTable Table.clearSelection state.list
+                        cleared =
+                            ServerList.mapTable Table.clearSelection state.list
 
-                ( refreshed, cmd, out ) =
-                    follow context address (ServerList.savedViews state.list) (ServerList.refresh cleared.state) { state | busy = False, pending = Nothing, confirm = dialog }
+                        ( refreshed, cmd, out ) =
+                            follow context address (ServerList.savedViews state.list) (ServerList.refresh cleared.state) { settledState | busy = False, pending = Nothing, confirm = dialog }
 
-                ( next, showCmd ) =
-                    showDone l done refreshed
-            in
-            ( next
-            , Cmd.batch [ cmd, Cmd.map ConfirmMsg dialogCmd, Cmd.map ListMsg cleared.cmd, showCmd ]
-            , out
-            )
+                        ( next, showCmd ) =
+                            showDone l done refreshed
+                    in
+                    ( next
+                    , Cmd.batch [ cmd, Cmd.map ConfirmMsg dialogCmd, Cmd.map ListMsg cleared.cmd, showCmd ]
+                    , out
+                    )
 
         DismissDone ->
             let
@@ -493,46 +513,61 @@ update context address msg state =
             ( { state | toasts = toasts }, Cmd.map ToastMsg cmd, Nothing )
 
         UndoBulk steps ->
-            ( { state | undoing = List.length steps, writes = state.writes + List.length steps }
-            , Cmd.batch
-                (List.indexedMap
-                    (\index step ->
-                        Api.write l
-                            "POST"
-                            (context.keySeed ++ "-bulk-u" ++ String.fromInt (state.writes + index))
-                            "/api/tickets/bulk"
-                            (Bulk.undoBody step)
-                            (Bulk.doneDecoder { label = "", kind = Bulk.ApplyMacro, fields = [] })
-                            GotUndo
-                    )
-                    steps
-                )
-            , Nothing
-            )
-
-        GotUndo (Err error) ->
-            if Api.expired error then
-                ( state, Cmd.none, Just SessionEnded )
-
-            else
-                ( { state | undoing = max 0 (state.undoing - 1) }, Cmd.none, Just (Notify Theme.Danger error.message) )
-
-        GotUndo (Ok _) ->
             let
+                -- Each step sets what the tickets had before, so it may be done twice.
+                ( next, cmds ) =
+                    inTurn
+                        (\step ->
+                            Api.writeAnew l
+                                { method = "POST", url = "/api/tickets/bulk", body = Just (Bulk.undoBody step) }
+                                (Bulk.doneDecoder { label = "", kind = Bulk.ApplyMacro, fields = [] })
+                                GotUndo
+                        )
+                        steps
+                        state
+            in
+            ( { next | undoing = List.length steps }, cmds, Nothing )
+
+        GotUndo reply ->
+            let
+                ( settledState, result ) =
+                    Api.settle reply state
+
                 remaining =
                     max 0 (state.undoing - 1)
-
-                ( next, cmd, out ) =
-                    follow context address (ServerList.savedViews state.list) (ServerList.refresh state.list) { state | undoing = remaining }
             in
-            ( next
-            , cmd
-            , if remaining == 0 && out == Nothing then
-                Just (Notify Theme.Success (Copy.p l "Endringen er angret." "The change was undone."))
+            case result of
+                Err error ->
+                    if KlarApi.sessionEnded error then
+                        ( settledState, Cmd.none, Just SessionEnded )
 
-              else
-                out
-            )
+                    else
+                        ( { settledState | undoing = remaining }, Cmd.none, Just (Notify Theme.Danger (Api.message l error)) )
+
+                Ok _ ->
+                    let
+                        ( next, cmd, out ) =
+                            follow context address (ServerList.savedViews state.list) (ServerList.refresh state.list) { settledState | undoing = remaining }
+                    in
+                    ( next
+                    , cmd
+                    , if remaining == 0 && out == Nothing then
+                        Just (Notify Theme.Success (Copy.p l "Endringen er angret." "The change was undone."))
+
+                      else
+                        out
+                    )
+
+
+{-| One write for each item, all sent at once, each with a key of its own.
+-}
+inTurn : (a -> State -> ( State, Cmd Msg )) -> List a -> State -> ( State, Cmd Msg )
+inTurn send items state =
+    List.foldl
+        (\item ( before, cmds ) -> send item before |> Tuple.mapSecond (\cmd -> cmd :: cmds))
+        ( state, [] )
+        items
+        |> Tuple.mapSecond Cmd.batch
 
 
 {-| The result dialog, and the Undo toast (30 seconds) when the change can be taken back.
@@ -572,16 +607,15 @@ applyBulk context state =
             ( state, Cmd.none, Nothing )
 
         Just ( action, targetFields, _ ) ->
-            ( { state | busy = True, writes = state.writes + 1 }
-            , Api.write (Context.locale context)
-                "POST"
-                (context.keySeed ++ "-bulk-a" ++ String.fromInt state.writes)
-                "/api/tickets/bulk"
-                (E.object (targetFields ++ action.fields ++ [ ( "preview", E.bool False ) ]))
-                (Bulk.doneDecoder action)
-                GotBulk
-            , Nothing
-            )
+            let
+                ( next, cmd ) =
+                    Api.write (Context.locale context)
+                        { method = "POST", url = "/api/tickets/bulk", body = Just (E.object (targetFields ++ action.fields ++ [ ( "preview", E.bool False ) ])) }
+                        (Bulk.doneDecoder action)
+                        GotBulk
+                        state
+            in
+            ( { next | busy = True }, cmd, Nothing )
 
 
 {-| The one place that turns what the list asks for into requests, the address and the
@@ -602,23 +636,22 @@ follow context address before plan state =
         urls =
             List.map (urlFor context state) plan.requests
 
-        writes =
+        ( written, viewCmds ) =
             case plan.save of
                 Just saved ->
-                    SavedViews.changes before saved |> List.indexedMap (Saved.writeView context state.viewRows state.writes fs ViewWritten)
+                    inTurn (Saved.writeView l state.viewRows fs ViewWritten >> Api.behind) (SavedViews.changes before saved) state
 
                 Nothing ->
-                    []
+                    ( state, Cmd.none )
     in
-    ( { state
+    ( { written
         | list = plan.state
         , lastUrl = List.reverse urls |> List.head |> Maybe.withDefault state.lastUrl
-        , writes = state.writes + List.length writes
       }
     , Cmd.batch
         (Cmd.map ListMsg plan.cmd
+            :: viewCmds
             :: List.map2 (\request url -> fetch l request url) plan.requests urls
-            ++ writes
         )
     , if next /= address then
         Just (Address (Route.Tickets next))
@@ -630,11 +663,14 @@ follow context address before plan state =
 
 urlFor : Context -> State -> ServerList.Request -> String
 urlFor context state request =
-    let
-        l =
-            Context.locale context
-    in
-    Api.listUrl "tickets" (Fields.fields l (options state)) Fields.filterIds (Fields.createdParams (Fields.fields l (options state)) request.rule) request
+    Builder.absolute [ "api", "tickets" ] (listParams (Fields.fields (Context.locale context) (options state)) request)
+
+
+{-| What the server is asked: the page, the search, the order and the filters it knows.
+-}
+listParams : List (Rule.Field Ticket) -> ServerList.Request -> List Builder.QueryParameter
+listParams fs =
+    KlarApi.listParams (\rule -> Api.filterParams fs Fields.filterIds rule ++ Fields.createdParams fs rule)
 
 
 fetch : Locale -> ServerList.Request -> String -> Cmd Msg

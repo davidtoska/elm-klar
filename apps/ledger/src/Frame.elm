@@ -18,15 +18,14 @@ and the `g` sequences, the bell with the notification inbox, and the Live mark. 
 session and the address; what the frame wants of it comes back as an `Out`.
 -}
 
-import Api
-import Api.Shell as Shell exposing (Hit, Inbox, Note)
+import Api.Shell as Shell exposing (Hit)
 import Copy.Bills
 import Copy.Frame as T
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Json.Decode as Decode
-import Json.Encode as Encode
 import Klar
+import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
@@ -43,12 +42,18 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Theme as Theme
+import Ledger.Live as Live
 import Navigation
 import Route exposing (Route)
+import Transport
 import Ui
 import Url
 
 
+{-| `inboxAsked` counts the questions about the inbox that are on their way, and `inboxPassed` says that
+an answer was passed over (see `answered`). `markFailed` is the latest mark or dismissal when it failed. `news` is what the last poll said, and `writes` holds the
+`Idempotency-Key`s (`keys` is the keyboard's).
+-}
 type alias Model =
     { palette : CommandPalette.State
     , help : ShortcutHelp.State
@@ -56,12 +61,14 @@ type alias Model =
     , popover : Popover.State
     , hits : Remote (List Hit)
     , recents : List Hit
-    , inbox : Remote (List Note)
-    , unread : Int
+    , inbox : Remote KlarApi.Inbox
+    , inboxAsked : Int
+    , inboxPassed : Bool
+    , markFailed : Maybe Remote.Problem
     , unreadOnly : Bool
     , paused : Bool
-    , liveSeen : Int
-    , counter : Int
+    , news : Live.News
+    , writes : KlarApi.Keys
     }
 
 
@@ -77,16 +84,16 @@ type Msg
     | ShowAll
     | SwitchLanguage
     | ToggleDark
-    | GotHits String (Result Api.Failure (List Hit))
+    | GotHits String (Result Remote.Problem (List Hit))
     | RetryHits
-    | GotInbox (Result Api.Failure Inbox)
+    | GotInbox (Result Remote.Problem KlarApi.Inbox)
+    | InboxMarked (KlarApi.Reply KlarApi.Inbox)
     | ReloadInbox
     | OpenNote Int
     | ReadNote Int
     | DismissNote Int
     | ReadAll (List Int)
     | UnreadOnly Bool
-    | Marked (Result Api.Failure Int)
     | TogglePause
     | FocusSearch String
     | Ignored
@@ -103,8 +110,11 @@ type Out
     | EndSession
 
 
-init : Model
-init =
+{-| The keys come from outside, so that a new session in the same visit goes on where the last one stopped
+and never uses a key again.
+-}
+init : KlarApi.Keys -> Model
+init writes =
     { palette = CommandPalette.init "palette"
     , help = ShortcutHelp.init "shortcut-help"
     , keys = Shortcut.init
@@ -112,11 +122,13 @@ init =
     , hits = Remote.NotAsked
     , recents = []
     , inbox = Remote.NotAsked
-    , unread = 0
+    , inboxAsked = 0
+    , inboxPassed = False
+    , markFailed = Nothing
     , unreadOnly = False
     , paused = False
-    , liveSeen = 0
-    , counter = 0
+    , news = { unread = 0, newest = 0, answer = 0 }
+    , writes = writes
     }
 
 
@@ -136,25 +148,37 @@ enter route model =
         ( model, Cmd.none )
 
 
-{-| The polling named a number of unread notifications. A change reloads the inbox when it was
-ever opened, so the bell's list and its count agree.
+{-| The polling said how many notifications are unread and which is the newest. An inbox that shows
+anything else is asked for again, once per answer of the polling, so one that could not be read or came
+from an older answer is right again at the next. One that was never opened is left alone.
 -}
-syncLive : Int -> Model -> ( Model, Cmd Msg )
-syncLive unread model =
-    if unread == model.liveSeen then
-        ( model, Cmd.none )
+syncLive : Live.News -> Model -> ( Model, Cmd Msg )
+syncLive news model =
+    let
+        next =
+            { model | news = news }
+    in
+    case Remote.toMaybe model.inbox of
+        Just shown ->
+            if news.answer /= model.news.answer && model.inboxAsked == 0 && ( news.unread, news.newest ) /= ( shown.unread, newestIn shown ) then
+                loadInbox next
 
-    else if Remote.isLoaded model.inbox then
-        loadInbox { model | unread = unread, liveSeen = unread }
+            else
+                ( next, Cmd.none )
 
-    else
-        ( { model | unread = unread, liveSeen = unread }, Cmd.none )
+        Nothing ->
+            ( next, Cmd.none )
+
+
+newestIn : KlarApi.Inbox -> Int
+newestIn shown =
+    List.head shown.items |> Maybe.map .id |> Maybe.withDefault 0
 
 
 loadInbox : Model -> ( Model, Cmd Msg )
 loadInbox model =
-    ( { model | inbox = Remote.refresh model.inbox }
-    , Ui.get "/api/notifications" Shell.inboxDecoder GotInbox
+    ( { model | inbox = Remote.refresh model.inbox, inboxAsked = model.inboxAsked + 1 }
+    , Transport.sendPlain KlarApi.inbox GotInbox
     )
 
 
@@ -162,8 +186,8 @@ loadInbox model =
 -- UPDATE
 
 
-update : Settings -> String -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update settings seed msg model =
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update settings msg model =
     case msg of
         KeysMsg _ ->
             ( model, Cmd.none, Stay )
@@ -281,32 +305,28 @@ update settings seed msg model =
             ( next, Cmd.batch [ Cmd.map BellMsg cmd, load ], Stay )
 
         GotInbox result ->
+            gotInbox result model
+
+        InboxMarked reply ->
             let
-                ( inbox, effect ) =
-                    Ui.settle model.inbox (Result.map .items result)
+                ( writes, result ) =
+                    KlarApi.settle reply model.writes
             in
-            ( { model
-                | inbox = inbox
-                , unread = Result.map .unread result |> Result.withDefault model.unread
-                , liveSeen = Result.map .unread result |> Result.withDefault model.liveSeen
-              }
-            , Cmd.none
-            , ended effect
-            )
+            gotMark result { model | writes = writes }
 
         ReloadInbox ->
-            let
-                ( next, cmd ) =
-                    loadInbox model
-            in
-            ( next, cmd, Stay )
+            staying (loadInbox model)
 
         OpenNote id ->
-            case List.filter (\note -> note.id == id) (Remote.withDefault [] model.inbox) |> List.head of
+            case List.filter (\note -> note.id == id) (notes model) |> List.head of
                 Just note ->
                     let
                         ( read, cmd ) =
-                            mark seed "read" note.id (markLocal note.id model)
+                            if note.unread then
+                                markInbox settings (KlarApi.markRead [ id ]) model
+
+                            else
+                                ( model, Cmd.none )
 
                         ( popover, popoverCmd ) =
                             Popover.close read.popover
@@ -320,49 +340,19 @@ update settings seed msg model =
                     ( model, Cmd.none, Stay )
 
         ReadNote id ->
-            let
-                ( next, cmd ) =
-                    mark seed "read" id (markLocal id model)
-            in
-            ( next, cmd, Stay )
+            staying (markInbox settings (KlarApi.markRead [ id ]) model)
 
         DismissNote id ->
-            let
-                gone =
-                    markLocal id model
+            staying (markInbox settings (KlarApi.dismiss [ id ]) model)
 
-                ( next, cmd ) =
-                    mark seed "dismiss" id { gone | inbox = Remote.map (List.filter (\note -> note.id /= id)) gone.inbox }
-            in
-            ( next, cmd, Stay )
+        ReadAll [] ->
+            ( model, Cmd.none, Stay )
 
         ReadAll ids ->
-            let
-                counter =
-                    model.counter + 1
-            in
-            ( { model
-                | counter = counter
-                , unread = 0
-                , liveSeen = 0
-                , inbox = Remote.map (List.map (\note -> { note | unread = False })) model.inbox
-              }
-            , if List.isEmpty ids then
-                Cmd.none
-
-              else
-                post seed counter "/api/notifications/read-all"
-            , Stay
-            )
+            staying (markInbox settings (KlarApi.markRead ids) model)
 
         UnreadOnly only ->
             ( { model | unreadOnly = only }, Cmd.none, Stay )
-
-        Marked (Ok unread) ->
-            ( { model | unread = unread, liveSeen = unread }, Cmd.none, Stay )
-
-        Marked (Err failure) ->
-            ( model, Cmd.none, ended (Ui.unauthorized failure) )
 
         TogglePause ->
             ( { model | paused = not model.paused }, Cmd.none, PauseLive (not model.paused) )
@@ -372,6 +362,11 @@ update settings seed msg model =
 
         Ignored ->
             ( model, Cmd.none, Stay )
+
+
+staying : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Out )
+staying ( model, cmd ) =
+    ( model, cmd, Stay )
 
 
 ended : Ui.Effect -> Out
@@ -389,61 +384,105 @@ search text =
     Ui.get ("/api/search?q=" ++ Url.percentEncode text) Shell.hitsDecoder (GotHits text)
 
 
-{-| One of the person's own notifications changes state on the server. The row changes on the
-screen first, and the count the server answers replaces the guess.
+{-| Marks some of the person's notifications as read, or dismisses them. The answer is the whole inbox.
 -}
-mark : String -> String -> Int -> Model -> ( Model, Cmd Msg )
-mark seed action id model =
+markInbox : Settings -> (KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply KlarApi.Inbox) )) -> Model -> ( Model, Cmd Msg )
+markInbox settings mark model =
     let
-        counter =
-            model.counter + 1
+        ( writes, request ) =
+            mark model.writes
     in
-    ( { model | counter = counter }, post seed counter ("/api/notifications/" ++ String.fromInt id ++ "/" ++ action) )
+    ( { model | writes = writes, inboxAsked = model.inboxAsked + 1, markFailed = Nothing }
+    , Transport.send (Settings.locale settings) request InboxMarked
+    )
 
 
-post : String -> Int -> String -> Cmd Msg
-post seed counter path =
-    Api.request
-        { method = "POST"
-        , path = path
-        , key = "ledger-" ++ seed ++ "-note-" ++ String.fromInt counter
-        , body = Just (Encode.object [])
-        , decoder = Decode.field "unread" Decode.int
-        , toMsg = Marked
-        }
+gotInbox : Result Remote.Problem KlarApi.Inbox -> Model -> ( Model, Cmd Msg, Out )
+gotInbox result =
+    answered (outOf result)
+        (\model ->
+            { model
+                | inbox = Remote.settle model.inbox result
+                , markFailed =
+                    case ( result, Maybe.map isLost model.markFailed ) of
+                        ( Ok _, Just True ) ->
+                            -- the inbox shows now what became of the mark
+                            Nothing
+
+                        _ ->
+                            model.markFailed
+            }
+        )
 
 
-markLocal : Int -> Model -> Model
-markLocal id model =
+{-| The answer to a mark never came, so it may have gone through.
+-}
+isLost : Remote.Problem -> Bool
+isLost problem =
+    List.member (Remote.kind problem) [ Remote.network, Remote.timeout ]
+
+
+{-| A mark that failed is no failed read: the inbox stays as it was, and the bell says that nothing was
+changed, or that it is not certain. A session that has ended is told by the sign-in page.
+-}
+gotMark : Result Remote.Problem KlarApi.Inbox -> Model -> ( Model, Cmd Msg, Out )
+gotMark result model =
+    case ( result, outOf result ) of
+        ( Err problem, Stay ) ->
+            answered Stay identity { model | markFailed = Just problem }
+
+        ( Err _, out ) ->
+            answered out identity model
+
+        ( Ok _, _ ) ->
+            gotInbox result model
+
+
+outOf : Result Remote.Problem a -> Out
+outOf result =
+    case result of
+        Ok _ ->
+            Stay
+
+        Err problem ->
+            ended (Ui.unauthorized problem)
+
+
+{-| Nothing says which of two answers the server gave last, and an older one would bring a dismissed
+notification back. So an answer that comes while another is awaited is passed over, and the inbox is
+asked for once more at the end.
+-}
+answered : Out -> (Model -> Model) -> Model -> ( Model, Cmd Msg, Out )
+answered out change model =
     let
-        wasUnread =
-            Remote.withDefault [] model.inbox |> List.any (\note -> note.id == id && note.unread)
+        with ( next, cmd ) =
+            ( next, cmd, out )
     in
-    { model
-        | inbox =
-            Remote.map
-                (List.map
-                    (\note ->
-                        if note.id == id then
-                            { note | unread = False }
+    if model.inboxAsked > 1 then
+        with ( { model | inboxAsked = model.inboxAsked - 1, inboxPassed = True }, Cmd.none )
 
-                        else
-                            note
-                    )
-                )
-                model.inbox
-        , unread =
-            if wasUnread then
-                max 0 (model.unread - 1)
+    else if model.inboxPassed && out == Stay then
+        with (loadInbox { model | inboxAsked = 0, inboxPassed = False })
 
-            else
-                model.unread
-    }
+    else
+        with ( change { model | inboxAsked = 0, inboxPassed = False }, Cmd.none )
+
+
+{-| The number on the bell: the inbox's own, or the last poll's before the inbox has come.
+-}
+unread : Model -> Int
+unread model =
+    Remote.toMaybe model.inbox |> Maybe.map .unread |> Maybe.withDefault model.news.unread
+
+
+notes : Model -> List KlarApi.Notification
+notes model =
+    Remote.toMaybe model.inbox |> Maybe.map .items |> Maybe.withDefault []
 
 
 {-| The screen a notification is about.
 -}
-noteRoute : Note -> Route
+noteRoute : KlarApi.Notification -> Route
 noteRoute note =
     case note.entity of
         "period" ->
@@ -714,7 +753,7 @@ the indicator's hidden text is the button's description ("3 new", empty at zero)
 bell : Settings -> Locale -> Model -> Html Msg
 bell settings locale model =
     Indicator.count [ Indicator.id "bell-unread", Indicator.settings settings ]
-        model.unread
+        (unread model)
         (Popover.view BellMsg
             [ Popover.icon Icon.bell
             , Popover.iconOnly
@@ -727,10 +766,35 @@ bell settings locale model =
             ]
             model.popover
             (T.bellLabel locale)
-            [ center settings locale "bell-inbox" model
+            [ viewMarkFailed settings locale model
+            , center settings locale "bell-inbox" model
             , Button.view [ Button.secondary, Button.small, Button.id "bell-show-all", Button.onClick ShowAll, Button.settings settings ] (T.openAll locale)
             ]
         )
+
+
+{-| Above the notifications, until the next one is marked. When the answer was lost, only until the inbox has
+been read again.
+-}
+viewMarkFailed : Settings -> Locale -> Model -> Html Msg
+viewMarkFailed settings locale model =
+    case model.markFailed of
+        Just problem ->
+            Alert.view
+                [ Alert.tone Theme.Danger
+                , Alert.title
+                    (if isLost problem then
+                        T.markUncertain locale
+
+                     else
+                        T.markFailed locale
+                    )
+                , Alert.settings settings
+                ]
+                (Remote.detail locale problem |> Maybe.withDefault (Remote.title locale problem))
+
+        Nothing ->
+            Html.text ""
 
 
 center : Settings -> Locale -> String -> Model -> Html Msg
@@ -738,7 +802,7 @@ center settings locale id model =
     Notifications.view
         [ Notifications.id id
         , Notifications.unreadOnly model.unreadOnly UnreadOnly
-        , Notifications.unreadCount model.unread
+        , Notifications.unreadCount (unread model)
         , Notifications.onOpen OpenNote
         , Notifications.onRead ReadNote
         , Notifications.onDismiss DismissNote
@@ -748,11 +812,11 @@ center settings locale id model =
         ]
         { label = T.bellLabel locale
         , ids = Ids.int
-        , items = Remote.map (List.map (toNotification locale)) model.inbox
+        , items = Remote.map (.items >> List.map (toNotification locale)) model.inbox
         }
 
 
-toNotification : Locale -> Note -> Notifications.Notification Int
+toNotification : Locale -> KlarApi.Notification -> Notifications.Notification Int
 toNotification locale note =
     Notifications.notification
         { id = note.id
@@ -773,5 +837,6 @@ viewNotifications settings model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings { title = T.bellLabel locale, subtitle = T.notificationsIntro locale, back = Nothing, actions = [], badges = [] }
+        , viewMarkFailed settings locale model
         , center settings locale "inbox-page" model
         ]

@@ -1,6 +1,5 @@
 module Api exposing
     ( DemoUser
-    , Failure
     , ServiceName
     , Session
     , Team
@@ -9,42 +8,34 @@ module Api exposing
     , ZoneStep
     , demoUsersDecoder
     , encodeMoment
-    , endsSession
+    , explain
     , get
     , listUrl
     , moment
+    , seen
+    , seenRows
     , send
-    , sentence
+    , sendAnew
     , sessionDecoder
     , settle
-    , toProblem
-    , toSubmission
+    , withKey
     )
 
-{-| The one place that sends requests (COMMON 1.11). Every answer that is not a success is read into a
-`Failure`; `toProblem` and `toSubmission` turn it into what Klar's components take. Moments are Unix
-milliseconds (`moment`).
+{-| What the areas share at the HTTP boundary (COMMON 1.11). `Klar.Api` makes every request, reads every answer into a
+`Remote.Problem` and keeps the `Idempotency-Key`s; `Transport` sends. Here are the paths under `/api`, the session and
+its decoders, and how a problem is told. Moments are Unix milliseconds (`moment`).
 -}
 
-import Dict exposing (Dict)
-import Http
 import Json.Decode as D
 import Json.Encode as E
-import Klar.Form.Submission as Submission
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Api as KlarApi
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
-import Klar.Table as Table
 import Time
+import Transport
 import Url.Builder
-
-
-{-| Status 0 is no network, -1 a timeout, 200 with code `decode` an answer the decoder refused.
-`current` is the record as the server has it, sent with a 409 `conflict` (COMMON 1.10).
--}
-type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String, current : Maybe D.Value }
 
 
 type alias UserTeam =
@@ -162,210 +153,97 @@ demoUsersDecoder =
 -- REQUESTS
 
 
-get : Locale -> String -> D.Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get : Locale -> String -> D.Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 get locale path decoder toMsg =
-    Http.request
-        { method = "GET"
-        , headers = [ Http.header "Accept-Language" (Locale.toCode locale) ]
-        , url = "/api" ++ path
-        , body = Http.emptyBody
-        , expect = expect decoder toMsg
-        , timeout = Just 20000
-        , tracker = Nothing
-        }
+    Transport.send locale (KlarApi.get ("/api" ++ path) decoder) toMsg
 
 
-{-| A write. The key is the Idempotency-Key; a retry of the same change sends the same key.
+{-| A write. Its Idempotency-Key comes from the `Keys` of the page, which the message gives back with `KlarApi.settle`:
+the same change sent again after a lost answer has the same key.
 -}
-send : Locale -> String -> String -> String -> Maybe E.Value -> D.Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send locale method path key body decoder toMsg =
-    Http.request
-        { method = method
-        , headers = [ Http.header "Accept-Language" (Locale.toCode locale), Http.header "Idempotency-Key" key ]
-        , url = "/api" ++ path
-        , body = Maybe.map Http.jsonBody body |> Maybe.withDefault Http.emptyBody
-        , expect = expect decoder toMsg
-        , timeout = Just 20000
-        , tracker = Nothing
-        }
+send : Locale -> String -> String -> Maybe E.Value -> D.Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+send locale method path body decoder toMsg keys =
+    KlarApi.write { method = method, url = "/api" ++ path, body = body } decoder keys
+        |> Tuple.mapSecond (\request -> Transport.send locale request toMsg)
 
 
-expect : D.Decoder a -> (Result Failure a -> msg) -> Http.Expect msg
-expect decoder toMsg =
-    Http.expectStringResponse toMsg
-        (\response ->
-            case response of
-                Http.GoodStatus_ _ body ->
-                    D.decodeString decoder
-                        (if String.isEmpty body then
-                            "null"
-
-                         else
-                            body
-                        )
-                        |> Result.mapError (\error -> Failure 200 "decode" (D.errorToString error) Dict.empty Nothing)
-
-                Http.BadStatus_ meta body ->
-                    Err (D.decodeString (failureDecoder meta.statusCode) body |> Result.withDefault (Failure meta.statusCode "" "" Dict.empty Nothing))
-
-                Http.Timeout_ ->
-                    Err (Failure -1 "timeout" "" Dict.empty Nothing)
-
-                Http.NetworkError_ ->
-                    Err (Failure 0 "network" "" Dict.empty Nothing)
-
-                Http.BadUrl_ _ ->
-                    Err (Failure 0 "network" "" Dict.empty Nothing)
-        )
-
-
-failureDecoder : Int -> D.Decoder Failure
-failureDecoder status =
-    D.map4 (Failure status)
-        (D.oneOf [ D.field "code" D.string, D.succeed "" ])
-        (D.oneOf [ D.field "message" D.string, D.succeed "" ])
-        (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
-        (D.maybe (D.field "current" D.value))
-
-
-{-| A 401 while signed in ends the session in the client too.
+{-| A write that sets a state and is harmless to do twice (a star, a comment that is settled): every press has a new key. With
+`send` a star set again later would be taken for the first one, whose answer was lost, and the server would do nothing.
 -}
-endsSession : Failure -> Bool
-endsSession failure =
-    failure.status == 401 && failure.code /= "badCredentials"
+sendAnew : Locale -> String -> String -> Maybe E.Value -> D.Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+sendAnew locale method path body decoder toMsg keys =
+    KlarApi.writeAnew { method = method, url = "/api" ++ path, body = body } decoder keys
+        |> Tuple.mapSecond (\request -> Transport.send locale request toMsg)
 
 
-{-| An answer into a `Remote` that keeps its old data while refreshing. A 401 is not an answer to show:
-the second value says the session ended.
+{-| A POST whose key was made beforehand (`KlarApi.newKey`) and is kept with what is sent.
 -}
-settle : Remote.Remote a -> Result Failure a -> ( Remote.Remote a, Bool )
+withKey : String -> String -> E.Value -> KlarApi.Request (Result Remote.Problem ())
+withKey key path body =
+    { method = "POST", url = "/api" ++ path, headers = [ ( "Idempotency-Key", key ) ], body = Just body, read = KlarApi.read (D.succeed ()) }
+
+
+{-| What the person looked at when they pressed, for a change that can be wanted again later in the same words: acknowledge,
+opened again by an alert, acknowledge. The server does not read it. It makes the second press another request than the
+first, whose answer may have been lost, while a press on the same as before is that request again. Where each press that is
+carried out pages somebody, the page keeps what was seen at the first press for the retry (`Page.Incident.Actions`).
+-}
+seen : String -> ( String, E.Value )
+seen what =
+    ( "seen", E.string what )
+
+
+{-| `seen` for a change of many: the total of the list and the rows on the screen, each with what counts its changes.
+-}
+seenRows : Maybe Int -> List ( Int, Int ) -> ( String, E.Value )
+seenRows total rows =
+    (Maybe.withDefault 0 total |> String.fromInt)
+        :: List.map (\( id, version ) -> String.fromInt id ++ ":" ++ String.fromInt version) rows
+        |> String.join " "
+        |> seen
+
+
+{-| An answer into a `Remote` that keeps its old data while refreshing. The end of the session is not an answer to show:
+the second value says that it ended.
+-}
+settle : Remote.Remote a -> Result Remote.Problem a -> ( Remote.Remote a, Bool )
 settle remote result =
     case result of
         Ok value ->
             ( Remote.settle remote (Ok value), False )
 
-        Err failure ->
-            if endsSession failure then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 ( remote, True )
 
             else
-                ( Remote.settle remote (Err (toProblem failure)), False )
+                ( Remote.settle remote (Err problem), False )
 
 
-{-| What the server says is wrong: about a field when it names one, since "Some fields need attention." says nothing
-where there is no form.
+{-| The sentence for a problem that is told on its own, outside a form: what the server says is wrong (about a field when it
+names one), or what happened when it said nothing. The code never reaches the screen.
 -}
-sentence : Failure -> String
-sentence failure =
-    Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message
-
-
-{-| What a person reads when a request failed: the server's sentence. Its code (`notYourTeam`) is for the program and
-stays out of the problem, since every component draws the code it holds.
--}
-toProblem : Failure -> Remote.Problem
-toProblem failure =
-    let
-        kind =
-            if failure.status == 0 then
-                Remote.network
-
-            else if failure.status == -1 then
-                Remote.timeout
-
-            else if failure.status == 401 then
-                Remote.unauthorized
-
-            else if failure.status == 403 then
-                Remote.forbidden
-
-            else if failure.status == 404 then
-                Remote.notFound
-
-            else if failure.status == 409 then
-                Remote.conflict
-
-            else if failure.status == 422 then
-                Remote.validation
-
-            else if failure.status == 429 then
-                Remote.tooManyRequests
-
-            else if failure.status >= 500 then
-                Remote.server
-
-            else
-                Remote.unknown
-
-        problem =
-            Remote.problem kind
-    in
-    if String.isEmpty (sentence failure) then
-        problem
-
-    else
-        Remote.withDetail (sentence failure) problem
-
-
-{-| 422 with fields is `Rejected`, one entry per field; 422 without fields puts the message on no
-field; anything else is a failure of the whole save.
--}
-toSubmission : Failure -> Submission.Error
-toSubmission failure =
-    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
-
-    else if failure.status == 422 then
-        Submission.Rejected [ { field = "", message = failure.message } ]
-
-    else
-        Submission.Failed (toProblem failure)
+explain : Locale -> Remote.Problem -> String
+explain locale problem =
+    Remote.detail locale problem |> Maybe.withDefault (Remote.title locale problem)
 
 
 
 -- LISTS
 
 
-{-| The question of a `ServerList` as the server reads it (COMMON 1.12): `page`, `pageSize`, `sort`, `dir`,
-`q`, and the whole filter as one `rule=` JSON parameter (plan 6.2). Pulse writes no named filter
-parameter. The page's own parameters (`ServerList.params`) go out as they are.
+{-| The question of a `ServerList` as the server reads it (COMMON 1.12): `KlarApi.listParams`, with the whole filter as one
+`rule=` JSON parameter (plan 6.2). Pulse writes no named filter parameter.
 -}
 listUrl : String -> ServerList.Request -> String
 listUrl path request =
-    let
-        sort =
-            case request.query.sort of
-                ( column, direction ) :: _ ->
-                    [ Url.Builder.string "sort" (Table.columnName column)
-                    , Url.Builder.string "dir"
-                        (if direction == Table.Descending then
-                            "desc"
+    path ++ Url.Builder.toQuery (KlarApi.listParams ruleParam request)
 
-                         else
-                            "asc"
-                        )
-                    ]
 
-                [] ->
-                    []
-    in
-    path
-        ++ Url.Builder.toQuery
-            (List.concat
-                [ [ Url.Builder.int "page" (request.offset // max 1 request.limit + 1)
-                  , Url.Builder.int "pageSize" request.limit
-                  ]
-                , sort
-                , if String.isEmpty request.query.search then
-                    []
+ruleParam : Rule.Rule -> List Url.Builder.QueryParameter
+ruleParam rule =
+    if Rule.isEmpty rule then
+        []
 
-                  else
-                    [ Url.Builder.string "q" request.query.search ]
-                , if Rule.isEmpty request.rule then
-                    []
-
-                  else
-                    [ Url.Builder.string "rule" (E.encode 0 (Rule.encode request.rule)) ]
-                , List.map (\( name, value ) -> Url.Builder.string name value) request.params
-                ]
-            )
+    else
+        [ Url.Builder.string "rule" (E.encode 0 (Rule.encode rule)) ]

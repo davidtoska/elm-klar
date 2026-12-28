@@ -100,7 +100,7 @@ func TestErrorRegression(t *testing.T) {
 	if by, ok := d["regressedBy"].(map[string]any); !ok || by["versionTag"] != "v9.9.9" {
 		t.Fatalf("regressedBy %v", d["regressedBy"])
 	}
-	if n := x.scalar(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND kind='error.regressed' AND entity_id=? AND body LIKE '%v9.9.9'`, who, fmtID(id)); n != 1 {
+	if n := x.scalar(`SELECT COUNT(*) FROM klar_notifications WHERE user_id=? AND kind='error.regressed' AND entity='error' AND entity_id=? AND params->>'version'='v9.9.9' AND params->>'service'<>'' AND params->>'error'<>''`, who, id); n != 1 {
 		t.Fatalf("%d notifications", n)
 	}
 	// Resolved in the next deploy: lines of the version that runs now are expected, those after the deploy are not.

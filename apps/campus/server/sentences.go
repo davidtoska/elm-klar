@@ -8,11 +8,11 @@ import (
 	"modernc.org/sqlite"
 )
 
-// The sentences the server stores: the audit trail, the bell and the notes of the enrolment events. A
+// The sentences the server stores: the audit trail and the notes of the enrolment events. A
 // row is written once and read by people of both languages, so it is kept as it was written and said
 // in the reader's language when it is read. That way the rows of an older database are right too.
 //
-// A sentence is known by its action (or the kind of a notification or an event). {a} to {z} stand for a
+// A sentence is known by its action (or the kind of an event). {a} to {z} stand for a
 // name, a number or what somebody typed and stay as they are; {A} to {Z} stand for a word or a count with
 // its noun and are translated (sentenceWords); {day a} and {sum a} stand for a day and an amount, which are
 // stored as 2026-12-14 and 1000.00 NOK and written as the client writes them (dayText, sumText). A sentence
@@ -25,6 +25,7 @@ var sentences = map[string][][2]string{
 	"auth.failed": {{"Failed sign-in for {a}", "Mislykket innlogging for {a}"}},
 
 	"preferences.update": {{"Preferences changed", "Innstillinger endret"}},
+	"savedViews.update":  {{"Saved views changed: {A}", "Lagrede visninger endret: {A}"}},
 	"views.save":         {{"Saved views changed: {A}", "Lagrede visninger endret: {A}"}},
 	"user.create":        {{"User created: {a} ({B})", "Bruker opprettet: {a} ({B})"}},
 	"user.update":        {{"User changed: {a}", "Bruker endret: {a}"}},
@@ -146,14 +147,6 @@ var sentences = map[string][][2]string{
 		{"Exported {A} as CSV", "Eksporterte {A} som CSV"},
 	},
 
-	// the bell: the title and the body of a kind
-	"waitingListPromotion": {{"Promoted: {a}", "Fikk plass: {a}"}, {"{a} moved from the waiting list of {b}.", "{a} flyttet opp fra ventelisten i {b}."}},
-	"gradesSubmitted":      {{"Grades submitted: {a}", "Karakterer levert: {a}"}, {"{a} is waiting for approval.", "{a} venter på godkjenning."}},
-	"gradesReturned":       {{"Grades returned: {a}", "Karakterer sendt tilbake: {a}"}},
-	"registerMissing":      {{"Register missing: {a}", "Fraværsliste mangler: {a}"}, {"The register of {a} on {day b} has not been taken.", "Fraværslisten for {a} den {day b} er ikke ført."}},
-	"coverAssigned":        {{"Cover: {a}", "Vikartime: {a}"}, {"You cover {a} on {day b}.", "Du er vikar i {a} den {day b}."}},
-	"paymentReceived":      {{"Payment received: {a}", "Betaling mottatt: {a}"}, {"Payment of {sum a} on {b}", "Betaling på {sum a} for {b}"}},
-
 	// the notes of the enrolment events; they are written in the language of who made the change
 	"skipped":  {{"Skipped: clashes with {a}.", "Hoppet over: kolliderer med {a}."}},
 	"promoted": {{"Promoted from the waiting list.", "Flyttet opp fra ventelisten."}},
@@ -184,6 +177,7 @@ var sentenceWords = [][2]string{
 	{"mark", "føring"}, {"marks", "føringer"}, {"absence mark", "fraværsføring"}, {"absence marks", "fraværsføringer"},
 	{"cell", "celle"}, {"cells", "celler"}, {"row", "rad"}, {"rows", "rader"}, {"report card", "vitnemål"}, {"report cards", "vitnemål"},
 	{"student", "elev"}, {"invoice", "faktura"}, {"invoices", "fakturaer"},
+	{"absence-log", "fraværsloggen"},
 	{"absence log row", "rad i fraværsloggen"}, {"absence log rows", "rader i fraværsloggen"},
 }
 

@@ -529,7 +529,7 @@ test('Assign to me in a row: a success takes the refusal away, and a conflict ke
   await page.setOffline(true);
   try {
     await assign();
-    await see(page, 'The connection was interrupted.');
+    await see(page, 'The server could not be reached.');
   } finally { await page.setOffline(false); }
   await assign();
   await see(page, 'is assigned to you');

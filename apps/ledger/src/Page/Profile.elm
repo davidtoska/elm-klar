@@ -11,10 +11,12 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
@@ -23,27 +25,27 @@ import Ui exposing (Effect(..))
 
 type alias Model =
     { name : String
-    , nameFailure : Maybe Api.Failure
+    , nameFailure : Maybe Remote.Problem
     , nameSaved : Bool
     , nameBusy : Bool
     , current : PasswordInput.State
     , next : PasswordInput.State
-    , passwordFailure : Maybe Api.Failure
+    , passwordFailure : Maybe Remote.Problem
     , passwordSaved : Bool
     , passwordBusy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotName (Result Api.Failure String)
+    = GotName (Result Remote.Problem String)
     | NameChanged String
     | SaveName
-    | NameDone (Result Api.Failure String)
+    | NameDone (KlarApi.Reply String)
     | CurrentMsg PasswordInput.Msg
     | NextMsg PasswordInput.Msg
     | SavePassword
-    | PasswordDone (Result Api.Failure ())
+    | PasswordDone (KlarApi.Reply ())
 
 
 init : String -> ( Model, Cmd Msg )
@@ -57,7 +59,7 @@ init seed =
       , passwordFailure = Nothing
       , passwordSaved = False
       , passwordBusy = False
-      , keys = Api.initKeys (seed ++ "-profile")
+      , keys = KlarApi.keys (seed ++ "-profile")
       }
     , Ui.get "/api/session" (Decode.at [ "user", "name" ] Decode.string) GotName
     )
@@ -70,7 +72,7 @@ update settings msg model =
             ( { model | name = name }, Cmd.none, NoEffect )
 
         GotName (Err failure) ->
-            ( model, Cmd.none, unauthorized failure )
+            ( model, Cmd.none, Ui.unauthorized failure )
 
         NameChanged v ->
             ( { model | name = v, nameFailure = Nothing, nameSaved = False }, Cmd.none, NoEffect )
@@ -81,26 +83,22 @@ update settings msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, send ) =
+                        Ui.writeAnew (Settings.locale settings)
+                            { method = "PUT", url = "/api/session/profile", body = Just (Encode.object [ ( "name", Encode.string model.name ) ]) }
+                            (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed (String.trim model.name) ])
+                            NameDone
+                            model.keys
                 in
-                ( { model | keys = keys, nameFailure = Nothing, nameSaved = False, nameBusy = True }
-                , Api.requestIn (Settings.locale settings)
-                    { method = "PUT"
-                    , path = "/api/session/profile"
-                    , key = key
-                    , body = Just (Encode.object [ ( "name", Encode.string model.name ) ])
-                    , decoder = Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed (String.trim model.name) ]
-                    , toMsg = NameDone
-                    }
-                , NoEffect
-                )
+                ( { model | keys = keys, nameFailure = Nothing, nameSaved = False, nameBusy = True }, send, NoEffect )
 
-        NameDone (Ok name) ->
-            ( { model | name = name, nameSaved = True, nameBusy = False, keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, Renamed name )
+        NameDone reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok name ) ->
+                    ( { model | name = name, nameSaved = True, nameBusy = False, keys = keys }, Cmd.none, Renamed name )
 
-        NameDone (Err failure) ->
-            ( { model | nameFailure = Just failure, nameBusy = False, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
+                ( keys, Err failure ) ->
+                    ( { model | nameFailure = Just failure, nameBusy = False, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
         CurrentMsg inner ->
             let
@@ -122,50 +120,40 @@ update settings msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, send ) =
+                        Ui.write (Settings.locale settings)
+                            { method = "POST"
+                            , url = "/api/session/password"
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "current", Encode.string (PasswordInput.value model.current) )
+                                        , ( "new", Encode.string (PasswordInput.value model.next) )
+                                        ]
+                                    )
+                            }
+                            (Decode.succeed ())
+                            PasswordDone
+                            model.keys
                 in
-                ( { model | keys = keys, passwordFailure = Nothing, passwordSaved = False, passwordBusy = True }
-                , Api.requestIn (Settings.locale settings)
-                    { method = "POST"
-                    , path = "/api/session/password"
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "current", Encode.string (PasswordInput.value model.current) )
-                                , ( "new", Encode.string (PasswordInput.value model.next) )
-                                ]
-                            )
-                    , decoder = Decode.succeed ()
-                    , toMsg = PasswordDone
-                    }
-                , NoEffect
-                )
+                ( { model | keys = keys, passwordFailure = Nothing, passwordSaved = False, passwordBusy = True }, send, NoEffect )
 
-        PasswordDone (Ok ()) ->
-            ( { model
-                | passwordSaved = True
-                , passwordBusy = False
-                , current = PasswordInput.clear model.current
-                , next = PasswordInput.clear model.next
-                , keys = Api.settleKey (Ok ()) model.keys
-              }
-            , Cmd.none
-            , NoEffect
-            )
+        PasswordDone reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( { model
+                        | passwordSaved = True
+                        , passwordBusy = False
+                        , current = PasswordInput.clear model.current
+                        , next = PasswordInput.clear model.next
+                        , keys = keys
+                      }
+                    , Cmd.none
+                    , NoEffect
+                    )
 
-        PasswordDone (Err failure) ->
-            ( { model | passwordFailure = Just failure, passwordBusy = False, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
+                ( keys, Err failure ) ->
+                    ( { model | passwordFailure = Just failure, passwordBusy = False, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
 
 view : Settings -> Model -> Html Msg

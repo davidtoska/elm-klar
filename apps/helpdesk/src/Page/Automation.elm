@@ -12,6 +12,7 @@ import Copy
 import Copy.Names as Names
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -151,8 +152,8 @@ type alias State =
     , countSeq : Int
     , dry : Remote Automations.DryRun
     , dryTotal : Int
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -163,15 +164,15 @@ type Msg
     | Cancel
     | Retry
     | CountRetry
-    | GotLoaded (Result Api.Failure Automation)
-    | GotPairs String (Result Api.Failure (List ( String, String )))
-    | GotCount Int (Result Api.Failure Int)
-    | GotDry (Result Api.Failure Automations.DryRun)
-    | Saved Submission.Ticket (Result Api.Failure Automation)
+    | GotLoaded (Result Remote.Problem Automation)
+    | GotPairs String (Result Remote.Problem (List ( String, String )))
+    | GotCount Int (Result Remote.Problem Int)
+    | GotDry (KlarApi.Reply Automations.DryRun)
+    | Saved Submission.Ticket (KlarApi.Reply Automation)
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { form = Form.init (form l)
     , target = Nothing
     , loaded = Remote.NotAsked
@@ -182,8 +183,8 @@ init l =
     , countSeq = 0
     , dry = Remote.NotAsked
     , dryTotal = 0
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -191,13 +192,13 @@ open : Locale -> Target -> State -> ( State, Cmd Msg )
 open l target state =
     let
         fresh =
-            init l
+            init state.forms l |> Api.newKeys
 
         common =
             Automations.optionRequests l GotPairs
 
         base =
-            { fresh | target = Just target, options = Remote.Loading, pending = List.length common, writes = state.writes }
+            { fresh | target = Just target, options = Remote.Loading, pending = List.length common }
     in
     case target of
         New ->
@@ -296,20 +297,20 @@ previewBody l state next =
 
 countCmd : Locale -> Int -> State -> Form.State Step -> Cmd Msg
 countCmd l seq state next =
-    Api.write l "POST" "" "/api/automations/match-count" (previewBody l state next) Automations.decodeCount (GotCount seq)
+    Api.query l "/api/automations/match-count" (previewBody l state next) Automations.decodeCount (GotCount seq)
 
 
-expired : Api.Failure -> Out
+expired : Remote.Problem -> Out
 expired error =
-    if error.status == 401 then
+    if KlarApi.sessionEnded error then
         Expired
 
     else
         Stay
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     let
         f =
             fields l
@@ -331,7 +332,6 @@ update l seed msg state =
             in
             ( { state
                 | form = moved
-                , key = Nothing
                 , countSeq =
                     if counting then
                         state.countSeq + 1
@@ -366,13 +366,20 @@ update l seed msg state =
 
                 entering =
                     step /= Form.currentStep (form l) state.form
+
+                ( asked, dryCmd ) =
+                    if entering && step == Just Review then
+                        dryRun l next.state state
+
+                    else
+                        ( state, Cmd.none )
             in
             case next.submit of
                 Just _ ->
-                    save l seed next state
+                    save l next state
 
                 Nothing ->
-                    ( { state
+                    ( { asked
                         | form = next.state
                         , countSeq = state.countSeq + 1
                         , count =
@@ -391,11 +398,7 @@ update l seed msg state =
                     , Cmd.batch
                         [ Cmd.map FormMsg next.cmd
                         , countIf (entering && step == Just Conditions) l (state.countSeq + 1) state next.state
-                        , if entering && step == Just Review then
-                            dryCmd l seed state next.state
-
-                          else
-                            Cmd.none
+                        , dryCmd
                         ]
                     , Stay
                     )
@@ -412,36 +415,39 @@ update l seed msg state =
 
         GotCount seq (Err error) ->
             if seq == state.countSeq then
-                ( { state | count = Remote.settle state.count (Err error.problem) }, Cmd.none, expired error )
+                ( { state | count = Remote.settle state.count (Err error) }, Cmd.none, expired error )
 
             else
                 ( state, Cmd.none, Stay )
 
-        GotDry (Ok dry) ->
-            ( { state | dry = Remote.settle state.dry (Ok dry) }, Cmd.none, Stay )
+        GotDry reply ->
+            case Api.settle reply state of
+                ( next, Ok dry ) ->
+                    ( { next | dry = Remote.settle next.dry (Ok dry) }, Cmd.none, Stay )
 
-        GotDry (Err error) ->
-            ( { state | dry = Remote.settle state.dry (Err error.problem) }, Cmd.none, expired error )
+                ( next, Err error ) ->
+                    ( { next | dry = Remote.settle next.dry (Err error) }, Cmd.none, expired error )
 
-        Saved ticket (Ok saved) ->
+        Saved ticket reply ->
             let
-                ( finished, cmd ) =
-                    Form.finish ticket (Ok saved.name) (form l) state.form
-            in
-            ( { state | form = Form.markClean finished, key = Nothing }, Cmd.map FormMsg cmd, Done saved.name )
+                ( next, result ) =
+                    Api.settle reply state
 
-        Saved ticket (Err error) ->
-            let
                 ( finished, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission error)) (form l) state.form
+                    Form.finish ticket (result |> Result.map .name |> Result.mapError KlarApi.submissionError) (form l) next.form
             in
-            ( { state | form = finished }, Cmd.map FormMsg cmd, expired error )
+            case result of
+                Ok saved ->
+                    ( { next | form = Form.markClean finished }, Cmd.map FormMsg cmd, Done saved.name )
+
+                Err error ->
+                    ( { next | form = finished }, Cmd.map FormMsg cmd, expired error )
 
         GotLoaded (Ok a) ->
             ( { state | loaded = Remote.settle state.loaded (Ok a), form = fill l a state.form }, Cmd.none, Stay )
 
         GotLoaded (Err error) ->
-            ( { state | loaded = Remote.settle state.loaded (Err error.problem) }, Cmd.none, expired error )
+            ( { state | loaded = Remote.settle state.loaded (Err error) }, Cmd.none, expired error )
 
         GotPairs name (Ok pairs) ->
             let
@@ -466,7 +472,7 @@ update l seed msg state =
             )
 
         GotPairs _ (Err error) ->
-            ( { state | options = Remote.settle state.options (Err error.problem) }, Cmd.none, expired error )
+            ( { state | options = Remote.settle state.options (Err error) }, Cmd.none, expired error )
 
         Cancel ->
             ( state, Cmd.none, Cancelled )
@@ -502,13 +508,15 @@ countIf yes l seq state next =
         Cmd.none
 
 
-dryCmd : Locale -> String -> State -> Form.State Step -> Cmd Msg
-dryCmd l seed state next =
-    Api.write l "POST" (seed ++ "-dry-" ++ String.fromInt (state.countSeq + 1)) "/api/automations/dry-run" (previewBody l state next) Automations.decodeDryRun GotDry
+{-| What the rule would have done: it changes nothing, so every look asks anew.
+-}
+dryRun : Locale -> Form.State Step -> State -> ( State, Cmd Msg )
+dryRun l next state =
+    Api.writeAnew l { method = "POST", url = "/api/automations/dry-run", body = Just (previewBody l state next) } Automations.decodeDryRun GotDry state
 
 
-save : Locale -> String -> { a | state : Form.State Step, cmd : Cmd Form.Msg } -> State -> ( State, Cmd Msg, Out )
-save l seed next state =
+save : Locale -> { a | state : Form.State Step, cmd : Cmd Form.Msg } -> State -> ( State, Cmd Msg, Out )
+save l next state =
     let
         attempt =
             Form.submit l (form l) next.state
@@ -519,14 +527,6 @@ save l seed next state =
 
         Just request ->
             let
-                ( key, writes ) =
-                    case state.key of
-                        Just existing ->
-                            ( existing, state.writes )
-
-                        Nothing ->
-                            ( seed ++ "-automation-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
                 version =
                     Remote.toMaybe state.loaded |> Maybe.map .version |> Maybe.withDefault 0
 
@@ -540,12 +540,15 @@ save l seed next state =
 
                 d =
                     draft l attempt.state
+
+                body =
+                    Automations.encode { d | actions = List.map (\x -> { kind = x.kind, value = Maybe.withDefault "" (valueOf x) }) request.values.actions } d.rule version
+
+                ( sent, cmd ) =
+                    Api.write l { method = method, url = path, body = Just body } Automations.automation (Saved request.ticket) state
             in
-            ( { state | form = attempt.state, key = Just key, writes = writes }
-            , Cmd.batch
-                [ Cmd.map FormMsg (Cmd.batch [ next.cmd, attempt.cmd ])
-                , Api.write l method key path (Automations.encode { d | actions = List.map (\x -> { kind = x.kind, value = Maybe.withDefault "" (valueOf x) }) request.values.actions } d.rule version) Automations.automation (Saved request.ticket)
-                ]
+            ( { sent | form = attempt.state }
+            , Cmd.batch [ Cmd.map FormMsg (Cmd.batch [ next.cmd, attempt.cmd ]), cmd ]
             , Stay
             )
 

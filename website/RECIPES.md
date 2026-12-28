@@ -13,6 +13,10 @@ Common to all recipes: keep one `settings : Settings.Settings` in the model and 
 `AppShell.overlays` (or `Overlay.host`), also while closed; keep a page's `h1` outside
 remote content; correlate every reply with a ticket, an epoch or a record id.
 
+Where a recipe talks to a server it uses [Klar.Api](../ai/modules/Klar.Api.md), imported as `Api`, which makes the requests
+and reads the answers of a klar-go server, and `Transport`, the one module of the application that sends them. Copy it from
+[HTTP.md, "The adapter"](HTTP.md#the-adapter); [another server](HTTP.md#a-server-that-is-not-klar-go) works the same way.
+
 ## 1. List and detail (Table + Drawer)
 
 Modules: `Table`, `Drawer`, `RemoteView`, `Remote`, `Ids`, `Overlay` (`import Klar.Overlay as Overlay`, for the type of `overlays`).
@@ -95,7 +99,7 @@ Traps:
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (`OpenDrawer`,
 `DrawerMsg`, the `Table.view` with `Table.remote`/`Table.onRetry`); the detail pane
 with `RemoteView` and a retry is `record-detail` in
-[harbor Main.elm](../apps/harbor/src/Main.elm).
+[harbor Record.elm](../apps/harbor/src/Page/Record.elm).
 
 ### A form in the drawer: ask before it is lost
 
@@ -151,7 +155,7 @@ overlays model =
 
 ## 2. Edit form with server errors and a 409 conflict
 
-Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`, `Text`.
+Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Api`, `Ids`, `Text`; `Transport`.
 
 For a plain 409 only (keep the edits, show the server's version), [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version) is enough.
 A text field is a `ConflictResolver.field` with `Maybe String` versions. Any other kind of field (a number,
@@ -164,24 +168,22 @@ model.conflict`, which gives the winning version itself (`Just Nothing` when the
 
 ```elm
 type alias Customer = { id : String, version : Int, name : String, note : String }
-type alias Failure = { status : Int, fields : List Submission.Problem, problem : Remote.Problem }
 
 type FieldId = NameField | NoteField
 
 type Msg
-    = FormMsg Form.Msg | Save | Saved Submission.Ticket (Result Failure Customer)
-    | GotLatest (Result Remote.Problem Customer) | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( FieldId, Maybe String )) | NoOp
+    = FormMsg Form.Msg | Save | Saved Submission.Ticket (Api.Reply Customer)
+    | ConflictMsg ConflictResolver.Msg | Merged (List ( FieldId, Maybe String )) | NoOp
 
 type alias Model =
     { form : Form.State (), base : Customer, latest : Remote Customer
     , conflict : ConflictResolver.State   -- ConflictResolver.init "customer-conflict"
+    , keys : Api.Keys                     -- one for the whole application: Api.keys flags.visit
     , settings : Settings.Settings }
 
-toError : Failure -> Submission.Error
-toError failure =
-    if failure.status == 422 then Submission.Rejected failure.fields
-    else Submission.Failed failure.problem          -- a 409 is Remote.conflict here
+putCustomer : Customer -> CustomerValues -> Api.Keys -> ( Api.Keys, Api.Request (Api.Reply Customer) )
+putCustomer base values =
+    Api.write { method = "PUT", url = "/api/customers/" ++ base.id, body = Just (encodeCustomer base.version values) } customerDecoder
 
 update msg model =
     case msg of
@@ -192,26 +194,31 @@ update msg model =
         Save ->
             let
                 attempt = Form.submit (Settings.locale model.settings) customerForm model.form
-                send r = putCustomer model.base.version r.values (Saved r.ticket)
+                next = { model | form = attempt.state }
             in
-            ( { model | form = attempt.state }
-            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ] )
+            case attempt.request of
+                Just { ticket, values } ->
+                    let ( keys, request ) = putCustomer model.base values model.keys in
+                    ( { next | keys = keys }
+                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Transport.send (Settings.locale model.settings) request (Saved ticket) ] )
 
-        Saved ticket result ->
+                Nothing -> ( next, Cmd.map FormMsg attempt.cmd )
+
+        Saved ticket reply ->
             let
+                ( keys, result ) = Api.settle reply model.keys
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." }) result |> Result.mapError toError) customerForm model.form
+                    Form.finish ticket (Result.map (\_ -> Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." }) result |> Result.mapError Api.submissionError) customerForm model.form
+                next = { model | keys = keys, form = form }
             in
             case result of
-                Err failure ->
-                    if failure.status == 409 then
-                        ( { model | form = form, latest = Remote.refresh model.latest }
-                        , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest
-                                    , Klar.focus "customer-conflict" NoOp ] )   -- Save may be far from the resolver
-                    else ( { model | form = form }, Cmd.map FormMsg cmd )
-                Ok saved -> ( { model | form = form, base = saved }, Cmd.map FormMsg cmd )
-
-        GotLatest result -> ( { model | latest = Remote.settle model.latest result }, Cmd.none )
+                Ok saved -> ( { next | base = saved }, Cmd.map FormMsg cmd )
+                Err problem ->
+                    case Remote.extension "current" customerDecoder problem of
+                        Just theirs ->      -- a 409, with the record as it is now
+                            ( { next | latest = Remote.Loaded theirs }
+                            , Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "customer-conflict" NoOp ] )   -- Save may be far from the resolver
+                        Nothing -> ( next, Cmd.map FormMsg cmd )
 
         Merged pairs ->     -- reapply: write the choices into the form, then the user saves again
             case Remote.toMaybe model.latest of
@@ -269,11 +276,12 @@ in `FormLayout.actions`.
 Traps:
 
 - Send the record's version (ETag, revision) with the save; the server answers 409
-  when it moved. Map 422 to `Submission.Rejected` with the field names the server used;
-  `Spec.serverKey` maps a backend name to the field, unmatched problems stay in the summary.
+  when it moved, with the record in the member `current` ([HTTP.md](HTTP.md#a-409-with-the-record-in-it)). A server
+  that leaves the record out: ask for it, as recipe 14 does.
+- `Api.submissionError` turns the `fields` of a 422 into `Submission.Rejected`; `Spec.serverKey` maps the server's
+  name to the field, unmatched problems stay in the summary.
 - A server that asks for an `Idempotency-Key`: the ticket of `Form.submit` is not one (it counts from 1 in
-  every new form, and the next visit gets 422 "Use a new key." or an old answer). Make the key in `Save`, of the
-  record, its revision and a part of this visit, and keep it for the retry:
+  every new form). `Api.write` makes the key in `Save`, and gives the same one for the retry:
   [HTTP.md, "The Idempotency-Key of a write"](HTTP.md#the-idempotency-key-of-a-write).
 - A field in a row is named by a path, `contacts.0.phone`, with the rows counted from 0.
   A server that counts from 1 (`contacts.1.phone` for the first row) needs no rekeying:
@@ -289,9 +297,6 @@ Traps:
   [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version).
 - `Form.finish` with `Ok` makes the values that were sent clean. No `Form.markClean` after it: that would call
   clean what the user typed while the save ran, and it would be lost without a question.
-- With a klar-go server, copy the module `Api` of [HTTP.md, "A klar-go server"](HTTP.md#a-klar-go-server). Its
-  `Remote.Problem` keeps the kind, the fields and the record of a 409, so `Failure`, `toError` and `getCustomer` go:
-  `Api.submissionError` answers `Form.finish`, and `Remote.kind problem == Remote.conflict` is the 409.
 - `ConflictResolver.reset` when you begin another record. Never overwrite the draft on a 409.
 - Do not keep a second save status; draw `Form.submission`.
 - A `Tree`, `DataGrid` or `PermissionMatrix` has no form kind. Put it next to the form,
@@ -301,8 +306,8 @@ Traps:
 
 Real: [realworld Main.elm](../apps/realworld/src/Main.elm) (`SaveArticle`, `ArticleSaved`,
 `finishForm`, `viewEditor`), its [Forms.elm](../apps/realworld/src/Forms.elm) and 422 mapping
-`submissionError` in [Api.elm](../apps/realworld/src/Api.elm); 409 to `Remote.conflict` in
-[calendar Api.elm](../apps/calendar/src/Api.elm); the resolver view is in
+`submissionError` in [Api.elm](../apps/realworld/src/Api.elm) (an API with an error body of its own); with `Klar.Api`:
+[ledger CustomerForm.elm](../apps/ledger/src/Page/CustomerForm.elm); the resolver view is in
 [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (`ConflictResolverMsg`, `ApplyMerge`).
 
 ## 3. Dashboard (Stat, Chart, Remote tiles with retry per tile)
@@ -367,8 +372,8 @@ Traps:
 - Give a tile that has a retry an `id` so focus can return to it.
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (`Stat.remote`,
-`Stat.onRetry RetryStat`, the Chart cards); a tile grid over one `Remote` in
-[harbor Main.elm](../apps/harbor/src/Main.elm) (`RemoteView.view [ RemoteView.id "workspace-data", ... ]`).
+`Stat.onRetry RetryStat`, the Chart cards); a board that is loaded, with tiles and charts that each load on their own, in
+[harbor Home.elm](../apps/harbor/src/Page/Home.elm) (`RemoteView.view [ RemoteView.id "home-board", ... ]`).
 
 ## 4. Settings page (language, zone, own text)
 
@@ -412,10 +417,13 @@ Traps:
   `Settings.withTheme`, `withMode`, `withDensity`.
 - A component left without `X.settings model.settings` silently stays English; there is no
   per-component locale. Your own text goes through `Locale.pick`, never a second table.
-- The language is persisted by your application (a port or an API call), not by Klar.
+- The language is persisted by your application, not by Klar: a port, or with a klar-go server
+  `Api.savePreferences settings model.keys` in place of `saveLocale` ([HTTP.md](HTTP.md#preferences)). The server then answers
+  in that language too.
 
-Real: `ToggleLocale`, `GotZone` and `persistPreferences` in
-[harbor Main.elm](../apps/harbor/src/Main.elm); `SetNorwegian` in
+Real: `ToggleLocale` and `persistPreferences` in
+[harbor App.elm](../apps/harbor/src/App.elm), and the zone from the session (`Settings.withZone`) in
+[harbor Preferences.elm](../apps/harbor/src/Preferences.elm); `SetNorwegian` in
 [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm).
 
 ## 5. Wizard (Form steps + stepper)
@@ -572,8 +580,9 @@ Traps:
 - Always `Remote.refresh` before the request and drop replies with a ticket; retry bumps the ticket too.
 - Cap the server's result size (calendar returns at most 25).
 
-Real: `AssigneeMsg`, `RetryPeople`, `PeopleLoaded` and `Select.serverSearch` in
-[calendar Workplace.elm](../apps/calendar/src/Workplace.elm).
+Real: `AssigneeMsg`, `RetryPeople` and `PeopleLoaded` in
+[calendar Workplace.elm](../apps/calendar/src/Workplace.elm), with `Select.serverSearch` in its
+[View.elm](../apps/calendar/src/Workplace/View.elm).
 
 ### A search box that adds rows
 
@@ -712,25 +721,23 @@ Traps:
 
 Real: `AskDelete`, `ConfirmDelete`, `Deleted` and `viewComment` (opener
 `delete-comment-<id>`) in [realworld Main.elm](../apps/realworld/src/Main.elm); typed
-confirmation in [calendar Main.elm](../apps/calendar/src/Main.elm) (`ConfirmDialog.typeToConfirm`).
+confirmation in [calendar DeleteConfirm.elm](../apps/calendar/src/DeleteConfirm.elm) (`ConfirmDialog.typeToConfirm`).
 
 ## 9. HTTP upload (UploadQueue cancel, retry, focus)
 
-Modules: `UploadQueue`, `Remote`, `Ids`, `Klar` (focus); `elm/http`, `elm/file`.
+Modules: `UploadQueue`, `Api`, `Remote`, `Ids`, `Klar` (focus); `Transport`, `elm/http`, `elm/file`.
 
 ```elm
-type alias Entry = { id : Int, file : File, status : UploadQueue.Status, ticket : Int }
+type alias Entry = { id : Int, file : File, key : String, status : UploadQueue.Status, ticket : Int }
 
 type Msg
     = UploadQueueMsg UploadQueue.Msg | Add (List File) | Start Int | Progress Int Int Http.Progress
-    | Uploaded Int Int (Result Http.Error ()) | Cancel Int | Remove Int | NoOp
+    | Uploaded Int Int (Result Remote.Problem ()) | Cancel Int | Remove Int | NoOp
 
 update msg model =
     case msg of
         Add files ->                                   -- staged, nothing is sent yet
-            let entries = List.indexedMap (\i f -> { id = model.nextId + i, file = f, status = UploadQueue.pending, ticket = 0 }) files
-            in ( { model | uploads = model.uploads ++ entries, nextId = model.nextId + List.length files
-                         , uploadQueue = UploadQueue.clear model.uploadQueue }, Cmd.none )
+            ( List.foldl stage { model | uploadQueue = UploadQueue.clear model.uploadQueue } files, Cmd.none )
 
         Start id ->                                    -- also onRetry: a new ticket each time
             case List.filter (\u -> u.id == id) model.uploads |> List.head of
@@ -738,9 +745,10 @@ update msg model =
                     let ticket = entry.ticket + 1 in
                     ( { model | uploads = mapEntry id (\u -> { u | ticket = ticket, status = UploadQueue.transferring { sent = 0, total = Just (File.size u.file) } }) model.uploads }
                     , Cmd.batch
-                        [ Http.request { method = "POST", headers = [], url = "/api/uploads"
+                        [ Http.request { method = "POST", headers = [ Http.header "Idempotency-Key" entry.key ], url = "/api/uploads"
                                        , body = Http.multipartBody [ Http.filePart "file" entry.file ]
-                                       , expect = Http.expectWhatever (Uploaded id ticket), timeout = Just 30000
+                                       , expect = Http.expectStringResponse (Uploaded id ticket) (Transport.answerOf >> Api.read (Decode.succeed ()))
+                                       , timeout = Just 30000
                                        , tracker = Just ("upload-" ++ String.fromInt id) }
                         , Klar.focus "uploads" NoOp ] )
                 Nothing -> ( model, Cmd.none )
@@ -762,6 +770,13 @@ update msg model =
                 , UploadQueue.focusNext model.uploadQueue Ids.int (List.map toUpload model.uploads) id NoOp ] )   -- the list BEFORE the removal
         _ -> ( model, Cmd.none )
 
+-- the key belongs to the file: every try sends the same one
+stage : File -> Model -> Model
+stage file model =
+    let ( keys, key ) = Api.newKey model.keys in
+    { model | keys = keys, nextId = model.nextId + 1
+            , uploads = model.uploads ++ [ { id = model.nextId, file = file, key = key, status = UploadQueue.pending, ticket = 0 } ] }
+
 subscriptions model =
     Sub.batch (List.map (\u -> Http.track ("upload-" ++ String.fromInt u.id) (Progress u.id u.ticket)) model.uploads)
 
@@ -777,7 +792,7 @@ view model =
         model.uploadQueue
 ```
 
-(`finished` maps `Ok` to `UploadQueue.completed` and `Err` to `UploadQueue.failed (Remote.problem Remote.network)`;
+(`finished` maps `Ok` to `UploadQueue.completed` and `Err problem` to `UploadQueue.failed problem`;
 `mapEntry` maps one entry by id; `mapCurrent` does the same only while the ticket still matches.
 The queue is initialised with `UploadQueue.init "uploads"`.)
 
@@ -787,16 +802,15 @@ Traps:
   cannot recreate a `File` after reload; ask the user to pick it again.
 - Progress and completion count only for the id and ticket captured when the transfer
   started. Cancel and retry both bump the ticket; a late reply cannot revive the old transfer.
-- Cancelling stops waiting, it does not undo a write that committed. If a retry must not duplicate, send an
-  `Idempotency-Key` that every `Start` of the same file repeats. The ticket is no key (it is new for each try),
-  and neither is the entry's id alone (it starts again with the page, and the next file gets 422 "Use a new key."):
+- Cancelling stops waiting, it does not undo a write that committed. So the `Idempotency-Key` belongs to the file
+  (`stage`), and every `Start` repeats it. The ticket is no key: it is new for each try:
   [HTTP.md, "The Idempotency-Key of a write"](HTTP.md#the-idempotency-key-of-a-write).
 - Focus: a start/retry/cancel button that disappears needs `Klar.focus "uploads" NoOp` (the
   `init` id of the queue); a removed row needs `UploadQueue.focusNext` with the list before removal.
 
 Real: `StartUpload`, `UploadProgress`, `Uploaded`, `CancelUpload`, `RemoveUpload` and the
 `Http.track` subscription in [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (it
-refocuses with `Klar.focus` instead of `focusNext`); the Go side and limits are in the
+refocuses with `Klar.focus`); the Go side and limits are in the
 [HTTP boundary guide](HTTP.md).
 
 ## 10. Path routes with Browser.application (no `#`)
@@ -903,8 +917,8 @@ Real: [fleet Route.elm](../apps/fleet/src/Route.elm) (paths) and the fallback in
 
 ## 11. Server list with a filter outside the table (ServerList)
 
-Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Checkbox`, `Remote`,
-`elm/url`, `elm/browser`.
+Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Checkbox`, `Api`, `Remote`;
+`Transport`, `elm/url`, `elm/browser`.
 
 First what happened, and what to call. **Opening the page is not an address change**: a page that treats
 them as one keeps its old rows, or asks twice, or asks for ever. (The same list is at the top of
@@ -966,7 +980,7 @@ UrlChanged url ->
             ( next, Cmd.none )
 
 -- the path says which page is open (recipe 10)
-routeFromUrl : Url -> Route
+routeFromUrl : Url.Url -> Route
 routeFromUrl url =
     if url.path == "/orders" then
         Orders
@@ -981,9 +995,9 @@ routeFromUrl url =
 `follow` writes the address after a step that asked, and `Browser.application` reports that address back
 as `UrlChanged`. That is the second function, and it asks for nothing.
 
-Fleet, People and Tracker each wired a plain `Table.server` by hand: a ticket counter, a
+A plain `Table.server` wired by hand needs a ticket counter, a
 comparison of `Table.query` before and after `update`, `Table.setPage 1` whenever a filter outside the table
-changed, the query written into the address, and a guard against `Nav.replaceUrl` calling
+changes, the query written into the address, and a guard against `Nav.replaceUrl` calling
 `UrlChanged` again. `ServerList` does every one of those steps, the guard too. Pick by what
 the screen has:
 
@@ -1021,6 +1035,11 @@ type alias Model =
     , me : String
     , signedIn : Bool
     , settings : Settings.Settings
+    , keys : Api.Keys
+    , storedViews : Remote (List SavedView)
+    , viewsSave : Remote () -- the latest save; Remote.Loaded () from the start
+    , viewsTurn : Int -- the number of the latest read or save
+    , readViewsLater : Bool
     }
 
 type Msg
@@ -1031,6 +1050,10 @@ type Msg
     | UrlChanged Url
     | SignedIn
     | SignedOut
+    | LoadViews
+    | GotViews Int (Result Remote.Problem (List SavedView))
+    | SaveViewsAgain
+    | ViewsSaved Int (Api.Reply ())
 
 fields : List (Rule.Field Order)
 fields =
@@ -1039,24 +1062,29 @@ fields =
     , Rule.textField "owner" "Owner" .owner
     ]
 
--- the one place that turns a step into commands, the address and stored views
+-- the one place that turns a step into commands, the address and stored views (`saveViews` is below)
 follow : Model -> ServerList.Step String Order -> ( Model, Cmd Msg )
 follow model step =
-    ( { model | orders = step.state }
+    let
+        ( next, saving ) =
+            case step.save of
+                Just all ->
+                    saveViews all model
+
+                Nothing ->
+                    ( model, Cmd.none )
+    in
+    ( { next | orders = step.state }
     , Cmd.batch
         [ Cmd.map OrdersMsg step.cmd
-        , Cmd.batch (List.map fetchOrders step.requests)
-        , if List.isEmpty step.requests then
+        , Cmd.batch (List.map (fetchOrders model) step.requests)
+        , if List.isEmpty step.requests || model.route /= Orders then
+            -- another page is open: its address is not the list's to write
             Cmd.none
 
           else
             Nav.replaceUrl model.key ("/orders?" ++ ServerList.toQueryString step.state)
-        , case step.save of
-            Just views ->
-                storeViews (SavedViews.changes (ServerList.savedViews model.orders) views)
-
-            Nothing ->
-                Cmd.none
+        , saving
         ]
     )
 ```
@@ -1151,38 +1179,39 @@ view shown =
 Answers go through your own message so a 401 can leave the page, and everything else goes to
 the list (`got` is a message of the list, not a function of yours that needs a ticket):
 
-```text
-fetchOrders : ServerList.Request -> Cmd Msg
-fetchOrders request =
-    -- a klar-go server takes page and pageSize and answers { items, total }: Api.listParams and
-    -- Api.answerDecoder in HTTP.md, "A klar-go server"
-    -- GET /api/orders?offset=..&limit=..&q=..&sort=..&status=a,b, answering { rows, total }
-    Http.get
-        { url = ordersUrl request
-        , expect = Http.expectJson (\result -> GotOrders request (Result.mapError toProblem result)) answerDecoder
-        }
+```elm
+import Url.Builder
 
-ordersUrl : ServerList.Request -> String
-ordersUrl request =
-    Url.Builder.absolute [ "api", "orders" ]
-        (List.concat
-            [ [ Url.Builder.int "offset" request.offset
-              , Url.Builder.int "limit" request.limit
-              ]
-            , if String.isEmpty request.query.search then
-                []
+-- GET /api/orders?page=2&pageSize=25&q=fjord&sort=status&dir=asc&status=open,packed, answering { items, total }
+fetchOrders model request =
+    if Rule.valuesOf fields "status" request.rule == Just [] then
+        -- "Open" and "Packed" at once: no row matches, and no parameter would mean every row
+        Task.perform (GotOrders request) (Task.succeed (Ok { rows = [], total = Just 0 }))
 
-              else
-                [ Url.Builder.string "q" request.query.search ]
-            , case Rule.valuesOf fields "status" request.rule of
-                Just values ->
-                    [ Url.Builder.string "status" (String.join "," values) ]
+    else
+        Transport.send (Settings.locale model.settings)
+            (Api.get (Url.Builder.absolute [ "api", "orders" ] (Api.listParams ruleParams request))
+                (Api.pageDecoder orderDecoder)
+            )
+            (GotOrders request)
 
-                Nothing ->
-                    []
-            ])
+-- one parameter per field that the server filters on
+ruleParams : Rule.Rule -> List Url.Builder.QueryParameter
+ruleParams rule =
+    List.filterMap
+        (\field ->
+            case Rule.valuesOf fields field rule of
+                Just ((_ :: _) as values) ->
+                    Just (Url.Builder.string field (String.join "," values))
 
+                _ ->
+                    Nothing
+        )
+        [ "status", "owner" ]
 ```
+
+A server with other names for the page, the search or the rows (`offset` and `limit`, `rows`) gets its parameters from the
+request by hand: `request.offset`, `request.limit`, `request.query.search`; and a decoder that ends in `ServerList.Answer`.
 
 The branches of `update`:
 
@@ -1190,7 +1219,7 @@ The branches of `update`:
 GotOrders request result ->
     case result of
         Err problem ->
-            if Remote.kind problem == Remote.unauthorized then
+            if Api.sessionEnded problem then
                 signOut model
 
             else
@@ -1203,7 +1232,7 @@ GotOrders request result ->
 A fake server that honours the request, for an app with no backend yet: it filters by the
 rule (with the same `fields` as the filter bar) and the search, sorts by the first sort
 column, cuts out `offset` and `limit`, and counts every match as `total`. Swap
-`fakeOrders` for `fetchOrders` when the real one is there; nothing else changes.
+`fakeOrders today db` for `fetchOrders model` when the real one is there; nothing else changes.
 
 ```elm
 import Klar.Date exposing (Date)
@@ -1262,7 +1291,7 @@ table shows the arrow and the plain address keeps meaning that sort.
 `toQueryString` writes the search, sort, page, page size, the active saved view, and the
 rule (as JSON), so a pasted link restores the controls too. Two things make it work:
 
-- `Nav.replaceUrl` in `follow` (above) runs only when the step asked for rows.
+- `Nav.replaceUrl` in `follow` (above) runs only when the step asked for rows and the orders page is open.
 - Give every address of this page to `fromQueryString`, with no comparison of your own (and no `refresh` after it: that
   belongs to opening the page, `enterOrders` at the start of this recipe).
   `Browser.application` (and `AppShell`) report your own `replaceUrl` too, and the list
@@ -1313,15 +1342,29 @@ the backend sorts on; `request.limit` is the page size (the table's `pageSize`),
 
 `ServerList.init` asks at once. When the list may not ask yet (the user is not signed in),
 keep the state of `init` and drop its requests: it stays loading and sends nothing. When the user
-is signed in, follow `ServerList.refresh` (the first time it is the first request). On sign-out
-put `(ServerList.init "orders" []).state` back so old rows are not shown to the next user.
+is signed in, follow `ServerList.refresh` (the first time it is the first request), and read the saved views
+([below](#saved-views)). On sign-out put `(ServerList.init "orders" []).state` back so old rows are not shown to the next user.
 
 ```elm
 SignedIn ->
-    follow { model | signedIn = True } (ServerList.refresh model.orders)
+    let
+        ( next, views ) =
+            loadViews { model | signedIn = True }
+    in
+    follow next (ServerList.refresh next.orders)
+        |> Tuple.mapSecond (\rows -> Cmd.batch [ rows, views ])
 
 SignedOut ->
-    ( { model | signedIn = False, orders = (ServerList.init "orders" []).state }, Cmd.none )
+    -- a new turn: a late answer about the views is not for the next user
+    ( { model
+        | signedIn = False
+        , orders = (ServerList.init "orders" []).state
+        , storedViews = Remote.NotAsked
+        , viewsSave = Remote.Loaded ()
+        , viewsTurn = model.viewsTurn + 1
+      }
+    , Cmd.none
+    )
 ```
 
 The 401 check sits in `GotOrders` before `got` (above): to the list a problem is a failure with
@@ -1330,12 +1373,105 @@ Try again; only your code can send the user to sign in.
 ### Saved views
 
 The step's `save` is the whole list of views after the user saved, renamed, deleted or changed the
-default. `SavedViews.changes before after` turns two lists into `Created`, `Updated` and `Deleted key`
-for a backend that keeps one record per view. A backend that stores a query string stores the
-view as JSON instead (`SavedViews.encode`, read back with `SavedViews.decoder`), with the rule and
-query inside it: a view is a rule and a query, not an address. Give a new view's key back with
-`SavedViews.withKey` and `ServerList.setViews` when the backend answered. The views come from the
-backend after `init`; `setViews` applies a view that the address named (`view=Open`), then the default.
+default. With a klar-go server that calls `app.ServeViews("orders")`, `Api.views` reads them and `Api.saveViews` stores them.
+A save replaces the list on the server, so it must never be made from a list that is not the server's: the button
+offers no change before the views have come (`SavedViews.remote` in the view below), they are not read while a save is on
+its way or has failed, and only the answer to the latest question counts.
+
+```elm
+-- the views everybody has; the server keeps only the person's own
+builtIn : Locale.Locale -> List SavedViews.SavedView
+builtIn locale =
+    [ SavedViews.savedView (Locale.pick locale { en = "Open", nb = "Åpne" }) (Rule.is "status" "open")
+        |> SavedViews.withKey "open"
+        |> SavedViews.asLocked
+    ]
+
+-- when the user is signed in, for LoadViews, and when the language has changed
+loadViews model =
+    let
+        turn =
+            model.viewsTurn + 1
+
+        locale =
+            Settings.locale model.settings
+    in
+    case model.viewsSave of
+        Remote.Loaded () ->
+            ( { model | storedViews = Remote.Loading, viewsTurn = turn, readViewsLater = False }
+            , Transport.send locale (Api.views "orders" (builtIn locale)) (GotViews turn)
+            )
+
+        _ ->
+            ( { model | readViewsLater = True }, Cmd.none )
+
+saveViews all model =
+    let
+        turn =
+            model.viewsTurn + 1
+
+        ( keys, request ) =
+            Api.saveViews "orders" all model.keys
+    in
+    ( { model | keys = keys, viewsSave = Remote.Loading, viewsTurn = turn }
+    , Transport.send (Settings.locale model.settings) request (ViewsSaved turn)
+    )
+```
+
+What `update` does with `GotViews turn result` and `ViewsSaved turn reply`; `LoadViews` is `loadViews model`, and
+`SaveViewsAgain` is `saveViews (ServerList.savedViews model.orders) model`. `setViews` applies a view that the address
+named (`view=Open`), then the default:
+
+```elm
+gotViews turn result model =
+    let
+        next =
+            { model | storedViews = Remote.settle model.storedViews result }
+    in
+    if turn /= model.viewsTurn then
+        ( model, Cmd.none )
+
+    else
+        case result of
+            Ok views ->
+                -- the default view may set a status: the controls follow
+                follow next (ServerList.setViews views next.orders)
+                    |> Tuple.mapFirst controlsShowing
+
+            Err _ ->
+                ( next, Cmd.none )
+
+viewsSaved turn reply model =
+    let
+        ( keys, result ) =
+            Api.settle reply model.keys
+
+        next =
+            { model | keys = keys }
+    in
+    if turn /= model.viewsTurn then
+        ( next, Cmd.none )
+
+    else
+        case result of
+            Ok () ->
+                if model.readViewsLater then
+                    loadViews { next | viewsSave = Remote.Loaded () }
+
+                else
+                    ( { next | viewsSave = Remote.Loaded () }, Cmd.none )
+
+            Err problem ->
+                ( { next | viewsSave = Remote.Failed problem }, Cmd.none )
+```
+
+With more than one list, put this in one module and give each page a model of it, as
+[ledger ListViews.elm](../apps/ledger/src/Page/ListViews.elm) does.
+
+A backend that keeps one record per view takes `SavedViews.changes before after`, which turns two lists into `Created`,
+`Updated` and `Deleted key` (`before` is `ServerList.savedViews model.orders` in `follow`). Store a view as JSON
+(`SavedViews.encode`, read back with `SavedViews.decoder`), with the rule and the query inside it: a view is a rule and a
+query, not an address. Give a new view's key back with `SavedViews.withKey` and `ServerList.setViews` when the backend answered.
 
 ```elm
 storeChange : SavedViews.Change -> Cmd Msg
@@ -1345,15 +1481,11 @@ storeChange change =
             postView (SavedViews.encode saved)
 
         SavedViews.Updated saved ->
+            -- a Maybe String: a view that has no key yet is followed by its name
             putView saved.key (SavedViews.encode saved)
 
         SavedViews.Deleted key ->
             deleteView key
-
-ViewsLoaded (Ok views) ->
-    -- the default view may set a status: the controls follow
-    follow model (ServerList.setViews views model.orders)
-        |> Tuple.mapFirst controlsShowing
 ```
 
 In the view, the saved views and the filter bar sit above the table, each with its `settings` (a component
@@ -1362,7 +1494,15 @@ without them stays English, and so does the bar's count line):
 ```elm
 view model =
     Html.div []
-        [ ServerList.viewSavedViews OrdersMsg [ SavedViews.settings model.settings ] model.orders
+        [ ServerList.viewSavedViews OrdersMsg
+            [ SavedViews.remote model.storedViews, SavedViews.onRetry LoadViews, SavedViews.settings model.settings ]
+            model.orders
+        , case model.viewsSave of
+            Remote.Failed problem ->
+                ErrorState.view [ ErrorState.compact, ErrorState.onRetry SaveViewsAgain, ErrorState.settings model.settings ] problem
+
+            _ ->
+                Html.text ""
         , ServerList.viewFilterBar OrdersMsg [ FilterBar.fields fields, FilterBar.settings model.settings ] model.orders
         , ServerList.viewTable OrdersMsg
             [ Table.columns columns, Table.rowId Ids.string .id, Table.ariaLabel "Orders", Table.settings model.settings ]
@@ -1386,14 +1526,16 @@ Traps:
 - No `Table.setPage 1`, no ticket, no `Table.query` comparison, no `Process.sleep`: they are in the list.
 - Give the columns no filter of their own (`Table.filterText`...): the backend reads `request.rule`
   for filters and `request.query` for search, sort and page only.
-- Write the address only from steps that asked for rows (`List.isEmpty step.requests`), and
-  give every address of this page to `fromQueryString` (no guard: the list ignores its own address). The
+- Write the address only from steps that asked for rows (`List.isEmpty step.requests`), and only while
+  the list's page is open (`model.route /= Orders`): the list is asked for from elsewhere too (a poll, the
+  sign-in), and the person on the settings page would be moved to the orders, away from what they typed.
+- Give every address of this page to `fromQueryString` (no guard: the list ignores its own address). The
   address of another page never goes to the list: compare the path first (`routeFromUrl`).
 - A refresh after you changed a row on the server is `ServerList.refresh`; a change on the screen is `ServerList.mapRows`.
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) wires `ServerList` with a filter bar and
-saved views. Fleet, People and Tracker ([apps](../apps/README.md)) still wire `Table.server` by hand
-and are the before picture of this recipe.
+saved views; [ledger Customers.elm](../apps/ledger/src/Page/Customers.elm) with `Klar.Api`, against klar-go. The user and
+log pages of People and Tracker ([apps](../apps/README.md)) wire a plain `Table.server` by hand.
 
 ## 12. A detail page whose title is remote data
 
@@ -1456,8 +1598,8 @@ Traps:
 - `Select.setValue` may run before the statuses have loaded (two requests): the field shows
   "Loading ..." and then the chosen label, never the raw value, with no message in between.
 
-Real: the issue page of [tracker Main.elm](../apps/tracker/src/Main.elm) (`issueView`) keeps
-the key as its `h1` and the issue's title as subtitle, the variant for a key people quote.
+Real: the issue page of [tracker View.elm](../apps/tracker/src/Page/Issue/View.elm) (`PageHeader.title model.issueKey`)
+keeps the key as its `h1` and has the issue's title under it, the variant for a key people quote.
 
 ## 13. A form select searched on the server (Form.select + serverSearch)
 
@@ -1687,11 +1829,13 @@ Traps:
 - "Yours" is read from `model.form`, before the merge: do not put anything of the server's into the form earlier.
 - A klar-go server puts the record as it is now in the 409 itself, so the extra request goes:
   `latest = Remote.Loaded theirs` when `Remote.extension "current" customerDecoder problem` is `Just theirs`
-  ([HTTP.md](HTTP.md#a-409-with-the-record-in-it)).
+  ([HTTP.md](HTTP.md#a-409-with-the-record-in-it)). With `Api.write` the message carries an `Api.Reply`, and `Api.settle`
+  gives the result: recipe 2 is written so.
 - `ConflictResolver.reset` when another record is opened.
 
 Real: the resolver is wired in [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm)
-(`ConflictResolverMsg`, `ApplyMerge`); 409 to `Remote.conflict` in [calendar Api.elm](../apps/calendar/src/Api.elm).
+(`ConflictResolverMsg`, `ApplyMerge`); with the record from the 409 in
+[ledger CustomerForm.elm](../apps/ledger/src/Page/CustomerForm.elm).
 
 ## 15. Print a page or report
 
@@ -2001,7 +2145,7 @@ Traps:
 - The dialog ids are DOM ids: unique across the page's dialogs and `Main`'s own.
 
 Real: [people Main.elm](../apps/people/src/Main.elm) (`overlays`, the approvals page) and
-[ledger Main.elm](../apps/ledger/src/Main.elm) (`pageOverlays`, the periods page).
+[ledger Pages.elm](../apps/ledger/src/Pages.elm) (`overlays`, the periods page).
 
 ## 17. The page's scope in the address (ServerList.setParams)
 
@@ -2118,22 +2262,19 @@ view model =
         ]
 ```
 
-The request goes out with the list's own query and the page's pairs (sorted by name):
+The request goes out with the list's own query and the page's pairs, sorted by name. `Api.listParams` adds both, so do not
+add `request.params` again:
 
-```text
-fetchInvoices request =
-    -- GET /api/invoices?page=2&pageSize=25&kind=credit&overdue=true
-    -- (add the sort as recipe 11 does, if the backend sorts)
-    Http.get
-        { url =
-            Url.Builder.absolute [ "api", "invoices" ]
-                ([ Url.Builder.int "page" request.query.page
-                 , Url.Builder.int "pageSize" request.query.pageSize
-                 ]
-                    ++ List.map (\( name, value ) -> Url.Builder.string name value) request.params
-                )
-        , expect = Http.expectJson (\result -> GotInvoices request (Result.mapError toProblem result)) answerDecoder
-        }
+```elm
+import Url.Builder
+
+-- GET /api/invoices?page=2&pageSize=25&kind=credit&overdue=true
+fetchInvoices model request =
+    Transport.send (Settings.locale model.settings)
+        (Api.get (Url.Builder.absolute [ "api", "invoices" ] (Api.listParams (\_ -> []) request))
+            (Api.pageDecoder invoiceDecoder)
+        )
+        (GotInvoices request)
 ```
 
 Traps:
@@ -2303,7 +2444,7 @@ Traps:
   query.
 - A backend that tails reads `request.offset` (moved past the waiting rows), not
   `query.page`. With klar-go, send `offset` and `limit` and answer with `Ctx.All`, not `Ctx.Page`:
-  `Api.listParams` of [HTTP.md](HTTP.md#a-klar-go-server) sends `page`, which is wrong here.
+  `Api.listParams` sends `page`, which is wrong here ([HTTP.md, "A list"](HTTP.md#a-list) has the request).
 
 ## 20. Totals over all matching rows (ServerList.setTotals)
 
@@ -2965,19 +3106,18 @@ Real: [campus Main.elm](../apps/campus/src/Main.elm) (`Resized`, `narrow`) and
 
 ## 29. A form in a dialog
 
-Modules: `Modal`, `ConfirmDialog`, `Form`, `Form.Submission`, `Form.Layout`; `Api` and `WriteKey` of [HTTP.md](HTTP.md).
+Modules: `Modal`, `ConfirmDialog`, `Form`, `Form.Submission`, `Form.Layout`, `Api`; `Transport`.
 
 A dialog that sends one action (change the contact, put an order on hold, give a refund) has the same
 steps every time: open with a start state, send once, keep the dialog when the answer is lost, close on success,
 ask before typed text is thrown away. Write them once, in one module of the application, and give each
-dialog a `Config`. Klar has no such module, since the request and its key are the application's.
+dialog a `Config`. Each opening is a wish of its own, so the dialog has its own `Api.Keys`.
 
 ```elm
 module FormDialog exposing (Config, Model, Msg, close, init, open, update, view)
 
-import Api
 import Html exposing (Html)
-import Json.Encode as Encode
+import Klar.Api as Api
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Form as Form
@@ -2988,13 +3128,14 @@ import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
-import WriteKey
+import Transport
 
 
 type alias Model =
     { modal : Modal.State
     , discard : ConfirmDialog.State
     , form : Form.State ()
+    , keys : Api.Keys
     , visit : Int
     }
 
@@ -3004,22 +3145,20 @@ type Msg answer
     | ModalMsg Modal.Msg
     | DiscardMsg ConfirmDialog.Msg
     | Send
-    | Answered Sent (Result Remote.Problem answer)
+    | Answered Sent (Api.Reply answer)
     | CloseRequested
     | Discarded
 
 
 type alias Sent =
-    { visit : Int, ticket : Submission.Ticket, target : String }
+    { visit : Int, ticket : Submission.Ticket }
 
 
-{-| `target` names the write, with the revision of the record: "contact-42-r7". `send` is the request.
+{-| `write` is `Api.write` with everything but the keys.
 -}
 type alias Config fields values answer =
     { form : Form.Form () fields values
-    , target : String
-    , encode : values -> Encode.Value
-    , send : { key : String, body : Encode.Value } -> (Result Remote.Problem answer -> Msg answer) -> Cmd (Msg answer)
+    , write : values -> Api.Keys -> ( Api.Keys, Api.Request (Api.Reply answer) )
     }
 
 
@@ -3030,20 +3169,22 @@ init id form =
     { modal = Modal.init id
     , discard = ConfirmDialog.init (id ++ "-discard")
     , form = Form.init form
+    , keys = Api.keys id
     , visit = 0
     }
 
 
 {-| `opener` is the id of the button, `focus` the id of the first field (`Form.domId`), and `start`
-puts the values in that the form opens with (`identity` for an empty form).
+puts the values in that the form opens with (`identity` for an empty form). `keys` are new ones
+of `Api.newKeys` for each opening.
 -}
-open : { opener : String, focus : String, start : Form.State () -> Form.State () } -> Form.Form () fields values -> Model -> ( Model, Cmd (Msg answer) )
-open { opener, focus, start } form model =
+open : { opener : String, focus : String, keys : Api.Keys, start : Form.State () -> Form.State () } -> Form.Form () fields values -> Model -> ( Model, Cmd (Msg answer) )
+open { opener, focus, keys, start } form model =
     let
         ( modal, cmd ) =
             Modal.open opener (Modal.setInitialFocus [ focus ] model.modal)
     in
-    ( { model | modal = modal, form = Form.markClean (start (Form.init form)), visit = model.visit + 1 }
+    ( { model | modal = modal, form = Form.markClean (start (Form.init form)), keys = keys, visit = model.visit + 1 }
     , Cmd.map ModalMsg cmd
     )
 
@@ -3068,14 +3209,13 @@ close model =
 update :
     Settings
     -> Config fields values answer
-    -> WriteKey.State
     -> Msg answer
     -> Model
-    -> { dialog : Model, keys : WriteKey.State, cmd : Cmd (Msg answer), answered : Maybe (Result Remote.Problem answer) }
-update settings config keys msg model =
+    -> { dialog : Model, cmd : Cmd (Msg answer), answered : Maybe (Result Remote.Problem answer) }
+update settings config msg model =
     let
         only ( dialog, cmd ) =
-            { dialog = dialog, keys = keys, cmd = cmd, answered = Nothing }
+            { dialog = dialog, cmd = cmd, answered = Nothing }
     in
     case msg of
         FormMsg inner ->
@@ -3102,28 +3242,27 @@ update settings config keys msg model =
                     { model | form = attempt.state }
             in
             case attempt.request of
-                Just request ->
+                Just { ticket, values } ->
                     let
-                        body =
-                            config.encode request.values
-
-                        ( nextKeys, key ) =
-                            WriteKey.for config.target body keys
-
-                        sent =
-                            { visit = model.visit, ticket = request.ticket, target = config.target }
+                        ( keys, request ) =
+                            config.write values model.keys
                     in
-                    { dialog = next
-                    , keys = nextKeys
-                    , cmd = Cmd.batch [ Cmd.map FormMsg attempt.cmd, config.send { key = key, body = body } (Answered sent) ]
-                    , answered = Nothing
-                    }
+                    only
+                        ( { next | keys = keys }
+                        , Cmd.batch
+                            [ Cmd.map FormMsg attempt.cmd
+                            , Transport.send (Settings.locale settings) request (Answered { visit = model.visit, ticket = ticket })
+                            ]
+                        )
 
                 Nothing ->
                     only ( next, Cmd.map FormMsg attempt.cmd )
 
-        Answered sent result ->
+        Answered sent reply ->
             let
+                ( keys, result ) =
+                    Api.settle reply model.keys
+
                 ( form, formCmd ) =
                     Form.finish sent.ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) config.form model.form
 
@@ -3135,23 +3274,13 @@ update settings config keys msg model =
                     else
                         case result of
                             Ok _ ->
-                                close { model | form = form }
+                                close { model | form = form, keys = keys }
 
                             Err _ ->
                                 -- the dialog stays, and "Try again" sends the same key
-                                ( { model | form = form }, Cmd.map FormMsg formCmd )
+                                ( { model | form = form, keys = keys }, Cmd.map FormMsg formCmd )
             in
-            { dialog = dialog
-            , keys =
-                case result of
-                    Ok _ ->
-                        WriteKey.done sent.target keys
-
-                    Err _ ->
-                        keys
-            , cmd = cmd
-            , answered = Just result
-            }
+            { dialog = dialog, cmd = cmd, answered = Just result }
 
         CloseRequested ->
             if isSending model then
@@ -3223,7 +3352,7 @@ view settings form texts model =
 ```
 
 A page with one such dialog. The form is an ordinary `Form.Spec`; the `Config` reads the record as it is now
-(these two blocks name `FormDialog` and `Api`, so they are fenced as text; they compile as written in an app that has them):
+(these two blocks name `FormDialog`, so they are fenced as text; they compile as written in an app that has it):
 
 ```text
 type alias Customer = { id : String, revision : Int, contact : String }
@@ -3245,40 +3374,44 @@ contactFields =
 contactConfig : Customer -> FormDialog.Config ContactFields ContactValues Customer
 contactConfig customer =
     { form = contactForm
-    , target = "contact-" ++ customer.id ++ "-r" ++ String.fromInt customer.revision
-    , encode =
+    , write =
         \values ->
-            Encode.object
-                [ ( "revision", Encode.int customer.revision ), ( "contact", Encode.string values.contact ) ]
-    , send =
-        \{ key, body } ->
-            Api.write { method = "PUT", url = "/api/customers/" ++ customer.id ++ "/contact", key = key, body = body } customerDecoder
+            Api.write
+                { method = "PUT"
+                , url = "/api/customers/" ++ customer.id ++ "/contact"
+                , body = Just (Encode.object [ ( "revision", Encode.int customer.revision ), ( "contact", Encode.string values.contact ) ])
+                }
+                customerDecoder
     }
 ```
 
 ```text
--- model: settings, keys : WriteKey.State, customer : Customer,
+-- model: settings, keys : Api.Keys, customer : Customer,
 --        contact : FormDialog.Model   (FormDialog.init "contact-dialog" contactForm)
 update msg model =
     case msg of
         OpenContact ->
+            let
+                ( keys, forDialog ) = Api.newKeys model.keys
+            in
             FormDialog.open
                 { opener = "change-contact"
                 , focus = Form.domId contactFields.contact
+                , keys = forDialog
                 , start = Form.set contactFields.contact model.customer.contact
                 }
                 contactForm
                 model.contact
-                |> Tuple.mapBoth (\dialog -> { model | contact = dialog }) (Cmd.map ContactMsg)
+                |> Tuple.mapBoth (\dialog -> { model | contact = dialog, keys = keys }) (Cmd.map ContactMsg)
 
         ContactMsg inner ->
             let
-                step = FormDialog.update model.settings (contactConfig model.customer) model.keys inner model.contact
-                next = { model | contact = step.dialog, keys = step.keys }
+                step = FormDialog.update model.settings (contactConfig model.customer) inner model.contact
+                next = { model | contact = step.dialog }
             in
             ( case step.answered of
                 Just (Ok customer) -> { next | customer = customer }
-                _ -> next                 -- a 401 (Remote.kind problem == Remote.unauthorized) goes to sign-in here
+                _ -> next                 -- Just (Err problem) with Api.sessionEnded problem goes to sign-in here
             , Cmd.map ContactMsg step.cmd )
 
 view model =
@@ -3294,11 +3427,12 @@ overlays model =                          -- handed to AppShell.overlays
 Traps:
 
 - **A lost answer is not a refusal.** The write may have happened. The dialog stays open with "Try again", which
-  sends the same content under the same key, so a klar-go server gives the first answer back. The key is made by
-  `WriteKey`, never of the ticket or a counter of the dialog.
+  sends the same content under the same key, so a klar-go server gives the first answer back.
+- **Every opening has new keys.** Who opens "Register a payment" again and types the same amount means a second payment;
+  with the keys of the page it would get the answer of the first, and nothing would be written. So the `keys` come from
+  `Api.newKeys` at each opening, not from the ticket or a counter of the dialog.
 - **Every opening is a new `visit`.** `Form.init` counts its tickets from 1 again, so the late answer to a dialog that was
-  closed would match the first ticket of the next one, and close it. The answer still reaches the page
-  (`answered`) and still ends its key: the write is done.
+  closed would match the first ticket of the next one, and close it. The answer still reaches the page (`answered`).
 - `Form.markClean` after the start values, or an untouched form asks "Discard the changes?".
 - The buttons in the footer stand outside the `<form>`: `Button.onClick Send`, never `Button.submit`. `FormLayout.onSubmit Send`
   is for Enter in a field.

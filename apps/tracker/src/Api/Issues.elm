@@ -25,35 +25,40 @@ module Api.Issues exposing
     )
 
 {-| The requests of the issue list and the issue page. The list is a `ServerList`: its request
-becomes the address of `GET /api/issues` here and nowhere else (`limit` is the server's
-`pageSize`), and the filter bar's rule becomes the server's one-parameter-per-field filters.
+becomes the address of `GET /api/issues` here and nowhere else, and the filter bar's rule becomes
+the server's one-parameter-per-field filters.
 -}
 
-import Api exposing (Comment, Failure, IssueDetail)
-import Api.Paging
+import Api exposing (Comment, IssueDetail)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
+import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Combinator(..), Operator(..), Rule(..))
 import Klar.ServerList as ServerList
-import Klar.Table as Table
 import Url.Builder
 
 
-{-| The address of one page of the list for a `ServerList` request. The list asks for `limit`
-rows from `offset`; the server pages by `pageSize` and `page`.
+{-| The address of one page of the list for a `ServerList` request, with the page's own parameters in it.
 -}
 requestPath : List ( String, String ) -> ServerList.Request -> String
 requestPath ruleParts request =
-    Api.Paging.listUrl "issues"
-        { sort =
-            List.head request.query.sort
-                |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
-        , page = request.offset // max 1 request.limit + 1
-        , pageSize = request.limit
-        , search = request.query.search
-        }
-        (List.map (\( name, value ) -> Url.Builder.string name value) (ruleParts ++ request.params))
+    Url.Builder.relative [ "issues" ] (KlarApi.listParams (\_ -> parameters ruleParts) request)
+
+
+parameters : List ( String, String ) -> List Url.Builder.QueryParameter
+parameters =
+    List.map (\( name, value ) -> Url.Builder.string name value)
+
+
+searchParams : String -> List Url.Builder.QueryParameter
+searchParams text =
+    if String.trim text == "" then
+        []
+
+    else
+        [ Url.Builder.string "q" (String.trim text) ]
 
 
 {-| The address of the CSV of everything the list matches: the same parameters, no paging (the cookie
@@ -61,7 +66,7 @@ authenticates a plain link).
 -}
 exportPath : List ( String, String ) -> String
 exportPath params =
-    Api.basePath ++ "issues/export.csv" ++ Url.Builder.toQuery (List.map (\( name, value ) -> Url.Builder.string name value) params)
+    Api.basePath ++ "issues/export.csv" ++ Url.Builder.toQuery (parameters params)
 
 
 {-| The filters of a request without paging or sorting: what `/api/issues/summary` takes.
@@ -69,14 +74,7 @@ exportPath params =
 summaryPath : List ( String, String ) -> ServerList.Request -> String
 summaryPath ruleParts request =
     Url.Builder.relative [ "issues", "summary" ]
-        (List.map (\( name, value ) -> Url.Builder.string name value) (ruleParts ++ request.params)
-            ++ (if request.query.search == "" then
-                    []
-
-                else
-                    [ Url.Builder.string "q" request.query.search ]
-               )
-        )
+        (parameters (ruleParts ++ request.params) ++ searchParams request.query.search)
 
 
 type alias Summary =
@@ -299,7 +297,7 @@ dueParams today c =
         )
 
 
-detailByKey : String -> (Result Failure IssueDetail -> msg) -> Cmd msg
+detailByKey : String -> (Result Remote.Problem IssueDetail -> msg) -> Cmd msg
 detailByKey issueKey toMsg =
     Api.get ("issue-keys/" ++ issueKey) Api.issueDetailDecoder toMsg
 
@@ -314,9 +312,9 @@ activityPath issueId =
     "issues/" ++ String.fromInt issueId ++ "/activity?pageSize=100"
 
 
-postComment : Int -> String -> String -> Maybe Int -> (Result Failure Comment -> msg) -> Cmd msg
-postComment issueId key body parent toMsg =
-    Api.send
+postComment : Int -> String -> Maybe Int -> (KlarApi.Reply Comment -> msg) -> Api.Write model msg
+postComment issueId body parent =
+    Api.write
         { method = "POST"
         , path = "issues/" ++ String.fromInt issueId ++ "/comments"
         , body =
@@ -332,75 +330,65 @@ postComment issueId key body parent toMsg =
                            )
                     )
                 )
-        , key = Just key
         }
         Api.commentDecoder
-        toMsg
 
 
 {-| Change the text of one own comment, from the version the page last read.
 -}
-editComment : Int -> Int -> String -> String -> (Result Failure Comment -> msg) -> Cmd msg
-editComment commentId version body key toMsg =
-    Api.send
+editComment : Int -> Int -> String -> (KlarApi.Reply Comment -> msg) -> Api.Write model msg
+editComment commentId version body =
+    Api.write
         { method = "PUT"
         , path = "comments/" ++ String.fromInt commentId
         , body = Just (E.object [ ( "body", E.string body ), ( "version", E.int version ) ])
-        , key = Just key
         }
         Api.commentDecoder
-        toMsg
 
 
 {-| Remove a comment; its place and replies stay and the body goes.
 -}
-deleteComment : Int -> Int -> String -> (Result Failure Comment -> msg) -> Cmd msg
-deleteComment commentId version key toMsg =
-    Api.send
+deleteComment : Int -> Int -> (KlarApi.Reply Comment -> msg) -> Api.Write model msg
+deleteComment commentId version =
+    Api.write
         { method = "DELETE"
         , path = "comments/" ++ String.fromInt commentId ++ "?version=" ++ String.fromInt version
         , body = Nothing
-        , key = Just key
         }
         Api.commentDecoder
-        toMsg
 
 
 {-| Link this issue to another: `kind` is blocks, blockedBy, duplicates or relates and `target` the
 other issue's key. The answer is the issue with its links.
 -}
-addLink : Int -> String -> String -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-addLink issueId kind target key toMsg =
-    Api.send
+addLink : Int -> String -> String -> (KlarApi.Reply IssueDetail -> msg) -> Api.Write model msg
+addLink issueId kind target =
+    Api.write
         { method = "POST"
         , path = "issues/" ++ String.fromInt issueId ++ "/links"
         , body = Just (E.object [ ( "kind", E.string kind ), ( "target", E.string target ) ])
-        , key = Just key
         }
         Api.issueDetailDecoder
-        toMsg
 
 
 {-| Remove a relation of this issue, whichever end it is. The answer is this issue without it.
 -}
-deleteLink : Int -> Int -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-deleteLink issueId linkId key toMsg =
-    Api.send
+deleteLink : Int -> Int -> (KlarApi.Reply IssueDetail -> msg) -> Api.Write model msg
+deleteLink issueId linkId =
+    Api.write
         { method = "DELETE"
         , path = "issues/" ++ String.fromInt issueId ++ "/links/" ++ String.fromInt linkId
         , body = Nothing
-        , key = Just key
         }
         Api.issueDetailDecoder
-        toMsg
 
 
 {-| Triage an untriaged issue: action is accept, duplicate (`extra` is the key it duplicates) or
-decline (`extra` is the reason).
+decline (`extra` is the reason). The server refuses a second triage, so a repeat keeps its key.
 -}
-triage : Int -> String -> String -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-triage issueId action extra key toMsg =
-    Api.send
+triage : Int -> String -> String -> (KlarApi.Reply IssueDetail -> msg) -> Api.Write model msg
+triage issueId action extra =
+    Api.write
         { method = "POST"
         , path = "issues/" ++ String.fromInt issueId ++ "/triage"
         , body =
@@ -419,17 +407,15 @@ triage issueId action extra key toMsg =
                            )
                     )
                 )
-        , key = Just key
         }
         Api.issueDetailDecoder
-        toMsg
 
 
 {-| Issues matching a text, for the picker of a relation: at most eight, by the list's search.
 -}
-searchIssues : String -> (Result Failure (Api.Page Api.Issue) -> msg) -> Cmd msg
-searchIssues text toMsg =
-    Api.get (Api.Paging.listUrl "issues" { sort = Nothing, page = 1, pageSize = 8, search = text } []) Api.issuePageDecoder toMsg
+searchIssues : String -> (Result Remote.Problem (Api.Page Api.Issue) -> msg) -> Cmd msg
+searchIssues text =
+    Api.get (Url.Builder.relative [ "issues" ] (Url.Builder.int "pageSize" 8 :: Url.Builder.int "page" 1 :: searchParams text)) Api.issuePageDecoder
 
 
 {-| What a PATCH answers: the whole current issue and the fields that were merged around.
@@ -443,51 +429,45 @@ patchDecoder =
 change with what others changed since `version` when the fields differ, and answers 409
 `conflict` when they do not.
 -}
-patch : Int -> Int -> ( String, E.Value ) -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
-patch issueId version ( field, value ) key toMsg =
-    Api.send
+patch : Int -> Int -> ( String, E.Value ) -> (KlarApi.Reply ( IssueDetail, List String ) -> msg) -> Api.Write model msg
+patch issueId version ( field, value ) =
+    Api.write
         { method = "PATCH"
         , path = "issues/" ++ String.fromInt issueId
         , body = Just (E.object [ ( "version", E.int version ), ( "set", E.object [ ( field, value ) ] ) ])
-        , key = Just key
         }
         patchDecoder
-        toMsg
 
 
 {-| The same change over a full WIP limit: needs board.override and a reason, which the server writes to the audit log.
 -}
-patchOverride : Int -> Int -> ( String, E.Value ) -> String -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
-patchOverride issueId version ( field, value ) reason key toMsg =
-    Api.send
+patchOverride : Int -> Int -> ( String, E.Value ) -> String -> (KlarApi.Reply ( IssueDetail, List String ) -> msg) -> Api.Write model msg
+patchOverride issueId version ( field, value ) reason =
+    Api.write
         { method = "PATCH"
         , path = "issues/" ++ String.fromInt issueId
         , body = Just (E.object [ ( "version", E.int version ), ( "set", E.object [ ( field, value ) ] ), ( "override", E.bool True ), ( "reason", E.string reason ) ])
-        , key = Just key
         }
         patchDecoder
-        toMsg
 
 
 {-| Undo the change an activity row recorded (the server allows it for 60 seconds, for the newest change).
 -}
-undo : Int -> Int -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
-undo issueId activityId key toMsg =
-    Api.send
+undo : Int -> Int -> (KlarApi.Reply ( IssueDetail, List String ) -> msg) -> Api.Write model msg
+undo issueId activityId =
+    Api.write
         { method = "PATCH"
         , path = "issues/" ++ String.fromInt issueId
         , body = Just (E.object [ ( "undo", E.int activityId ) ])
-        , key = Just key
         }
         patchDecoder
-        toMsg
 
 
-{-| Start or stop watching, for oneself.
+{-| Start or stop watching, for oneself. A switch says how it shall be, so every press is a new write.
 -}
-watch : Int -> Bool -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
-watch issueId on key toMsg =
-    Api.send
+watch : Int -> Bool -> (KlarApi.Reply ( IssueDetail, List String ) -> msg) -> Api.Write model msg
+watch issueId on =
+    Api.writeAnew
         { method =
             if on then
                 "PUT"
@@ -496,21 +476,17 @@ watch issueId on key toMsg =
                 "DELETE"
         , path = "issues/" ++ String.fromInt issueId ++ "/watch"
         , body = Nothing
-        , key = Just key
         }
         patchDecoder
-        toMsg
 
 
 {-| Give an issue to a person (the row action "Assign to me").
 -}
-assignTo : Int -> Int -> Int -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-assignTo issueId version person key toMsg =
-    Api.send
+assignTo : Int -> Int -> Int -> (KlarApi.Reply IssueDetail -> msg) -> Api.Write model msg
+assignTo issueId version person =
+    Api.write
         { method = "PUT"
         , path = "issues/" ++ String.fromInt issueId
         , body = Just (E.object [ ( "version", E.int version ), ( "assigneeId", E.int person ) ])
-        , key = Just key
         }
         Api.issueDetailDecoder
-        toMsg

@@ -4,8 +4,9 @@ module Api.Changes exposing (Changes, since)
 own number of unread notifications. Without a point the answer only says where the present is.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as Decode
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -13,14 +14,10 @@ type alias Changes =
     { latest : Int, entities : List String, unread : Int }
 
 
-since : Maybe Int -> (Result Failure Changes -> msg) -> Cmd msg
+since : Maybe Int -> (Result Problem Changes -> msg) -> Cmd msg
 since point =
-    Api.call
-        { method = "GET"
-        , path = Builder.relative [ "api", "changes" ] (point |> Maybe.map (\n -> [ Builder.int "since" n ]) |> Maybe.withDefault [])
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "changes" ] (point |> Maybe.map (\n -> [ Builder.int "since" n ]) |> Maybe.withDefault []))
         (Decode.map3 Changes
             (Decode.field "latest" Decode.int)
             (Decode.field "entities" (Decode.list Decode.string))

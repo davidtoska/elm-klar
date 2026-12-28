@@ -8,7 +8,6 @@ cancel), the request runs inside the dialog and a failure is shown there. A memb
 same page for the own organisation, without the lifecycle.
 -}
 
-import Api
 import Api.Tenants as Tenants exposing (Overview)
 import Billing.TenantScope as TenantScope
 import Context exposing (Context, Out(..))
@@ -21,6 +20,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -42,6 +42,7 @@ import Klar.StateMachine as Machine
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import ViewAs
 
@@ -53,13 +54,13 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , event : Maybe String
     , reason : String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , viewAs : ViewAs.Model
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Overview)
+    = Got Int (Result Remote.Problem Overview)
     | Retry
     | SplitMsg SplitButton.Msg
     | Ask String String
@@ -67,7 +68,7 @@ type Msg
     | ReasonChanged String
     | Confirm
     | CancelDialog
-    | Transitioned String (Result Api.Failure ())
+    | Transitioned String (KlarApi.Reply ())
     | OpenViewAs
     | ViewAsMsg ViewAs.Msg
 
@@ -80,22 +81,14 @@ init =
     , dialog = ConfirmDialog.init "tenant-transition-dialog"
     , event = Nothing
     , reason = ""
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , viewAs = ViewAs.init "tenant-view-as-dialog"
     }
 
 
 fetch : Context -> Int -> Cmd Msg
 fetch context id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/tenants/" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = Tenants.overviewDecoder
-        , toMsg = Got id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/tenants/" ++ String.fromInt id) Tenants.overviewDecoder) (Got id)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -108,7 +101,7 @@ enter context id model =
             else
                 Remote.NotAsked
     in
-    ( { model | id = id, tenant = Remote.refresh base, keys = Api.initKeys }
+    ( { model | id = id, tenant = Remote.refresh base, keys = KlarApi.keys "" }
     , fetch context id
     , []
     )
@@ -157,11 +150,11 @@ update context msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | tenant = Remote.settle model.tenant (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | tenant = Remote.settle model.tenant (Err failure) }, Cmd.none, [] )
 
                     Ok overview ->
                         ( { model | tenant = Remote.settle model.tenant (Ok overview) }, Cmd.none, [] )
@@ -208,7 +201,7 @@ update context msg model =
                 ( dialog, cmd ) =
                     ConfirmDialog.open opener model.dialog
             in
-            ( { model | dialog = dialog, event = Just event, reason = "" }, Cmd.map DialogMsg cmd, [] )
+            ( { model | dialog = dialog, event = Just event, reason = "", keys = KlarApi.keys "" }, Cmd.map DialogMsg cmd, [] )
 
         DialogMsg inner ->
             let
@@ -224,26 +217,24 @@ update context msg model =
             case ( model.event, Remote.toMaybe model.tenant ) of
                 ( Just event, Just tenant ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST"
+                                , url = "/api/tenants/" ++ String.fromInt model.id ++ "/transition"
+                                , body =
+                                    Just
+                                        (Encode.object
+                                            [ ( "event", Encode.string event )
+                                            , ( "reason", Encode.string model.reason )
+                                            , ( "confirm", Encode.string tenant.slug )
+                                            ]
+                                        )
+                                }
+                                (Decode.field "status" Decode.string |> Decode.map (\_ -> ()))
+                                model.keys
                     in
                     ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                    , Api.request
-                        { locale = locale
-                        , method = "POST"
-                        , path = "/api/tenants/" ++ String.fromInt model.id ++ "/transition"
-                        , key = key
-                        , body =
-                            Just
-                                (Encode.object
-                                    [ ( "event", Encode.string event )
-                                    , ( "reason", Encode.string model.reason )
-                                    , ( "confirm", Encode.string tenant.slug )
-                                    ]
-                                )
-                        , decoder = Decode.field "status" Decode.string |> Decode.map (\_ -> ())
-                        , toMsg = Transitioned event
-                        }
+                    , Transport.send locale request (Transitioned event)
                     , []
                     )
 
@@ -257,18 +248,21 @@ update context msg model =
             else
                 closeDialog model
 
-        Transitioned _ result ->
+        Transitioned _ reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Err failure ->
-                    if failure.status == 401 then
-                        ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none, [ SessionEnded ] )
+                    if KlarApi.sessionEnded failure then
+                        ( { settled | dialog = ConfirmDialog.setFailed failure model.dialog }, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none, [] )
+                        ( { settled | dialog = ConfirmDialog.setFailed failure model.dialog }, Cmd.none, [] )
 
                 Ok () ->
                     let

@@ -122,7 +122,7 @@ func (s *simulation) notifyOnce(users []int64, kind string, params map[string]an
 	cut := s.now.Add(-90 * time.Second).UTC().Format(time.RFC3339)
 	for _, u := range users {
 		var n int64
-		_ = s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND at>?`, u, cut).Scan(&n)
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM klar_notifications WHERE user_id=? AND at>?`, u, cut).Scan(&n)
 		if n > 0 {
 			continue
 		}

@@ -297,4 +297,6 @@ phrases =
     , ( "Changed interface settings", "Endret visningsvalg" )
     , ( "Changed own password", "Byttet eget passord" )
     , ( "Saved views of ", "Lagret visninger av " )
+    , ( "Preferences changed", "Innstillingene er endret" )
+    , ( "Saved views changed: ", "Lagrede visninger endret: " )
     ]

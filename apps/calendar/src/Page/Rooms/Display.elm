@@ -8,34 +8,34 @@ finds the next day and comes back after a lost connection. In between the page's
 
 -}
 
-import Api exposing (Failure)
-import Api.Door as Api exposing (Booking, Door)
-import Api.Write as Write
+import Api
+import Api.Door as DoorApi exposing (Booking, Door)
 import Context exposing (Context, Out)
 import Copy.Door as Copy
 import Copy.Rooms
 import Door
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Time
-import WriteKey
 
 
 type alias Model =
     { id : String
     , door : Remote Door
     , ahead : Int -- how far the server's clock is ahead of the page's, in milliseconds
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     , sending : Maybe Action
     , said : Maybe ( Theme.Tone, Said )
     }
@@ -52,28 +52,32 @@ type Said
 
 
 type Msg
-    = Got (Result Failure Door)
+    = Got (Result Problem Door)
     | Again
     | Press Action
-    | Sent Action (Result Failure ())
+    | Sent Action (KlarApi.Reply ())
     | Quiet
 
 
-init : Model
-init =
-    { id = "", door = Remote.NotAsked, ahead = 0, keys = WriteKey.init "door", sending = Nothing, said = Nothing }
+init : String -> Model
+init seed =
+    { id = "", door = Remote.NotAsked, ahead = 0, keys = KlarApi.keys (seed ++ "-door"), openings = KlarApi.keys (seed ++ "-door-openings"), sending = Nothing, said = Nothing }
 
 
 enter : String -> Model -> ( Model, Cmd Msg )
 enter id model =
-    ( { init | id = id, keys = model.keys, door = Remote.Loading }, Api.fetch id Got )
+    let
+        fresh =
+            init ""
+    in
+    ( { fresh | id = id, keys = model.keys, openings = model.openings, door = Remote.Loading }, DoorApi.fetch id Got )
 
 
 {-| Reads the bookings again without dimming the page.
 -}
 quietly : Model -> ( Model, Cmd Msg )
 quietly model =
-    ( model, Api.fetch model.id Got )
+    ( model, DoorApi.fetch model.id Got )
 
 
 subscriptions : Sub Msg
@@ -86,16 +90,36 @@ update ctx msg model =
     case msg of
         Got (Ok door) ->
             if door.id == model.id then
-                ( { model | door = Remote.Loaded door, ahead = door.nowMs - Time.posixToMillis ctx.now }, Cmd.none, [] )
+                let
+                    next =
+                        { model | door = Remote.Loaded door, ahead = door.nowMs - Time.posixToMillis ctx.now }
+
+                    ( openings, keys ) =
+                        KlarApi.newKeys model.openings
+                in
+                ( case Door.state door.nowMs door.bookings of
+                    Door.Busy _ ->
+                        -- The room is taken: the next booking of it is a new wish, not the last one again.
+                        if model.sending == Nothing then
+                            { next | openings = openings, keys = keys }
+
+                        else
+                            next
+
+                    Door.Free _ ->
+                        next
+                , Cmd.none
+                , []
+                )
 
             else
                 ( model, Cmd.none, [] )
 
         Got (Err failure) ->
-            ( { model | door = Remote.settle model.door (Err (Api.toProblem failure)) }, Cmd.none, [] )
+            ( { model | door = Remote.settle model.door (Err failure) }, Cmd.none, [] )
 
         Again ->
-            ( model, Api.fetch model.id Got, [] )
+            ( model, DoorApi.fetch model.id Got, [] )
 
         Press action ->
             if model.sending /= Nothing then
@@ -104,28 +128,39 @@ update ctx msg model =
             else
                 let
                     ( keys, cmd ) =
-                        Write.send ctx.now (Sent action) (request model.id action) model.keys
+                        case action of
+                            CheckIn startMs ->
+                                Api.writeAnew (DoorApi.checkIn model.id startMs) (Sent action) model.keys
+
+                            BookNow ->
+                                Api.write (DoorApi.bookNow model.id) (Sent action) model.keys
                 in
                 ( { model | keys = keys, sending = Just action, said = Nothing }, cmd, [] )
 
-        Sent action (Ok ()) ->
-            ( { model | keys = WriteKey.confirm model.keys, sending = Nothing, said = Just ( Theme.Success, Done action ) }, Api.fetch model.id Got, [] )
+        Sent action reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            ( { model
+                | keys = keys
+                , sending = Nothing
+                , said =
+                    Just
+                        (case result of
+                            Ok () ->
+                                ( Theme.Success, Done action )
 
-        Sent _ (Err failure) ->
-            ( { model | sending = Nothing, said = Just ( Theme.Danger, Refused failure.message ) }, Api.fetch model.id Got, [] )
+                            Err failure ->
+                                ( Theme.Danger, Refused (Api.message (Context.locale ctx) failure) )
+                        )
+              }
+            , DoorApi.fetch model.id Got
+            , []
+            )
 
         Quiet ->
             ( { model | said = Nothing }, Cmd.none, [] )
-
-
-request : String -> Action -> Write.Request ()
-request id action =
-    case action of
-        CheckIn startMs ->
-            Api.checkIn id startMs
-
-        BookNow ->
-            Api.bookNow id
 
 
 view : Context -> Model -> Html Msg

@@ -16,9 +16,11 @@ import Explore
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -53,7 +55,7 @@ type alias Model =
     , target : Maybe Target
     , save : SaveDialog.Model
     , updating : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -75,13 +77,13 @@ type Msg
     | Tick Time.Posix
     | Retry
     | Pick Int
-    | Got Int (Result Api.Failure Telemetry.Query)
-    | GotServices (Result Api.Failure (List ServiceRow))
-    | GotTarget (Result Api.Failure Dashboard)
+    | Got Int (Result Remote.Problem Telemetry.Query)
+    | GotServices (Result Remote.Problem (List ServiceRow))
+    | GotTarget (Result Remote.Problem Dashboard)
     | OpenSave
     | SaveMsg SaveDialog.Msg
     | UpdatePanel
-    | Updated (Result Api.Failure Dashboard)
+    | Updated (KlarApi.Reply Dashboard)
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -112,15 +114,15 @@ init ctx text =
                 , answer = Remote.Loading
                 , services = []
                 , target = target
-                , save = SaveDialog.init
+                , save = SaveDialog.init ctx.keySeed
                 , updating = False
-                , counter = 0
+                , keys = KlarApi.keys ctx.keySeed
                 }
     in
     ( model
     , Cmd.batch
         [ fetch ctx model
-        , Api.get l "/services?pageSize=200&sort=name&dir=asc" (Catalogue.answerDecoder Catalogue.serviceRowDecoder |> D.map .rows) GotServices
+        , Api.get l "/services?pageSize=200&sort=name&dir=asc" (KlarApi.pageDecoder Catalogue.serviceRowDecoder |> D.map .rows) GotServices
         , case target of
             Just t ->
                 Dashboards.get l t.dashboard GotTarget
@@ -373,32 +375,40 @@ update ctx msg model =
         UpdatePanel ->
             case targetPanel model of
                 Just ( dashboard, panel ) ->
-                    ( { model | updating = True, counter = model.counter + 1 }
-                    , Dashboards.save l
-                        (ctx.keySeed ++ "-panel-update-" ++ String.fromInt model.counter)
-                        dashboard.row.id
-                        { title = dashboard.row.title
-                        , description = dashboard.row.description
-                        , version = dashboard.version
-                        , panels =
-                            List.map
-                                (\p ->
-                                    if p.id == panel.id then
-                                        { p | query = model.query }
+                    let
+                        ( keys, cmd ) =
+                            Dashboards.save l
+                                dashboard.row.id
+                                { title = dashboard.row.title
+                                , description = dashboard.row.description
+                                , version = dashboard.version
+                                , panels =
+                                    List.map
+                                        (\p ->
+                                            if p.id == panel.id then
+                                                { p | query = model.query }
 
-                                    else
-                                        p
-                                )
-                                dashboard.panels
-                        }
-                        Updated
-                    , []
-                    )
+                                            else
+                                                p
+                                        )
+                                        dashboard.panels
+                                }
+                                Updated
+                                model.keys
+                    in
+                    ( { model | updating = True, keys = keys }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Updated (Ok dashboard) ->
+        Updated reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasUpdated l result { model | keys = keys })
+
+
+wasUpdated : Locale -> Result Remote.Problem Dashboard -> Model -> ( Model, Cmd Msg, List Out )
+wasUpdated l result model =
+    case result of
+        Ok dashboard ->
             ( { model | updating = False }
             , Cmd.none
             , [ Notify Theme.Success (Copy.updated l (targetPanel model |> Maybe.map (Tuple.second >> .title) |> Maybe.withDefault dashboard.row.title))
@@ -406,7 +416,7 @@ update ctx msg model =
               ]
             )
 
-        Updated (Err failure) ->
+        Err failure ->
             -- after a conflict the newest version is fetched, so pressing again changes only this panel of it; when it is
             -- this panel's query that somebody else changed, they are told before they write over it
             let
@@ -414,7 +424,7 @@ update ctx msg model =
                     model.target |> Maybe.andThen (\t -> List.filter (.id >> (==) t.panel) dashboard.panels |> List.head |> Maybe.map .query)
 
                 current =
-                    Maybe.andThen (D.decodeValue Dashboards.decoder >> Result.toMaybe) failure.current
+                    Remote.extension "current" Dashboards.decoder failure
 
                 sentence =
                     case Maybe.map2 Tuple.pair current (targetPanel model) of
@@ -423,10 +433,10 @@ update ctx msg model =
                                 Copy.panelChanged l
 
                             else
-                                failure.message
+                                Api.explain l failure
 
                         Nothing ->
-                            failure.message
+                            Api.explain l failure
             in
             ( { model | updating = False }
             , case model.target of
@@ -444,7 +454,7 @@ andRun more ( model, cmd, outs ) =
     ( model, Cmd.batch [ cmd, more ], outs )
 
 
-endedBy : Result Api.Failure a -> List Out
+endedBy : Result Remote.Problem a -> List Out
 endedBy result =
     case result of
         Err failure ->

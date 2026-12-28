@@ -22,7 +22,7 @@ module Page.Issues.Types exposing
 issues), shared by `Page.Issues` (state) and the screens that read it.
 -}
 
-import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
+import Api exposing (Issue, Page, Project, ProjectDetail, Sprint, User)
 import Api.Bulk as Bulk
 import Api.Issues exposing (Summary)
 import Api.Releases exposing (Release)
@@ -31,6 +31,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Bulk as TextB
 import Dict exposing (Dict)
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
 import Klar.Ids as Ids
 import Klar.Locale exposing (Locale)
@@ -58,7 +59,6 @@ type alias Model =
     { kind : Kind
     , viewRecords : List Views.Record
     , views : Remote (List Views.Record)
-    , viewSeq : Int
     , list : ServerList.State Int Issue
     , projects : Remote (List Project)
     , users : List User
@@ -71,7 +71,7 @@ type alias Model =
     , bulk : BulkEdit.Model
     , toasts : Toast.State Msg
     , undo : Maybe Undo
-    , seq : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -85,28 +85,29 @@ type Undo
 type Msg
     = ListMsg (ServerList.Msg Issue)
     | Refresh
-    | Got ServerList.Request (Result Failure (Page Issue))
-    | SummaryReply Int (Result Failure Summary)
-    | ProjectsReply (Result Failure (List Project))
-    | UsersReply (Result Failure (List User))
-    | DetailReply String (Result Failure ProjectDetail)
-    | SprintsReply String (Result Failure (Page Sprint))
-    | ReleasesReply String (Result Failure (List Release))
+    | Got ServerList.Request (Result Remote.Problem (Page Issue))
+    | SummaryReply Int (Result Remote.Problem Summary)
+    | ProjectsReply (Result Remote.Problem (List Project))
+    | UsersReply (Result Remote.Problem (List User))
+    | DetailReply String (Result Remote.Problem ProjectDetail)
+    | SprintsReply String (Result Remote.Problem (Page Sprint))
+    | ReleasesReply String (Result Remote.Problem (List Release))
     | AddressChanged String
     | OpenBulk String
     | BulkMsg BulkEdit.Msg
     | ToastMsg Toast.Msg
     | UndoNow
-    | UndoneBulk (Result Failure Bulk.Undone)
+    | UndoneBulk (KlarApi.Reply Bulk.Undone)
     | DeleteIssue Issue
-    | Deleted Issue (Result Failure ())
-    | Restored (Result Failure Api.IssueDetail)
+    | Deleted Issue (KlarApi.Reply ())
+    | Restored (KlarApi.Reply Api.IssueDetail)
     | OpenIssue Issue
     | AssignMe Issue
-    | Assigned (Result Failure Api.IssueDetail)
+    | Assigned (KlarApi.Reply Api.IssueDetail)
     | ClearParent
-    | ViewsReply (Result Failure (List Views.Record))
-    | ViewSaved (Result Failure ())
+    | ViewsReply (Result Remote.Problem (List Views.Record))
+    | ViewSaved (KlarApi.Reply Views.Record)
+    | ViewRemoved (KlarApi.Reply ())
     | ReloadViews
     | NoFocus
 
@@ -296,21 +297,30 @@ undoMsg =
 -}
 succeeded : Msg -> Bool
 succeeded msg =
+    let
+        went reply =
+            case KlarApi.result reply of
+                Ok _ ->
+                    True
+
+                Err _ ->
+                    False
+    in
     case msg of
-        Assigned (Ok _) ->
-            True
+        Assigned reply ->
+            went reply
 
-        Deleted _ (Ok ()) ->
-            True
+        Deleted _ reply ->
+            went reply
 
-        Restored (Ok _) ->
-            True
+        Restored reply ->
+            went reply
 
-        UndoneBulk (Ok _) ->
-            True
+        UndoneBulk reply ->
+            went reply
 
-        ViewSaved (Ok ()) ->
-            True
+        ViewSaved reply ->
+            went reply
 
         _ ->
             False

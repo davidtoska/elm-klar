@@ -17,7 +17,7 @@ selection allows is limited: a status is one project's, so for issues of several
 field offers the category moves and says why.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Bulk as Bulk
 import Context exposing (Context)
 import Copy
@@ -27,6 +27,7 @@ import Dict exposing (Dict)
 import Html
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -91,7 +92,8 @@ type alias Model =
     , users : Remote (List Api.User)
     , projects : Dict String Project
     , problem : List String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -103,15 +105,15 @@ type Msg
     | SprintMsg (Select.Msg String)
     | AddLabelsInput String
     | RemoveLabelsInput String
-    | UsersReply (Result Failure (List Api.User))
-    | DetailReply String (Result Failure Api.ProjectDetail)
-    | SprintsReply String (Result Failure (Api.Page Api.Sprint))
+    | UsersReply (Result Remote.Problem (List Api.User))
+    | DetailReply String (Result Remote.Problem Api.ProjectDetail)
+    | SprintsReply String (Result Remote.Problem (Api.Page Api.Sprint))
     | Preview
-    | Previewed (Result Failure Bulk.Answer)
+    | Previewed (Result Remote.Problem Bulk.Answer)
     | Back
     | Apply
     | DeleteNow
-    | Applied_ (Result Failure Bulk.Answer)
+    | Applied_ (KlarApi.Reply Bulk.Answer)
     | Cancel
 
 
@@ -133,7 +135,8 @@ init prefix =
     , users = Remote.NotAsked
     , projects = Dict.empty
     , problem = []
-    , keys = Api.newKeyBook prefix
+    , keys = KlarApi.keys prefix
+    , forms = KlarApi.keys (prefix ++ "form")
     }
 
 
@@ -169,8 +172,12 @@ open opener opening model =
 
         fresh =
             init ""
+
+        -- What is chosen in a dialog opened again is a new wish, also when it reads as the one before.
+        keyed =
+            Api.newKeys model
     in
-    ( { model
+    ( { keyed
         | dialog = dialog
         , target = opening.target
         , count = opening.count
@@ -325,20 +332,13 @@ update l msg model =
 
         DeleteNow ->
             if model.deleting && model.stage == Choose then
-                let
-                    set =
-                        setOf model
-
-                    ( key, keys ) =
-                        Api.keyFor (Bulk.body model.target set False) model.keys
-                in
-                ( { model | stage = Writing, keys = keys }, Bulk.apply key model.target set Applied_, Nothing )
+                write model
 
             else
                 ( model, Cmd.none, Nothing )
 
         UsersReply result ->
-            ( { model | users = Remote.settle model.users (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+            ( { model | users = Remote.settle model.users result }, Cmd.none, Nothing )
 
         DetailReply key result ->
             case result of
@@ -380,8 +380,8 @@ update l msg model =
         Previewed (Ok answer) ->
             ( { model | stage = Review answer }, Cmd.none, Nothing )
 
-        Previewed (Err failure) ->
-            failed l failure { model | stage = Choose }
+        Previewed (Err problem) ->
+            failed l problem { model | stage = Choose }
 
         Apply ->
             case model.stage of
@@ -390,37 +390,41 @@ update l msg model =
                         ( model, Cmd.none, Nothing )
 
                     else
-                        let
-                            set =
-                                setOf model
-
-                            ( key, keys ) =
-                                Api.keyFor (Bulk.body model.target set False) model.keys
-                        in
-                        ( { model | stage = Writing, keys = keys }, Bulk.apply key model.target set Applied_, Nothing )
+                        write model
 
                 _ ->
                     ( model, Cmd.none, Nothing )
 
-        Applied_ (Ok answer) ->
-            let
-                ( dialog, cmd ) =
-                    Modal.close model.dialog
-            in
-            ( { model | dialog = dialog, stage = Choose, keys = Api.keyDone model.keys }
-            , Cmd.map DialogMsg cmd
-            , Just (Done { operation = answer.operationId, changed = answer.willChange, skipped = List.sum (List.map .count answer.skipped), deleted = model.deleting })
-            )
+        Applied_ reply ->
+            case Api.settle reply model of
+                ( settled, Ok answer ) ->
+                    let
+                        ( dialog, cmd ) =
+                            Modal.close settled.dialog
+                    in
+                    ( { settled | dialog = dialog, stage = Choose }
+                    , Cmd.map DialogMsg cmd
+                    , Just (Done { operation = answer.operationId, changed = answer.willChange, skipped = List.sum (List.map .count answer.skipped), deleted = model.deleting })
+                    )
 
-        Applied_ (Err failure) ->
-            failed l failure { model | stage = Choose }
+                ( settled, Err problem ) ->
+                    failed l problem { settled | stage = Choose }
 
 
-failed : Locale -> Failure -> Model -> ( Model, Cmd Msg, Maybe Event )
-failed l failure model =
-    ( { model | problem = Copy.Failure.message l failure :: List.take 8 failure.details }
+write : Model -> ( Model, Cmd Msg, Maybe Event )
+write model =
+    let
+        ( writing, cmd ) =
+            Bulk.apply model.target (setOf model) Applied_ { model | stage = Writing }
+    in
+    ( writing, cmd, Nothing )
+
+
+failed : Locale -> Remote.Problem -> Model -> ( Model, Cmd Msg, Maybe Event )
+failed l problem model =
+    ( { model | problem = Copy.Failure.message l problem :: List.take 8 (Copy.Failure.lines problem) }
     , Cmd.none
-    , if failure.status == 401 then
+    , if KlarApi.sessionEnded problem then
         Just Expired
 
       else

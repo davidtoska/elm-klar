@@ -5,7 +5,7 @@ employer's period it is, the follow-ups of a long one, and "Back at work", which
 sick leave without a last day. `Page.LeaveRequest` holds the model and reloads on `Changed`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Inbox
 import Api.Leave as Leave exposing (FollowUp, Spell)
 import Context exposing (Context)
@@ -15,6 +15,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -31,6 +32,7 @@ import Klar.Locale as Locale
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Progress as Progress
+import Klar.Remote as Remote
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Ui
@@ -64,7 +66,7 @@ fields =
 type alias Model =
     { modal : Modal.State
     , form : Form.State ()
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , busy : Maybe Int
     , notice : Maybe String
     }
@@ -76,9 +78,9 @@ type Msg
     | FormMsg Form.Msg
     | Cancel
     | Save Int
-    | Returned Submission.Ticket (Result Failure ())
-    | Done Int
-    | Completed (Result Failure ())
+    | Returned Submission.Ticket (KlarApi.Reply ())
+    | Done Int Int
+    | Completed (KlarApi.Reply ())
     | DismissNotice
     | NoOp
 
@@ -89,9 +91,9 @@ type Out
     | Expired
 
 
-init : Model
-init =
-    { modal = Modal.init "return-dialog", form = Form.init form, writes = Api.noWrites, busy = Nothing, notice = Nothing }
+init : Context -> Model
+init ctx =
+    { modal = Modal.init "return-dialog", form = Form.init form, keys = Context.keys ctx "sick-spell", busy = Nothing, notice = Nothing }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Out )
@@ -144,16 +146,15 @@ update ctx msg model =
                         payload =
                             E.object [ ( "lastDay", E.string (Date.toIso request.values.lastDay) ) ]
 
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed "return" payload model.writes
+                        -- a sick leave that is closed is not closed again
+                        ( keys, cmd ) =
+                            Api.write (Ui.lang ctx)
+                                { method = "POST", url = "/api/leave/requests/" ++ String.fromInt id ++ "/return", body = Just payload }
+                                (D.succeed ())
+                                (Returned request.ticket)
+                                model.keys
                     in
-                    ( { model | form = attempt.state, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.send (Ui.lang ctx) "POST" ("/api/leave/requests/" ++ String.fromInt id ++ "/return") key payload (D.succeed ()) (Returned request.ticket)
-                        ]
-                    , Stay
-                    )
+                    ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
 
                 ( False, Nothing ) ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Stay )
@@ -161,13 +162,16 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none, Stay )
 
-        Returned ticket result ->
+        Returned ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError KlarApi.submissionError) form model.form
 
                 next =
-                    { model | form = state, writes = Api.settleWrite result model.writes }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok () ->
@@ -180,34 +184,43 @@ update ctx msg model =
                 Err _ ->
                     ( next, Cmd.map FormMsg cmd, endOf result )
 
-        Done id ->
+        Done event id ->
             if model.busy /= Nothing then
                 ( model, Cmd.none, Stay )
 
             else
                 let
+                    -- a follow-up can be opened again: the event tells this press from one before that
                     payload =
-                        E.object [ ( "note", E.string "" ) ]
+                        E.object [ ( "note", E.string "" ), ( "event", E.int event ) ]
 
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed ("followup" ++ String.fromInt id) payload model.writes
+                    ( keys, cmd ) =
+                        Api.write (Ui.lang ctx) { method = "POST", url = Api.Inbox.completeFollowUpPath id, body = Just payload } (D.succeed ()) Completed model.keys
                 in
-                ( { model | busy = Just id, writes = writes, notice = Nothing }
-                , Api.send (Ui.lang ctx) "POST" (Api.Inbox.completeFollowUpPath id) key payload (D.succeed ()) Completed
-                , Stay
-                )
+                ( { model | busy = Just id, keys = keys, notice = Nothing }, cmd, Stay )
 
-        Completed result ->
+        Completed reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 next =
-                    { model | busy = Nothing, writes = Api.settleWrite result model.writes }
+                    { model | busy = Nothing, keys = keys }
             in
             case result of
                 Ok () ->
                     ( next, Klar.focus "follow-ups" NoOp, Changed )
 
                 Err failure ->
-                    ( { next | notice = Just failure.message }, Cmd.none, endOf result )
+                    -- it may have gone through, so the page asks how things are now
+                    ( { next | notice = Just (Ui.explain (Ui.lang ctx) failure) }
+                    , Cmd.none
+                    , if Ui.expired result then
+                        Expired
+
+                      else
+                        Changed
+                    )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, Stay )
@@ -216,7 +229,7 @@ update ctx msg model =
             ( model, Cmd.none, Stay )
 
 
-endOf : Result Failure a -> Out
+endOf : Result Remote.Problem a -> Out
 endOf result =
     if Ui.expired result then
         Expired
@@ -229,8 +242,10 @@ endOf result =
 -- View
 
 
-card : Context -> Model -> Leave.Request -> Spell -> Html Msg
-card ctx model request spell =
+{-| `event` is the newest thing that happened to the request (`Leave.Detail`).
+-}
+card : Context -> Model -> Int -> Leave.Request -> Spell -> Html Msg
+card ctx model event request spell =
     let
         t =
             Ui.pick ctx
@@ -251,7 +266,7 @@ card ctx model request spell =
                         []
 
                     else
-                        [ Ui.landing "follow-ups" [ ListItem.list [ ListItem.ariaLabel (t "Oppfølging" "Follow-ups") ] (List.map (followUp ctx model) spell.followUps) ] ]
+                        [ Ui.landing "follow-ups" [ ListItem.list [ ListItem.ariaLabel (t "Oppfølging" "Follow-ups") ] (List.map (followUp ctx model event) spell.followUps) ] ]
                    )
                 ++ (if spell.canReturn then
                         [ Layout.row [] [ Button.view [ Button.primary, Button.id "back-at-work", Button.icon Icon.check, Button.onClick (Open request), Button.settings ctx.settings ] (t "Tilbake på jobb" "Back at work") ] ]
@@ -293,8 +308,8 @@ period ctx spell =
         ]
 
 
-followUp : Context -> Model -> FollowUp -> Html Msg
-followUp ctx model f =
+followUp : Context -> Model -> Int -> FollowUp -> Html Msg
+followUp ctx model event f =
     let
         t =
             Ui.pick ctx
@@ -333,7 +348,7 @@ followUp ctx model f =
         , ListItem.trailing
             (Badge.view [ Badge.tone tone, Badge.settings ctx.settings ] state
                 :: (if f.canDo then
-                        [ Button.view [ Button.secondary, Button.small, Button.id ("follow-up-done-" ++ String.fromInt f.id), Button.loading (model.busy == Just f.id), Button.onClick (Done f.id), Button.settings ctx.settings ] (t "Merk som gjort" "Mark as done") ]
+                        [ Button.view [ Button.secondary, Button.small, Button.id ("follow-up-done-" ++ String.fromInt f.id), Button.loading (model.busy == Just f.id), Button.onClick (Done event f.id), Button.settings ctx.settings ] (t "Merk som gjort" "Mark as done") ]
 
                     else
                         []

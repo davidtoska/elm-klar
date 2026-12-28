@@ -4,13 +4,13 @@ module Page.StatusEditor.Posts exposing (Event(..), Model, Msg, init, isOpen, sh
 maintenance, and an update to one. A post is published at once; it is not part of the draft of the page.
 -}
 
-import Api
 import Api.Status as Status exposing (Page, Post)
 import Context exposing (Context)
 import Copy.Incidents as Incidents
 import Copy.Status as Names
 import Copy.StatusEditor as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -138,7 +138,7 @@ type alias Model =
     , target : Maybe Post
     , new : Form.State ()
     , change : Form.State ()
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -150,7 +150,7 @@ type Msg
     | OpenUpdate Post
     | Close
     | Publish
-    | Published Submission.Ticket (Result Api.Failure Post)
+    | Published Submission.Ticket (KlarApi.Reply Post)
 
 
 type Event
@@ -159,9 +159,9 @@ type Event
     | SessionOver
 
 
-init : Model
-init =
-    { dialog = Modal.init "status-post-dialog", target = Nothing, new = Form.init newForm, change = Form.init updateForm, counter = 0 }
+init : String -> Model
+init seed =
+    { dialog = Modal.init "status-post-dialog", target = Nothing, new = Form.init newForm, change = Form.init updateForm, keys = KlarApi.keys (seed ++ "-posts") }
 
 
 isOpen : Model -> Bool
@@ -174,9 +174,6 @@ update ctx msg model =
     let
         l =
             Settings.locale ctx.settings
-
-        key =
-            ctx.keySeed ++ "-status-post-" ++ String.fromInt model.counter
     in
     case msg of
         DialogMsg inner ->
@@ -195,14 +192,16 @@ update ctx msg model =
                         |> DateTimePicker.fromPosix (Settings.zone ctx.settings)
                         |> Just
             in
-            open "new-status-post"
+            open ctx
+                "new-status-post"
                 { model
                     | target = Nothing
                     , new = Form.init newForm |> Form.set new.startsAt (hour 24) |> Form.set new.endsAt (hour 26) |> Form.markClean
                 }
 
         OpenUpdate post ->
-            open (updateId post)
+            open ctx
+                (updateId post)
                 { model
                     | target = Just post
                     , change =
@@ -229,12 +228,12 @@ update ctx msg model =
                             Form.submit l newForm model.new
 
                         send request =
-                            Status.createPost l key (toPost ctx request.values) (Published request.ticket)
+                            Status.createPost l (toPost ctx request.values) (Published request.ticket)
+
+                        ( keys, cmd ) =
+                            attempt.request |> Maybe.map (\request -> send request model.keys) |> Maybe.withDefault ( model.keys, Cmd.none )
                     in
-                    ( { model | new = attempt.state, counter = model.counter + 1 }
-                    , Cmd.batch [ Cmd.map NewMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-                    , NoEvent
-                    )
+                    ( { model | new = attempt.state, keys = keys }, Cmd.batch [ Cmd.map NewMsg attempt.cmd, cmd ], NoEvent )
 
                 Just post ->
                     let
@@ -242,24 +241,27 @@ update ctx msg model =
                             Form.submit l updateForm model.change
 
                         send request =
-                            Status.addUpdate l key post.id { state = request.values.state, impact = request.values.impact, body = request.values.body } (Published request.ticket)
-                    in
-                    ( { model | change = attempt.state, counter = model.counter + 1 }
-                    , Cmd.batch [ Cmd.map ChangeMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-                    , NoEvent
-                    )
+                            Status.addUpdate l post.id { state = request.values.state, impact = request.values.impact, body = request.values.body } (Published request.ticket)
 
-        Published ticket result ->
+                        ( keys, cmd ) =
+                            attempt.request |> Maybe.map (\request -> send request model.keys) |> Maybe.withDefault ( model.keys, Cmd.none )
+                    in
+                    ( { model | change = attempt.state, keys = keys }, Cmd.batch [ Cmd.map ChangeMsg attempt.cmd, cmd ], NoEvent )
+
+        Published ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answer =
-                    Result.map (always (Copy.published l)) result |> Result.mapError Api.toSubmission
+                    Result.map (always (Copy.published l)) result |> Result.mapError KlarApi.submissionError
 
                 ( finished, cmd ) =
                     if model.target == Nothing then
-                        Form.finish ticket answer newForm model.new |> (\( state, c ) -> ( { model | new = state }, Cmd.map NewMsg c ))
+                        Form.finish ticket answer newForm model.new |> (\( state, c ) -> ( { model | new = state, keys = keys }, Cmd.map NewMsg c ))
 
                     else
-                        Form.finish ticket answer updateForm model.change |> (\( state, c ) -> ( { model | change = state }, Cmd.map ChangeMsg c ))
+                        Form.finish ticket answer updateForm model.change |> (\( state, c ) -> ( { model | change = state, keys = keys }, Cmd.map ChangeMsg c ))
             in
             case result of
                 Ok _ ->
@@ -268,7 +270,7 @@ update ctx msg model =
                 Err failure ->
                     ( finished
                     , cmd
-                    , if Api.endsSession failure then
+                    , if KlarApi.sessionEnded failure then
                         SessionOver
 
                       else
@@ -276,9 +278,9 @@ update ctx msg model =
                     )
 
 
-open : String -> Model -> ( Model, Cmd Msg, Event )
-open opener model =
-    Modal.open opener model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEvent ))
+open : Context -> String -> Model -> ( Model, Cmd Msg, Event )
+open ctx opener model =
+    Modal.open opener model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog, keys = KlarApi.keys (ctx.keySeed ++ "-posts") }, Cmd.map DialogMsg cmd, NoEvent ))
 
 
 toPost : Context -> NewValues -> Status.NewPost

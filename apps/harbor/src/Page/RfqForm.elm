@@ -6,7 +6,7 @@ is short link here with it. Under the form are the suppliers' last offers for th
 (`P/products/{id}/offers`), which can be invited with one press.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Catalog as Catalog exposing (Product)
 import Api.Records exposing (Outcome)
 import Api.Sourcing as Sourcing exposing (LastOffer)
@@ -37,6 +37,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Narrowed
 import Route
+import Wish exposing (Wish)
 
 
 type alias Fields =
@@ -98,27 +99,27 @@ type alias Model =
     , last : Remote (List LastOffer)
     , pending : Maybe { ticket : Submission.Ticket, values : Values }
     , key : String
-    , sequence : Int
+    , wish : Wish
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | GotProduct (Result Failure Product)
-    | GotProducts String (Result Failure (List (Select.Option String)))
-    | GotWarehouses (Result Failure (List (Select.Option String)))
-    | GotSuppliers String (Result Failure (List (Select.Option String)))
-    | GotLast String (Result Failure (List LastOffer))
+    | GotProduct (Result Remote.Problem Product)
+    | GotProducts String (Result Remote.Problem (List (Select.Option String)))
+    | GotWarehouses (Result Remote.Problem (List (Select.Option String)))
+    | GotSuppliers String (Result Remote.Problem (List (Select.Option String)))
+    | GotLast String (Result Remote.Problem (List LastOffer))
     | InviteThese (List LastOffer)
     | Retry
     | TableMsg
     | Save
-    | Saved (Result Failure Outcome)
+    | Saved (Result Remote.Problem Outcome)
 
 
 type Exit
     = SavedRfq String
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 init : Context -> (String -> String) -> String -> String -> ( Model, Cmd Msg )
@@ -147,7 +148,7 @@ init ctx scope key query =
       , last = lastOf product
       , pending = Nothing
       , key = key
-      , sequence = 0
+      , wish = Wish.first
       }
     , Cmd.batch
         [ if product == "" then
@@ -198,7 +199,7 @@ update ctx scope msg model =
             ( next, Cmd.none, Nothing )
 
         settle remote result =
-            Remote.settle remote (Result.mapError Api.failureProblem result)
+            Remote.settle remote result
     in
     case msg of
         FormMsg inner ->
@@ -287,7 +288,7 @@ update ctx scope msg model =
                     ( { model | form = attempt.state, pending = Just request }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Sourcing.send scope "rfqs" { key = model.key ++ "-" ++ String.fromInt model.sequence, id = "", revision = 0, fields = commandFields model.order request.values } Saved
+                        , Sourcing.send scope "rfqs" { key = model.key ++ "-" ++ Wish.number model.wish, id = "", revision = 0, fields = commandFields model.order request.values } Saved
                         ]
                     , Nothing
                     )
@@ -313,15 +314,7 @@ update ctx scope msg model =
                             ( { next | form = Form.markClean state }, Cmd.map FormMsg cmd, Just (SavedRfq outcome.record) )
 
                         Err failure ->
-                            -- A lost answer keeps the command id, so Try again sends the same command.
-                            ( if failure.status == 0 then
-                                next
-
-                              else
-                                { next | sequence = model.sequence + 1 }
-                            , Cmd.map FormMsg cmd
-                            , unauthenticated failure
-                            )
+                            ( next, Cmd.map FormMsg cmd, unauthenticated failure )
 
 
 {-| The name of a product that came with the address is not a change by the person.
@@ -335,9 +328,9 @@ keepClean model state =
         Form.markClean state
 
 
-unauthenticated : Failure -> Maybe Exit
+unauthenticated : Remote.Problem -> Maybe Exit
 unauthenticated failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just (Unauthenticated failure)
 
     else

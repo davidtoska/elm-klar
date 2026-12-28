@@ -8,7 +8,6 @@ module Api.Admin exposing
     , Roles
     , TeamRow
     , UserRow
-    , answerDecoder
     , auditDecoder
     , dutiesDecoder
     , rolesDecoder
@@ -25,7 +24,6 @@ team rows, a team's members, and the role table.
 import Api
 import Json.Decode as D
 import Json.Encode as E
-import Klar.ServerList as ServerList
 import Time
 
 
@@ -201,10 +199,3 @@ rolesDecoder =
                 )
             )
         )
-
-
-answerDecoder : D.Decoder row -> D.Decoder (ServerList.Answer row)
-answerDecoder row =
-    D.map2 (\rows total -> { rows = rows, total = total })
-        (D.field "items" (D.list row))
-        (D.field "total" (D.map Just D.int))

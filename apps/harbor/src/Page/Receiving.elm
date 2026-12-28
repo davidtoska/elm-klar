@@ -1,4 +1,4 @@
-module Page.Receiving exposing (Model, Msg, Out(..), address, enter, init, isDirty, overlays, queryChanged, update, view)
+module Page.Receiving exposing (Model, Msg(..), Out(..), address, enter, init, isDirty, overlays, queryChanged, update, view)
 
 {-| Screen 16, the receiving desk (H18). Left: the purchases and transfers expected for my
 warehouses, late first (`P/receiving`). Right: the chosen purchase's open lines in a `DataGrid`
@@ -10,7 +10,7 @@ selected with focus on it. A row that is not received now leaves the grid with `
 delivery is in the address.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Receiving as Receiving exposing (Item, Posted)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -22,6 +22,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
 import Klar.DataGrid as Grid
@@ -29,6 +30,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -43,6 +45,7 @@ import Klar.UploadQueue as UploadQueue
 import Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), addressOf, attributes, chosenIn, current, errorAlert, nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
 import Route
 import Scan
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -61,7 +64,8 @@ type alias Model =
     , uploads : List Up
     , nextUpload : Int
     , busy : Bool
-    , sequence : Int
+    , wish : Wish
+    , latest : Wish
     , problems : List String
     , notice : Maybe String
     , successor : Maybe String
@@ -72,7 +76,7 @@ type alias Model =
 
 
 type Msg
-    = Loaded (Result Failure (List Item))
+    = Loaded (Result Remote.Problem (List Item))
     | Retry
     | Choose String
     | GridMsg Grid.Msg
@@ -84,20 +88,20 @@ type Msg
     | NoteInput String
     | QueueMsg UploadQueue.Msg
     | AddFiles (List File)
-    | StagedReply Int (Result Failure Outcome)
+    | StagedReply Int (Result Remote.Problem Outcome)
     | RemoveUpload Int
     | RetryUpload Int
     | Post
-    | PostReply String (Result Failure Outcome)
+    | PostReply Item (Result Remote.Problem Outcome)
     | ReceiveTransfer
-    | TransferReply String (Result Failure Outcome)
+    | TransferReply Item (Result Remote.Problem Outcome)
     | ToastMsg Toast.Msg
     | NoOp
 
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -117,7 +121,8 @@ init =
     , uploads = []
     , nextUpload = 1
     , busy = False
-    , sequence = 0
+    , wish = Wish.first
+    , latest = Wish.first
     , problems = []
     , notice = Nothing
     , successor = Nothing
@@ -225,7 +230,7 @@ itemsOf model =
     Remote.toMaybe model.items |> Maybe.withDefault []
 
 
-{-| Puts what is typed aside and takes up what was typed for the chosen purchase.
+{-| Puts what is typed aside and takes up what was typed for the chosen purchase, with its unanswered posting.
 -}
 choose : String -> Model -> Model
 choose id model =
@@ -237,7 +242,7 @@ choose id model =
             kept =
                 case itemOf model of
                     Just item ->
-                        { model | desks = Dict.insert item.id { revision = item.revision, rows = model.rows, grid = model.grid, counts = model.counts, bin = model.bin, note = model.note, uploads = model.uploads } model.desks }
+                        { model | desks = Dict.insert item.id { revision = item.revision, rows = model.rows, grid = model.grid, counts = model.counts, bin = model.bin, note = model.note, uploads = model.uploads, wish = model.wish } model.desks }
 
                     Nothing ->
                         model
@@ -248,13 +253,25 @@ choose id model =
         case ( Dict.get id model.desks, itemOf next ) of
             ( Just desk, Just item ) ->
                 if desk.revision == item.revision then
-                    { next | rows = desk.rows, grid = desk.grid, counts = desk.counts, bin = desk.bin, note = desk.note, uploads = desk.uploads }
+                    { next | rows = desk.rows, grid = desk.grid, counts = desk.counts, bin = desk.bin, note = desk.note, uploads = desk.uploads, wish = desk.wish }
 
                 else
-                    next
+                    another next
 
             _ ->
-                next
+                another next
+
+
+{-| The rows begin anew: what is posted from them is another receipt, also with the same numbers as one whose
+answer was lost. `latest` is the last wish of the page, since a desk that is taken up again brings an older one.
+-}
+another : Model -> Model
+another model =
+    let
+        wish =
+            Wish.next model.latest
+    in
+    { model | wish = wish, latest = wish }
 
 
 {-| After a posting nothing typed for that purchase is left.
@@ -317,7 +334,7 @@ update ctx scope msg model =
                         ( model, Cmd.none, SignedOut failure )
 
                     else
-                        ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }
+                        ( { model | items = Remote.settle model.items (Err failure) }
                         , if model.posted then
                             listFocus
 
@@ -416,11 +433,14 @@ update ctx scope msg model =
                     ( setUpload n (\u -> { u | state = Staged outcome.record }) model, Cmd.none, Stay )
 
                 Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, SignedOut failure )
+                    ( setUpload n (\u -> { u | state = UpFailed failure }) model
+                    , Cmd.none
+                    , if Api.endsSession failure then
+                        SignedOut failure
 
-                    else
-                        ( setUpload n (\u -> { u | state = UpFailed failure }) model, Cmd.none, Stay )
+                      else
+                        Stay
+                    )
 
         RemoveUpload n ->
             ( { model | uploads = List.filter (\u -> u.id /= n) model.uploads }
@@ -439,13 +459,8 @@ update ctx scope msg model =
         Post ->
             post ctx scope model
 
-        PostReply title result ->
-            case result of
-                Ok _ ->
-                    landed ctx scope (T.posted ctx.locale title) model
-
-                Err failure ->
-                    failed ctx model failure
+        PostReply item result ->
+            answered ctx scope T.posted item result model
 
         ReceiveTransfer ->
             case itemOf model of
@@ -454,21 +469,20 @@ update ctx scope msg model =
                         ( model, Cmd.none, Stay )
 
                     else
-                        ( { model | busy = True, sequence = model.sequence + 1, notice = Nothing }
-                        , Receiving.receiveTransfer scope (ctx.keySeed ++ "-transfer-" ++ String.fromInt model.sequence) (T.receivedAtDesk ctx.locale) item (TransferReply item.title)
+                        let
+                            ( wish, press ) =
+                                Wish.begin item.id item.revision model.wish
+                        in
+                        ( { model | busy = True, wish = wish, notice = Nothing }
+                        , Receiving.receiveTransfer scope (ctx.keySeed ++ "-transfer-" ++ press.number) (T.receivedAtDesk ctx.locale) { item | revision = press.revision } (TransferReply item)
                         , Stay
                         )
 
                 Nothing ->
                     ( model, Cmd.none, Stay )
 
-        TransferReply title result ->
-            case result of
-                Ok _ ->
-                    landed ctx scope (T.transferReceived ctx.locale title) model
-
-                Err failure ->
-                    failed ctx model failure
+        TransferReply item result ->
+            answered ctx scope T.transferReceived item result model
 
         ToastMsg inner ->
             Toast.update inner model.toast |> (\( toast, cmd ) -> ( { model | toast = toast }, Cmd.map ToastMsg cmd, Stay ))
@@ -477,26 +491,65 @@ update ctx scope msg model =
             ( model, Cmd.none, Stay )
 
 
+{-| The answer to what was sent for this delivery. When the person has chosen another one meanwhile, what they type
+there stays and the answer is told by name.
+-}
+answered : Context -> (String -> String) -> (Locale -> String -> String) -> Item -> Result Remote.Problem Outcome -> Model -> ( Model, Cmd Msg, Out )
+answered ctx scope done item result model =
+    let
+        elsewhere =
+            model.selected /= Nothing && model.selected /= Just item.id
+    in
+    case result of
+        Ok _ ->
+            if elsewhere then
+                tell ctx
+                    Theme.Success
+                    (done ctx.locale item.title)
+                    { model | busy = False, desks = Dict.remove item.id model.desks, items = Remote.refresh model.items }
+                    |> (\( next, cmd ) -> ( next, Cmd.batch [ cmd, load scope next ], Stay ))
+
+            else
+                landed ctx scope (done ctx.locale item.title) model
+
+        Err failure ->
+            if elsewhere && not (Api.endsSession failure) then
+                tell ctx
+                    Theme.Danger
+                    (item.title ++ ": " ++ Api.message ctx.locale failure)
+                    { model | busy = False, desks = Dict.update item.id (Maybe.map (\desk -> { desk | wish = Wish.settle result desk.wish })) model.desks }
+                    |> (\( next, cmd ) -> ( next, cmd, Stay ))
+
+            else
+                failed ctx model failure
+
+
+tell : Context -> Theme.Tone -> String -> Model -> ( Model, Cmd Msg )
+tell ctx tone message model =
+    Toast.push [ Toast.message message, Toast.tone tone, Toast.settings ctx.settings ] model.toast
+        |> Tuple.mapBoth (\toast -> { model | toast = toast }) (Cmd.map ToastMsg)
+
+
 {-| Goods are booked in: the list is read again, and `Loaded` takes the focus on from there.
 -}
 landed : Context -> (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
 landed ctx scope message model =
     let
-        forgotten =
-            forget model
+        ( told, toastCmd ) =
+            tell ctx Theme.Success message model
 
-        ( toast, toastCmd ) =
-            Toast.push [ Toast.message message, Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
+        forgotten =
+            another (forget told)
     in
-    ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), posted = True, selected = Nothing, rows = [] }
-    , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope model ]
+    ( { forgotten | busy = False, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), posted = True, selected = Nothing, rows = [] }
+    , Cmd.batch [ toastCmd, load scope model ]
     , Stay
     )
 
 
-failed : Context -> Model -> Failure -> ( Model, Cmd Msg, Out )
+failed : Context -> Model -> Remote.Problem -> ( Model, Cmd Msg, Out )
 failed ctx model failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         ( { model | busy = False }, Cmd.none, SignedOut failure )
 
     else
@@ -517,8 +570,9 @@ failed ctx model failure =
         in
         ( { model
             | busy = False
+            , wish = Wish.settle (Err failure) model.wish
             , notice = Just notice
-            , problems = List.map (\( k, v ) -> line k v) (Dict.toList failure.fields) |> List.filter (\problem -> problem /= notice && not (List.isEmpty posted))
+            , problems = List.map (\( k, v ) -> line k v) (Dict.toList (KlarApi.fields failure)) |> List.filter (\problem -> problem /= notice && not (List.isEmpty posted))
           }
         , noticeFocus
         , Stay
@@ -570,6 +624,11 @@ post ctx scope model =
                                     Nothing
                         )
                         model.uploads
+
+                -- The rest of a delivery can be received on the next revision, so the press after a lost reply
+                -- is about the revision of the first one.
+                ( wish, press ) =
+                    Wish.begin item.id item.revision model.wish
             in
             if model.busy || not (Grid.canSave (attributes ctx RemoveRow model) model.grid) || List.any (\u -> u.state == Sending) model.uploads then
                 ( model, Cmd.none, Stay )
@@ -578,8 +637,8 @@ post ctx scope model =
                 ( { model | notice = Just (T.noQuantity ctx.locale), problems = [] }, noticeFocus, Stay )
 
             else
-                ( { model | busy = True, sequence = model.sequence + 1, notice = Nothing, problems = [] }
-                , Receiving.receive scope (ctx.keySeed ++ "-receive-" ++ String.fromInt model.sequence) item { rows = rows, evidence = staged, bin = Autocomplete.text model.bin, note = model.note } (PostReply item.title)
+                ( { model | busy = True, wish = wish, notice = Nothing, problems = [] }
+                , Receiving.receive scope (ctx.keySeed ++ "-receive-" ++ press.number) { item | revision = press.revision } { rows = rows, evidence = staged, bin = Autocomplete.text model.bin, note = model.note } (PostReply item)
                 , Stay
                 )
 

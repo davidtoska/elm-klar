@@ -27,7 +27,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Detail)
+    = Got (Result Remote.Problem Detail)
     | Retry
     | PrintClicked
 

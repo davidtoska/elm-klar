@@ -347,6 +347,9 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cur.Archived && in.Archived.Set && in.Archived.Value && !in.Name.Set && !in.Description.Set && !in.LeadID.Set && !in.Visibility.Set {
+		return asItIs(c, cur, nil)
+	}
 	if cur.Archived && !(in.Archived.Set && !in.Archived.Value) {
 		return nil, requireWritable(c, id)
 	}
@@ -399,6 +402,10 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	}
 	if len(bad) > 0 {
 		return nil, invalid(c, bad)
+	}
+	sameLead := lead.Valid == (cur.LeadID != nil) && (cur.LeadID == nil || *cur.LeadID == lead.Int64)
+	if sameLead && name == cur.Name && desc == cur.Description && archived == cur.Archived && visibility == cur.Visibility {
+		return asItIs(c, cur, nil)
 	}
 	arch := 0
 	if archived {
@@ -461,6 +468,13 @@ func (s *Server) putMembers(c *Ctx) (any, error) {
 	}
 	if cur.LeadID != nil && !keep[*cur.LeadID] {
 		return nil, c.Invalid("userIds", "The lead of the project must stay a member.", "Lederen av prosjektet må fortsatt være medlem.")
+	}
+	same := len(keep) == len(current)
+	for u := range keep {
+		same = same && current[u]
+	}
+	if same {
+		return asItIs(c, cur, nil)
 	}
 	stranded := []int64{}
 	for _, m := range cur.Members {

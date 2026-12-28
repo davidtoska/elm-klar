@@ -23,11 +23,20 @@ zoneOf zoneKey browser =
         browser
 
 
-{-| The settings and the zone key the server keeps for this person.
+{-| The settings and the zone key the server keeps for this person. The language, the mode and the density a
+person never chose are those of the browser (`Flags.browser`), as the server words its messages for them,
+not those of the person before. The browser keeps no theme and no zone: without a choice they are Klar's own
+and the browser's, so the theme of an organisation seen in a support view does not stay behind either.
 -}
-fromSession : Decode.Value -> Time.Zone -> Settings -> ( Settings, String )
-fromSession preferences browser settings =
+fromSession : Decode.Value -> { zone : Time.Zone, settings : Settings } -> Settings -> ( Settings, String )
+fromSession preferences browser before =
     let
+        settings =
+            before
+                |> Settings.withLocale (Settings.locale browser.settings)
+                |> Settings.withMode (Settings.mode browser.settings)
+                |> Settings.withDensity (Settings.density browser.settings)
+
         zoneKey =
             Decode.decodeValue (Decode.field "zone" Decode.string) preferences |> Result.withDefault "browser"
 
@@ -37,11 +46,11 @@ fromSession preferences browser settings =
                     Settings.withTheme theme settings
 
                 Nothing ->
-                    settings
+                    Settings.withTheme Theme.klar settings
     in
     ( Decode.decodeValue (Settings.preferencesDecoder themed) preferences
         |> Result.withDefault themed
-        |> Settings.withZone (zoneOf zoneKey browser)
+        |> Settings.withZone (zoneOf zoneKey browser.zone)
     , zoneKey
     )
 

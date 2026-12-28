@@ -5,7 +5,7 @@ chart has its own `Remote` and its own retry, so one that fails leaves the other
 is a link to the list it counts; a bar that stands for records opens them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Reports as Reports exposing (Board, Tile)
 import Context exposing (Context)
 import Copy
@@ -40,9 +40,9 @@ type alias Model =
 
 
 type Msg
-    = BoardReply (Result Failure Board)
-    | TileReply String (Result Failure Tile)
-    | ChartReply String (Result Failure Reports.Chart)
+    = BoardReply (Result Remote.Problem Board)
+    | TileReply String (Result Remote.Problem Tile)
+    | ChartReply String (Result Remote.Problem Reports.Chart)
     | Retry String String
     | RetryAll
     | Selected String Int
@@ -53,7 +53,7 @@ type Msg
 type Out
     = Stay
     | Open String String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -80,7 +80,7 @@ update scope msg model =
             )
 
         BoardReply (Err failure) ->
-            ( { model | board = Remote.settle model.board (Err (Api.failureProblem failure)) }, Cmd.none, signedOut failure )
+            ( { model | board = Remote.settle model.board (Err failure) }, Cmd.none, signedOut failure )
 
         TileReply id result ->
             ( { model | tiles = put id result model.tiles }, Cmd.none, outOf result )
@@ -120,12 +120,12 @@ again id remotes =
     Dict.insert id (Remote.refresh (state id remotes)) remotes
 
 
-put : String -> Result Failure a -> Dict String (Remote a) -> Dict String (Remote a)
+put : String -> Result Remote.Problem a -> Dict String (Remote a) -> Dict String (Remote a)
 put id result remotes =
-    Dict.insert id (Remote.settle (state id remotes) (Result.mapError Api.failureProblem result)) remotes
+    Dict.insert id (Remote.settle (state id remotes) result) remotes
 
 
-outOf : Result Failure a -> Out
+outOf : Result Remote.Problem a -> Out
 outOf result =
     case result of
         Err failure ->
@@ -135,9 +135,9 @@ outOf result =
             Stay
 
 
-signedOut : Failure -> Out
+signedOut : Remote.Problem -> Out
 signedOut failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         SignedOut failure
 
     else

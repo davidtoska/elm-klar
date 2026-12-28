@@ -55,9 +55,9 @@ type alias Model =
 
 
 type Msg
-    = GotMe (Result Api.Failure Me)
-    | GotOpen (Result Api.Failure (List Row))
-    | GotOnCall (Result Api.Failure (List Now))
+    = GotMe (Result Remote.Problem Me)
+    | GotOpen (Result Remote.Problem (List Row))
+    | GotOnCall (Result Remote.Problem (List Now))
     | Retry
 
 
@@ -108,7 +108,7 @@ init ctx =
     ( { me = Remote.Loading, open = Remote.Loading, onCall = Remote.Loading }, fetch ctx )
 
 
-settle : Remote a -> Result Api.Failure a -> ( Remote a, List Out )
+settle : Remote a -> Result Remote.Problem a -> ( Remote a, List Out )
 settle remote result =
     case Api.settle remote result of
         ( next, True ) ->

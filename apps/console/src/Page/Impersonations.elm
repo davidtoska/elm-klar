@@ -7,13 +7,13 @@ audit rows, and for a running session an "End now" button.
 
 import Api
 import Api.Impersonation as Impersonation exposing (Detail, Row)
-import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.AuditSentence as AuditSentence
 import Copy.Support as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
+import Transport
 import Ui
 
 
@@ -46,19 +47,19 @@ type alias Model =
     , drawer : Drawer.State
     , openId : Maybe Int
     , detail : Remote Detail
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | Open Row
     | DrawerMsg Drawer.Msg
     | CloseDrawer
-    | GotDetail Int (Result Api.Failure Detail)
+    | GotDetail Int (Result Remote.Problem Detail)
     | EndNow Int
-    | Ended (Result Api.Failure Row)
+    | Ended (KlarApi.Reply Row)
 
 
 fresh : ServerList.State Int Row
@@ -73,7 +74,7 @@ init =
     , drawer = Drawer.init "support-session-drawer"
     , openId = Nothing
     , detail = Remote.NotAsked
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -87,29 +88,21 @@ enter context query model =
         ( model, Cmd.none, [] )
 
     else
-        follow context { model | keys = Api.initKeys } step
+        follow context { model | keys = KlarApi.keys "" } step
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 fetchDetail : Context -> Int -> Cmd Msg
 fetchDetail context id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/impersonations/" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = Impersonation.detailDecoder
-        , toMsg = GotDetail id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/impersonations/" ++ String.fromInt id) Impersonation.detailDecoder) (GotDetail id)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -125,11 +118,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -168,34 +161,35 @@ update context msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         EndNow id ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    Context.write context
+                        { method = "POST"
+                        , url = "/api/impersonations/" ++ String.fromInt id ++ "/end"
+                        , body = Just (Encode.object [])
+                        }
+                        Impersonation.rowDecoder
+                        model.keys
             in
             ( { model | keys = keys }
-            , Api.request
-                { locale = locale
-                , method = "POST"
-                , path = "/api/impersonations/" ++ String.fromInt id ++ "/end"
-                , key = key
-                , body = Just (Encode.object [])
-                , decoder = Impersonation.rowDecoder
-                , toMsg = Ended
-                }
+            , Transport.send locale request Ended
             , []
             )
 
-        Ended result ->
+        Ended reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok row ->
@@ -209,7 +203,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
 
 follow : Context -> Model -> ServerList.Step Int Row -> ( Model, Cmd Msg, List Out )
@@ -231,15 +225,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "impersonations" (Impersonation.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Impersonation.rowDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "impersonations" (Impersonation.listParams (fields locale) request) request) (KlarApi.pageDecoder Impersonation.rowDecoder))
+                        (Answered request)
                 )
                 step.requests
         )

@@ -6,7 +6,7 @@ recorded on its page is already recorded on the sheet. Main holds one `Model` an
 address to go to when a stop is recorded.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Driver as Driver exposing (Sheet, Stop)
 import Api.Routes as Routes
 import Context exposing (Context)
@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
@@ -45,9 +46,8 @@ type alias Model =
     , check : Maybe MyCheck.Model
     , closeOut : Maybe CloseOut.Model
     , moving : Bool
-    , problem : Maybe Failure
-    , attempt : Ui.Attempt
-    , moves : Int
+    , problem : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     , outbox : Outbox.Model
     , report : ReportProblem.Model
     , seeing : Bool
@@ -59,24 +59,24 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure (Maybe Sheet))
+    = Got (Result Remote.Problem (Maybe Sheet))
     | StopMsg MyStop.Msg
     | Reload
     | CheckMsg MyCheck.Msg
     | CloseOutMsg CloseOut.Msg
     | Move String
-    | Moved String (Result Failure ())
+    | Moved String (KlarApi.Reply ())
     | OutboxMsg Outbox.Msg
     | SendNow
     | DismissRefused
     | ReportMsg ReportProblem.Msg
     | Seen
-    | SeenAnswer (Result Failure ())
+    | SeenAnswer (KlarApi.Reply ())
 
 
 init : Model
 init =
-    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0, outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False, leaving = False, focusNext = [] }
+    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, keys = KlarApi.keys "", outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False, leaving = False, focusNext = [] }
 
 
 {-| Whether the open page holds something the person typed that is not sent: the shell asks before
@@ -109,7 +109,7 @@ enter : String -> Route -> Model -> ( Model, Cmd Msg )
 enter seed route before =
     let
         model =
-            { before | leaving = False, seed = seed, route = route, problem = Nothing, check = Nothing, closeOut = Nothing, report = ReportProblem.init seed "/api/my/route/problem" }
+            { before | leaving = False, seed = seed, keys = KlarApi.keys (seed ++ "-driver"), route = route, problem = Nothing, check = Nothing, closeOut = Nothing, report = ReportProblem.init seed "/api/my/route/problem" }
 
         open =
             case route of
@@ -157,7 +157,7 @@ reload =
     Reload
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got (Err f) ->
@@ -172,11 +172,11 @@ failure msg =
         CloseOutMsg inner ->
             CloseOut.failure inner
 
-        Moved _ (Err f) ->
-            Just f
+        Moved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        SeenAnswer (Err f) ->
-            Just f
+        SeenAnswer reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         OutboxMsg inner ->
             Outbox.failure inner
@@ -248,11 +248,11 @@ step seed ctx msg model =
                     ( opened, sending, Nothing )
 
         Got (Err f) ->
-            if f.status == 404 then
+            if Remote.kind f == Remote.notFound then
                 ( { model | sheet = Remote.Loaded Nothing }, Cmd.none, Nothing )
 
             else
-                ( { model | sheet = Remote.settle model.sheet (Err (Api.failureProblem f)) }, Cmd.none, Nothing )
+                ( { model | sheet = Remote.settle model.sheet (Err f) }, Cmd.none, Nothing )
 
         Reload ->
             ( { model | sheet = Remote.refresh model.sheet }, load, Nothing )
@@ -262,7 +262,7 @@ step seed ctx msg model =
                 Just page ->
                     let
                         ( next, cmd ) =
-                            MyCheck.update inner page
+                            MyCheck.update ctx inner page
                     in
                     case MyCheck.saved inner of
                         Just state ->
@@ -279,7 +279,7 @@ step seed ctx msg model =
                 Just page ->
                     let
                         ( next, cmd ) =
-                            CloseOut.update inner page
+                            CloseOut.update ctx inner page
                     in
                     ( { model
                         | closeOut = Just next
@@ -305,25 +305,28 @@ step seed ctx msg model =
             case ( model.moving, Remote.toMaybe model.sheet |> Maybe.andThen identity ) of
                 ( False, Just sheet ) ->
                     let
-                        payload =
-                            Routes.statusBody to sheet.route.version
-
-                        ( key, attempt ) =
-                            Ui.attemptKey (model.seed ++ "-move-" ++ String.fromInt model.moves) model.attempt (E.encode 0 payload)
+                        ( keys, cmd ) =
+                            Api.write ctx.locale
+                                { method = "POST"
+                                , url = "/api/routes/" ++ String.fromInt sheet.route.id ++ "/status"
+                                , body = Just (Routes.statusBody to sheet.route.version)
+                                }
+                                (D.succeed ())
+                                (Moved to)
+                                model.keys
                     in
-                    ( { model | moving = True, problem = Nothing, flash = Nothing, attempt = attempt, moves = model.moves + 1 }
-                    , Api.send "POST" ("/api/routes/" ++ String.fromInt sheet.route.id ++ "/status") (Just key) (Just payload) (D.succeed ()) (Moved to)
-                    , Nothing
-                    )
+                    ( { model | moving = True, problem = Nothing, flash = Nothing, keys = keys }, cmd, Nothing )
 
                 _ ->
                     ( model, Cmd.none, Nothing )
 
-        Moved to (Ok ()) ->
-            ( { model | moving = False, attempt = Nothing, sheet = Remote.refresh model.sheet, flash = Just (CloseOutWords.moved ctx.locale to), focusNext = [ "stop-flash" ] }, load, Nothing )
+        Moved to reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( { model | moving = False, keys = keys, sheet = Remote.refresh model.sheet, flash = Just (CloseOutWords.moved ctx.locale to), focusNext = [ "stop-flash" ] }, load, Nothing )
 
-        Moved _ (Err f) ->
-            ( { model | moving = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt, sheet = Remote.refresh model.sheet }, load, Nothing )
+                ( keys, Err f ) ->
+                    ( { model | moving = False, problem = Just f, keys = keys, sheet = Remote.refresh model.sheet }, load, Nothing )
 
         OutboxMsg inner ->
             let
@@ -360,7 +363,7 @@ step seed ctx msg model =
         ReportMsg inner ->
             let
                 ( report, cmd ) =
-                    ReportProblem.update inner model.report
+                    ReportProblem.update ctx inner model.report
             in
             if ReportProblem.sent inner then
                 ( { model | report = report, sheet = Remote.refresh model.sheet, flash = Nothing, focusNext = [ "problem-reported" ] }, Cmd.batch [ Cmd.map ReportMsg cmd, load ], Nothing )
@@ -371,36 +374,40 @@ step seed ctx msg model =
         Seen ->
             case ( model.seeing, Remote.toMaybe model.sheet |> Maybe.andThen identity ) of
                 ( False, Just sheet ) ->
-                    ( { model | seeing = True, problem = Nothing }
-                    , Api.send "POST"
-                        "/api/my/route/seen"
-                        (Just (model.seed ++ "-seen-" ++ String.fromInt sheet.route.version))
-                        (Just (E.object [ ( "version", E.int sheet.route.version ) ]))
-                        (D.succeed ())
-                        SeenAnswer
-                    , Nothing
-                    )
+                    let
+                        ( keys, cmd ) =
+                            -- seen is seen: a second time does no harm, and the version stays as it is
+                            Api.writeAnew ctx.locale
+                                { method = "POST", url = "/api/my/route/seen", body = Just (E.object [ ( "version", E.int sheet.route.version ) ]) }
+                                (D.succeed ())
+                                SeenAnswer
+                                model.keys
+                    in
+                    ( { model | seeing = True, problem = Nothing, keys = keys }, cmd, Nothing )
 
                 _ ->
                     ( model, Cmd.none, Nothing )
 
-        SeenAnswer (Ok ()) ->
-            ( { model | seeing = False, sheet = Remote.refresh model.sheet, focusNext = sheetCards }, load, Nothing )
+        SeenAnswer reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( { model | seeing = False, keys = keys, sheet = Remote.refresh model.sheet, focusNext = sheetCards }, load, Nothing )
 
-        SeenAnswer (Err f) ->
-            ( { model
-                | seeing = False
-                , problem =
-                    if f.code == "conflict" then
-                        Nothing
+                ( keys, Err f ) ->
+                    ( { model
+                        | seeing = False
+                        , keys = keys
+                        , problem =
+                            if KlarApi.code f == "conflict" then
+                                Nothing
 
-                    else
-                        Just f
-                , sheet = Remote.refresh model.sheet
-              }
-            , load
-            , Nothing
-            )
+                            else
+                                Just f
+                        , sheet = Remote.refresh model.sheet
+                      }
+                    , load
+                    , Nothing
+                    )
 
         StopMsg inner ->
             case model.stop of

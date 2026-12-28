@@ -10,6 +10,7 @@ import Copy
 import Copy.Names as Names
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
@@ -27,7 +28,7 @@ type alias State =
 
 type Msg
     = MatrixMsg PermissionMatrix.Msg
-    | GotRoles (Result Api.Failure Admin.Roles)
+    | GotRoles (Result Remote.Problem Admin.Roles)
     | Retry
 
 
@@ -62,7 +63,7 @@ update l msg state =
             ( { state | roles = Remote.settle state.roles (Ok roles) }, Cmd.none, False )
 
         GotRoles (Err error) ->
-            ( { state | roles = Remote.settle state.roles (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | roles = Remote.settle state.roles (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         Retry ->
             open l state |> (\( next, cmd ) -> ( next, cmd, False ))

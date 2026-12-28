@@ -190,7 +190,7 @@ func (x *testServer) do(r req) *httptest.ResponseRecorder {
 
 func (x *testServer) saveLanguage(role, lang string) {
 	x.t.Helper()
-	if _, err := x.store.db.Exec(`UPDATE preferences SET json=json_set(json,'$.locale',?) WHERE user_id=(SELECT id FROM users WHERE email=?)`, lang, demoLogin[role][0]); err != nil {
+	if _, err := x.store.db.Exec(`UPDATE klar_preferences SET json=json_set(json,'$.locale',?) WHERE user_id=(SELECT id FROM users WHERE email=?)`, lang, demoLogin[role][0]); err != nil {
 		x.t.Fatal(err)
 	}
 }

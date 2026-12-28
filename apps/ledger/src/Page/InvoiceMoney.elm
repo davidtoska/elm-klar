@@ -4,7 +4,6 @@ module Page.InvoiceMoney exposing (Model, Msg, Outcome(..), init, notices, openW
 customer is owed, using an advance, and writing the invoice off. One modal, three forms.
 -}
 
-import Api
 import Api.Invoices exposing (BankAccount, Invoice)
 import Copy.Credits as C
 import Copy.Invoices as T
@@ -12,6 +11,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
@@ -89,7 +89,8 @@ type alias Model =
     , modal : Modal.State
     , form : Form.State ()
     , accounts : Remote (List BankAccount)
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -99,7 +100,7 @@ type Msg
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure ())
+    | Saved Submission.Ticket (KlarApi.Reply ())
 
 
 {-| `Changed`: the server changed the invoice, so the page reads it again.
@@ -115,7 +116,8 @@ init seed =
     , modal = Modal.init "invoice-money-dialog"
     , form = Form.init (formOf Refund)
     , accounts = Remote.NotAsked
-    , keys = Api.initKeys (seed ++ "-money")
+    , keys = KlarApi.keys (seed ++ "-money")
+    , openings = KlarApi.keys (seed ++ "-money")
     }
 
 
@@ -138,6 +140,9 @@ update settings invoice msg model =
     case msg of
         Open kind amount ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( modal, cmd ) =
                     Modal.open (openerOf kind) model.modal
 
@@ -152,6 +157,8 @@ update settings invoice msg model =
                 ( { model
                     | modal = modal
                     , kind = kind
+                    , keys = keys
+                    , openings = openings
                     , form =
                         Form.init (formOf kind)
                             |> Form.set fields.date (Settings.today settings)
@@ -179,34 +186,31 @@ update settings invoice msg model =
             case attempt.request of
                 Just r ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-                    in
-                    idle
-                        ( { model | form = attempt.state, keys = keys }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , Api.requestIn (Settings.locale settings)
+                        ( keys, send ) =
+                            Ui.write (Settings.locale settings)
                                 { method = "POST"
-                                , path = "/api/invoices/" ++ String.fromInt invoice ++ "/" ++ path model.kind
-                                , key = key
+                                , url = "/api/invoices/" ++ String.fromInt invoice ++ "/" ++ path model.kind
                                 , body = Just (Encode.object (( "date", Encode.string (Date.toIso r.values.date) ) :: rest model.kind r.values))
-                                , decoder = Decode.succeed ()
-                                , toMsg = Saved r.ticket
                                 }
-                            ]
-                        )
+                                (Decode.succeed ())
+                                (Saved r.ticket)
+                                model.keys
+                    in
+                    idle ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, send ] )
 
                 Nothing ->
                     idle ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (formOf model.kind) model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) (formOf model.kind) model.form
 
                 next =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok () ->

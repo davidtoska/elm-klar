@@ -10,13 +10,14 @@ import Api
 import Api.Status as Status exposing (Post)
 import Context exposing (Context, Out(..))
 import Copy.Status as Copy
-import Dict
 import Html exposing (Html)
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Menu as Menu
@@ -41,7 +42,7 @@ type alias Model =
     , post : Remote (Maybe Post)
     , posting : Bool
     , tried : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -52,14 +53,14 @@ type Msg
     | BodyMsg MarkdownEditor.Msg
     | TemplatesMsg Menu.Msg
     | Template String
-    | GotPost (Result Api.Failure (Maybe Post))
+    | GotPost (Result Remote.Problem (Maybe Post))
     | PostIt
-    | Posted (Result Api.Failure Post)
+    | Posted (KlarApi.Reply Post)
     | NoOp
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { mode = Internal
     , state = Select.init "public-state" |> Select.setValue (Just "investigating")
     , impact = Select.init "public-impact"
@@ -68,7 +69,7 @@ init =
     , post = Remote.Loading
     , posting = False
     , tried = False
-    , counter = 0
+    , keys = KlarApi.keys (seed ++ "-public")
     }
 
 
@@ -148,7 +149,7 @@ update ctx number msg model =
             ( { model | post = Remote.Loaded post, state = Select.setValue (Just (nextState post)) model.state }, Cmd.none, { outs = [], fetch = False } )
 
         GotPost (Err failure) ->
-            ( { model | post = Remote.Failed (Api.toProblem failure) }, Cmd.none, { outs = endsOn failure, fetch = False } )
+            ( { model | post = Remote.Failed failure }, Cmd.none, { outs = endsOn failure, fetch = False } )
 
         NoOp ->
             ( model, Cmd.none, { outs = [], fetch = False } )
@@ -166,15 +167,23 @@ update ctx number msg model =
                         ( { model | tried = True }, Cmd.map BodyMsg (MarkdownEditor.focus model.body), { outs = [], fetch = False } )
 
                     else
-                        ( { model | posting = True, tried = False, counter = model.counter + 1 }
-                        , Status.postUpdate l (ctx.keySeed ++ "-public-" ++ String.fromInt model.counter) number { state = state, body = text, impact = Select.value model.impact } Posted
-                        , { outs = [], fetch = False }
-                        )
+                        let
+                            ( keys, cmd ) =
+                                Status.postUpdate l number { state = state, body = text, impact = Select.value model.impact } Posted model.keys
+                        in
+                        ( { model | posting = True, tried = False, keys = keys }, cmd, { outs = [], fetch = False } )
 
                 _ ->
                     ( model, Cmd.none, { outs = [], fetch = False } )
 
-        Posted (Ok post) ->
+        Posted reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> posted l result { model | keys = keys })
+
+
+posted : Locale -> Result Remote.Problem Post -> Model -> ( Model, Cmd Msg, { outs : List Out, fetch : Bool } )
+posted l result model =
+    case result of
+        Ok post ->
             ( { model
                 | posting = False
                 , post = Remote.Loaded (Just post)
@@ -186,23 +195,23 @@ update ctx number msg model =
             , { outs = [ Notify Theme.Success (Copy.postedNote l) ], fetch = True }
             )
 
-        Posted (Err failure) ->
+        Err failure ->
             ( { model | posting = False }
             , Cmd.none
             , { outs =
-                    if Api.endsSession failure then
+                    if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                     else
-                        [ Notify Theme.Danger (Api.sentence failure) ]
+                        [ Notify Theme.Danger (Api.explain l failure) ]
               , fetch = False
               }
             )
 
 
-endsOn : Api.Failure -> List Out
+endsOn : Remote.Problem -> List Out
 endsOn failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

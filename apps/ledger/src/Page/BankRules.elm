@@ -19,6 +19,7 @@ import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -45,6 +46,7 @@ import Page.JournalLines as Lines
 import Process
 import Route
 import Task
+import Transport
 import Ui exposing (Effect(..))
 
 
@@ -63,38 +65,39 @@ type alias Model =
     , doomed : Maybe BankRule
     , toasts : Toast.State Msg
     , applying : Bool
-    , failure : Maybe Api.Failure
-    , keys : Api.Keys
+    , failure : Maybe Remote.Problem
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotRules (Result Api.Failure (List BankRule))
-    | GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
-    | GotMeta (Result Api.Failure Lines.Meta)
-    | GotDraft (Result Api.Failure BankRule)
+    = GotRules (Result Remote.Problem (List BankRule))
+    | GotAccounts (Result Remote.Problem (List Api.Bank.BankAccount))
+    | GotMeta (Result Remote.Problem Lines.Meta)
+    | GotDraft (Result Remote.Problem BankRule)
     | Reload
     | ReloadMeta
     | SortableMsg Sortable.Msg
-    | Ordered (Result Api.Failure (List BankRule))
+    | Ordered (KlarApi.Reply (List BankRule))
     | New
     | Edit BankRule
     | Close
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | CountDue String
-    | Counted String (Result Api.Failure Int)
+    | Counted String (Result Remote.Problem Int)
     | Save
-    | Saved Submission.Ticket (Result Api.Failure BankRule)
+    | Saved Submission.Ticket (KlarApi.Reply BankRule)
     | LoadTheirs BankRule
     | Apply
-    | Applied (Result Api.Failure Rules.Applied)
+    | Applied (KlarApi.Reply Rules.Applied)
     | UndoBatch Int
-    | BatchUndone (Result Api.Failure Int)
+    | BatchUndone (KlarApi.Reply Int)
     | AskDelete BankRule
     | CancelDelete
     | ConfirmDelete
-    | Deleted (Result Api.Failure Int)
+    | Deleted (KlarApi.Reply Int)
     | ConfirmMsg ConfirmDialog.Msg
     | ToastMsg Toast.Msg
     | Dismiss
@@ -117,7 +120,8 @@ init seed =
     , toasts = Toast.init "bank-rule-toasts"
     , applying = False
     , failure = Nothing
-    , keys = Api.initKeys (seed ++ "-bank-rules")
+    , keys = KlarApi.keys (seed ++ "-bank-rules")
+    , openings = KlarApi.keys (seed ++ "-bank-rules")
     }
 
 
@@ -222,16 +226,18 @@ update settings msg model =
             else
                 let
                     ( next, send ) =
-                        write locale "PUT" "/api/bank/rules/order" (Encode.object [ ( "ids", Encode.list (.id >> Encode.int) after ) ]) Rules.listDecoder Ordered model
+                        writeAnew locale "PUT" "/api/bank/rules/order" (Encode.object [ ( "ids", Encode.list (.id >> Encode.int) after ) ]) Rules.listDecoder Ordered model
                 in
                 ( { next | sortable = sortable, rules = Remote.settle model.rules (Ok after) }, Cmd.batch [ Cmd.map SortableMsg cmd, send ], NoEffect )
 
-        Ordered (Ok _) ->
-            -- the list is in the new order already; an answer that is behind must not move it back
-            ( { model | keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, NoEffect )
+        Ordered reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    -- the list is in the new order already; an answer that is behind must not move it back
+                    ( { model | keys = keys }, Cmd.none, NoEffect )
 
-        Ordered (Err failure) ->
-            ( { model | failure = Just failure, keys = Api.settleKey (Err failure) model.keys }, loadRules, Ui.unauthorized failure )
+                ( keys, Err failure ) ->
+                    ( { model | failure = Just failure, keys = keys }, loadRules, Ui.unauthorized failure )
 
         New ->
             open "bank-rule-new" Nothing (Form.init form) model
@@ -270,8 +276,12 @@ update settings msg model =
 
             else
                 ( model
-                , Api.requestIn locale
-                    { method = "POST", path = "/api/bank/rules/test", key = "", body = RuleForm.question model.form, decoder = Rules.countDecoder, toMsg = Counted question }
+                , case RuleForm.question model.form of
+                    Just asked ->
+                        Transport.send locale (KlarApi.query "/api/bank/rules/test" asked Rules.countDecoder) (Counted question)
+
+                    Nothing ->
+                        Cmd.none
                 , NoEffect
                 )
 
@@ -289,8 +299,12 @@ update settings msg model =
         Save ->
             save locale model
 
-        Saved ticket result ->
-            saved locale ticket result model
+        Saved ticket reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            saved locale ticket result { model | keys = keys }
 
         LoadTheirs rule ->
             ( { model | editing = Just rule, form = formOf rule, theirs = Nothing }, Cmd.none, NoEffect )
@@ -302,12 +316,16 @@ update settings msg model =
             else
                 let
                     ( next, send ) =
-                        write locale "POST" "/api/bank/rules/apply" (Encode.object []) Rules.appliedDecoder Applied model
+                        writeAnew locale "POST" "/api/bank/rules/apply" (Encode.object []) Rules.appliedDecoder Applied model
                 in
                 ( { next | applying = True, failure = Nothing }, send, NoEffect )
 
-        Applied result ->
-            applied settings result { model | applying = False, keys = Api.settleKey result model.keys }
+        Applied reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            applied settings result { model | applying = False, keys = keys }
 
         UndoBatch batch ->
             let
@@ -316,15 +334,17 @@ update settings msg model =
             in
             ( next, send, NoEffect )
 
-        BatchUndone (Ok count) ->
-            let
-                ( toasts, cmd ) =
-                    Toast.push [ Toast.tone Theme.Info, Toast.message (Reconcile.toastBatchUndone locale count), Toast.settings settings ] model.toasts
-            in
-            ( { model | toasts = toasts, keys = Api.settleKey (Ok ()) model.keys }, Cmd.batch [ Cmd.map ToastMsg cmd, loadRules ], NoEffect )
+        BatchUndone reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok count ) ->
+                    let
+                        ( toasts, cmd ) =
+                            Toast.push [ Toast.tone Theme.Info, Toast.message (Reconcile.toastBatchUndone locale count), Toast.settings settings ] model.toasts
+                    in
+                    ( { model | toasts = toasts, keys = keys }, Cmd.batch [ Cmd.map ToastMsg cmd, loadRules ], NoEffect )
 
-        BatchUndone (Err failure) ->
-            ( { model | failure = Just failure, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Ui.unauthorized failure )
+                ( keys, Err failure ) ->
+                    ( { model | failure = Just failure, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
         AskDelete rule ->
             let
@@ -352,15 +372,17 @@ update settings msg model =
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Deleted (Ok id) ->
-            closeConfirm
-                { model
-                    | keys = Api.settleKey (Ok ()) model.keys
-                    , rules = Remote.settle model.rules (Ok (Remote.withDefault [] model.rules |> List.filter (\r -> r.id /= id)))
-                }
+        Deleted reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok id ) ->
+                    closeConfirm
+                        { model
+                            | keys = keys
+                            , rules = Remote.settle model.rules (Ok (Remote.withDefault [] model.rules |> List.filter (\r -> r.id /= id)))
+                        }
 
-        Deleted (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Ui.unauthorized failure )
+                ( keys, Err failure ) ->
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
         ConfirmMsg inner ->
             let
@@ -380,17 +402,21 @@ update settings msg model =
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
 
 
-{-| One write with its idempotency key.
+{-| One write with its idempotency key. A batch that is undone and a rule that is deleted stay so, so a second
+press is the first one again.
 -}
-write : Locale -> String -> String -> Encode.Value -> Decoder a -> (Result Api.Failure a -> Msg) -> Model -> ( Model, Cmd Msg )
-write locale method path body decoder toMsg model =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    ( { model | keys = keys }
-    , Api.requestIn locale { method = method, path = path, key = key, body = Just body, decoder = decoder, toMsg = toMsg }
-    )
+write : Locale -> String -> String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg )
+write locale method url body decoder toMsg model =
+    Ui.write locale { method = method, url = url, body = Just body } decoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
+
+
+{-| The order of the rules, and the rules used on every open line: done again they take what has come since.
+-}
+writeAnew : Locale -> String -> String -> Encode.Value -> Decoder a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg )
+writeAnew locale method url body decoder toMsg model =
+    Ui.writeAnew locale { method = method, url = url, body = Just body } decoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
 
 closeConfirm : Model -> ( Model, Cmd Msg, Effect )
@@ -405,11 +431,14 @@ closeConfirm model =
 open : String -> Maybe BankRule -> Form.State () -> Model -> ( Model, Cmd Msg, Effect )
 open opener editing state model =
     let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         ( drawer, cmd ) =
             Drawer.open opener model.drawer
 
         ( next, count ) =
-            recount { model | drawer = drawer, editing = editing, form = state, theirs = Nothing, asked = "", count = Remote.NotAsked }
+            recount { model | drawer = drawer, keys = keys, openings = openings, editing = editing, form = state, theirs = Nothing, asked = "", count = Remote.NotAsked }
     in
     ( next, Cmd.batch [ Cmd.map DrawerMsg cmd, count ], NoEffect )
 
@@ -461,14 +490,14 @@ save locale model =
         ( sent, Cmd.batch [ Cmd.map FormMsg attempt.cmd, send ], NoEffect )
 
 
-saved : Locale -> Submission.Ticket -> Result Api.Failure BankRule -> Model -> ( Model, Cmd Msg, Effect )
+saved : Locale -> Submission.Ticket -> Result Remote.Problem BankRule -> Model -> ( Model, Cmd Msg, Effect )
 saved locale ticket result model =
     let
         ( state, formCmd ) =
-            Form.finish ticket (result |> Result.map (\_ -> S.saved locale) |> Result.mapError Api.submissionError) form model.form
+            Form.finish ticket (result |> Result.map (\_ -> S.saved locale) |> Result.mapError KlarApi.submissionError) form model.form
 
         next =
-            { model | form = state, keys = Api.settleKey result model.keys }
+            { model | form = state }
     in
     case result of
         Ok _ ->
@@ -484,8 +513,8 @@ saved locale ticket result model =
         Err failure ->
             ( { next
                 | theirs =
-                    if failure.status == 409 then
-                        Api.current Rules.decoder failure
+                    if Remote.kind failure == Remote.conflict then
+                        Remote.extension "current" Rules.decoder failure
 
                     else
                         Nothing
@@ -495,7 +524,7 @@ saved locale ticket result model =
             )
 
 
-applied : Settings -> Result Api.Failure Rules.Applied -> Model -> ( Model, Cmd Msg, Effect )
+applied : Settings -> Result Remote.Problem Rules.Applied -> Model -> ( Model, Cmd Msg, Effect )
 applied settings result model =
     let
         locale =

@@ -62,10 +62,10 @@ type alias Model =
 type Msg
     = TabsMsg (Tabs.Msg Tab)
     | ViewerMsg JsonViewer.Msg
-    | GotEvent Int (Result Api.Failure D.Value)
-    | GotContext Int (Result Api.Failure Logs.Context)
-    | GotTrace Int (Result Api.Failure (List Line))
-    | GotFacets String (Result Api.Failure (List Logs.Facet))
+    | GotEvent Int (Result Remote.Problem D.Value)
+    | GotContext Int (Result Remote.Problem Logs.Context)
+    | GotTrace Int (Result Remote.Problem (List Line))
+    | GotFacets String (Result Remote.Problem (List Logs.Facet))
     | Retry
     | Chose String String Bool
     | OpenLine Line
@@ -242,7 +242,7 @@ update ctx msg model =
             only (model.facetsFor == path)
                 (case result of
                     Err failure ->
-                        if failure.status == 422 then
+                        if Remote.kind failure == Remote.validation then
                             -- the list says what is wrong with the search
                             ( { model | facets = Remote.Loaded [] }, Cmd.none, [] )
 

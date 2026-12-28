@@ -5,11 +5,13 @@ into the address (`/students?sort=number&page=2`), and the page frame.
 -}
 
 import Api
-import Api.Json
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
 import Route exposing (Route)
@@ -35,13 +37,13 @@ address that describes the list now. `params` is what the page adds to the reque
 filters named with `ServerList.setParamNames` are in the list already.
 -}
 follow :
-    { language : String
+    { language : Locale
     , path : String
     , route : Route
     , params : List ( String, String )
     , decoder : Decoder row
     , toList : ServerList.Msg row -> msg
-    , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+    , toAnswer : ServerList.Request -> Result Remote.Problem (ServerList.Answer row) -> msg
     }
     -> ServerList.Step Int row
     -> ( ServerList.State Int row, Cmd msg, Effect )
@@ -51,15 +53,10 @@ follow config step =
         (Cmd.map config.toList step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { language = config.language
-                        , method = "GET"
-                        , path = Api.listUrlWith config.path config.params request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Api.Json.answer config.decoder
-                        , toMsg = config.toAnswer request
-                        }
+                    Api.get config.language
+                        (Api.listUrl config.path config.params request)
+                        (KlarApi.pageDecoder config.decoder)
+                        (config.toAnswer request)
                 )
                 step.requests
         )
@@ -94,20 +91,20 @@ queryOf params list =
 -}
 answered :
     ServerList.Request
-    -> Result Api.Failure (ServerList.Answer row)
+    -> Result Remote.Problem (ServerList.Answer row)
     -> ServerList.State Int row
     -> Maybe (ServerList.Step Int row)
 answered request result state =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 Nothing
 
             else
-                Just (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) state)
+                Just (ServerList.update (ServerList.got request result) state)
 
-        Ok answer ->
-            Just (ServerList.update (ServerList.got request (Ok answer)) state)
+        Ok _ ->
+            Just (ServerList.update (ServerList.got request result) state)
 
 
 link : Settings -> Route -> String -> Html msg

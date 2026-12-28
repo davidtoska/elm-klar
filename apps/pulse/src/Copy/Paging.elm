@@ -1,10 +1,11 @@
-module Copy.Paging exposing (acknowledge, acknowledged, bannerLine, commander, nobodyLeft, notifications, paged, pagedPrefix, severity)
+module Copy.Paging exposing (acknowledge, acknowledged, bannerLine, commander, markFailed, nobodyLeft, notifications, paged, pagedPrefix, severity)
 
 {-| The texts of the shell's paging signals (S19): the banner, the title prefix and the bell; and what the incident's menu
 answers.
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 
 
 pick : Locale -> String -> String -> String
@@ -47,6 +48,19 @@ acknowledged l n =
 notifications : Locale -> String
 notifications l =
     pick l "Notifications" "Varsler"
+
+
+{-| A mark or a dismissal that failed, and why. When the answer never came it may have gone through.
+-}
+markFailed : Locale -> Remote.Problem -> String
+markFailed l problem =
+    (if List.member (Remote.kind problem) [ Remote.network, Remote.timeout ] then
+        pick l "It is not certain that the notifications were changed. " "Det er ikke sikkert at varslene ble endret. "
+
+     else
+        pick l "The notifications were not changed. " "Varslene ble ikke endret. "
+    )
+        ++ (Remote.detail l problem |> Maybe.withDefault (Remote.title l problem))
 
 
 {-| After Escalate now and Add responder: who was paged. A person who was added has no level (0).

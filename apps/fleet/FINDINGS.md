@@ -164,7 +164,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 ## K1 (B19): server onto klar-go
 
 - Server size: 9 934 -> 9 372 non-test Go lines. The application no longer has its own sessions, idempotency or audit tables; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit` (migration 6 moves the audit rows over).
-- (solved) What klar-go lacked: the upload route is `App.Upload` (F17), a fact that outlives a refusal is `Ctx.OnRefusal`, and since 25 Dec 2026 `Content-Language` comes from klar-go, `Config.Language` gives the saved language, and `App.Serve` serves the App itself, so `ServeHTTP` and `serve` in `http.go` are deleted.
+- (solved) What klar-go lacked: the upload route is `App.Upload` (F17), a fact that outlives a refusal is `Ctx.OnRefusal`, and since 25 Dec 2026 `Content-Language` and the saved language come from klar-go, and `App.Serve` serves the App itself, so `ServeHTTP` and `serve` in `http.go` are deleted.
 - Test race, not a server change: browser case F10 failed in 1 of 2 full runs because it waited for `/shift|bay/i` in the confirm dialog, and the dialog's own text ("a free loading bay and a confirmed shift") matches before the server has answered, so the case read the confirm text as the refusal. The case now asks the server for the refusal first and waits for that exact message in the dialog. Lesson for every app: a wait for words in a dialog must not match the dialog's own explanation.
 
 ## F11 (B19): sequence editor
@@ -238,9 +238,9 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A saved view keeps the rule and the query, not `setParams`. The orders status therefore moved from a parameter to a condition of the rule (`StatusRule`), read into `status=` by `Api.listUrl`, the export link and the bulk filter. Date, depot and customer stay parameters (the scope of the page) and are not in a view. Seeded view "Unplanned orders" replaces the old "Unplanned for tomorrow" (it held dates and a depot).
 - `SavedViews` saves from the "Save" button; Enter in the name field does not submit in a browser case (clicked the button).
 - Bulk by "all matching" sends the list's own parameters (`filter`) and the exceptions; the server reads them through the same `orderSpec` as the list. A dispatcher's orders in another depot are skipped with `otherDepot`, as a single action is refused.
-- Main.elm is 598 lines (limit 600): the next slice that touches it moves a step into `Reset.elm`.
+- Main.elm is 598 lines (limit 600): the next slice that touches it moves a step into `Reset.elm`. (27 Dec 2026: what an address opens is in `Enter.elm`.)
 - Browser cases: `scripts/browser-orders.test.mjs` (add to `browserTests` in apps.json).
-- Left: SavedViews on routes (the server route and seed exist: `/api/views/routes`), the order form was not touched.
+- Left: SavedViews on routes (the server route and seed exist: `/api/views/routes`, now `/api/saved-views/routes`), the order form was not touched.
 
 ## F23 Drivers and absences (17 Dec 2026)
 
@@ -316,7 +316,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `DataGrid.rejected` also marks cells of rows without typed text, when it is called after `accept`. The manual only
   speaks of rows that were sent.
 - The language switch reached the page but not the server: messages and CSV files followed the browser's language.
-  The server reads the saved language with the user, and klar-go's `Config.Language` applies it to messages and files.
+  klar-go reads the saved language with the session and applies it to messages and files.
 - The top bar's brand lay under the bell at 390 px, because the bar had three buttons with text. Sign out is an icon now.
 
 ## F31 Norwegian, dark, density, settings (24 Dec 2026)
@@ -572,3 +572,63 @@ What they found, by cause. The ids are theirs.
   work order, a refused shift move, sign-in over an open form, a recording that waits on the run sheet). A button that is drawn
   again: an alert put in front of it in the same list moved every later element one place, and the browser got new ones. Such
   a list keeps an empty text in the alert's place (exceptions, check, close-out, stop, work order, customer, driver, vehicle).
+
+### The shared core of the server and the client (27 Dec 2026)
+
+The preferences, the saved views, the inbox, the `Idempotency-Key`s and the reading of answers moved to klar-go and `Klar.Api`.
+This answers finding 9 above. What the app did wrong before, and does right now:
+
+- **Some retries had a key of their own.** Moving stops, a move in the schedule and deleting a shift took a new key
+  at every press (or always the same one), so a lost answer could be done twice or refused. A key belongs to a body and an address
+  now, and stays until the server has answered.
+- **Some presses need a new key, and the first port took it from them.** "Confirm shifts" sends the depot and the days. When its answer
+  was lost and a shift was planned after it, the next press got the old answer: a green message, and the new shift still planned.
+  The same went for a shift that was made (answer lost), deleted and made again, and, already before the port, for "Copy last
+  week", "Make the orders", "Build draft routes", "Publish all feasible", a new route and the bulk changes of orders. `Api.writeAnew`
+  takes a key per press, `Klar.Api.newKeys` keys per opening of a dialog; `browser-schedule` loses the answer and presses again.
+- **A late 401 of an earlier session** ended the new one when the same person had signed in again. The mark of a command counts the
+  sign-ins too, and the page asks again. **"Try again" in "Move stops"** asked for nothing; it reads the routes of the day again.
+- **Somebody else in the same tab could get the saved views of the one before**, and a save would write them over their own: an answer
+  that was on its way at a sign-out or a demo switch reached the next person's page. Every command is marked with the person it was
+  sent for, and what belongs to another is dropped. `scripts/browser-persons.test.mjs` holds the answer back and lets it go too late.
+- **The saved views could be saved before they were read.** A save writes the whole list, so an early one replaced the stored views
+  with the new one alone. Nothing is saved before the views have come, a failed read has a "Try again", and a failed save is told.
+- **"Mark all as read" also marked what nobody had seen.** `{all: true}` took notices that came after the list was read. The ids on the
+  screen are sent now.
+- **The bell could stay wrong** when the inbox could not be read: the feed named `notification` once. The numbers of every answer are
+  compared with what the inbox shows.
+- A second 401 changes nothing, so it can no longer take away what the person is typing in the sign-in form.
+- The stored English sentences of the notifications are gone; the server sends the parts. A yearly rule without a day (`FREQ=YEARLY`) is
+  shown as it is, since the words would name a day the notification does not know.
+- An answer of 200 that cannot be read counts as a refusal of a waiting recording. Before, it waited and was sent for ever.
+- `Klar.Api.Reply` can only be opened by `settle`. A page that hands its message on to a parent (which ends the session on a 401, or
+  goes to the saved record) has to look at the result a second time; `Klar.Api.result` does so
+  (it was `Api.outcome` here, with keys that were thrown away, and `writeAnew` was this application's too before the library had it).
+- **The late answer to a sign-out threw out the one who had signed in since.** It only settles its key now; `browser-persons` holds it back.
+
+## Every write gone through (27 Dec 2026)
+
+- **A press repeated after a lost answer wrote a second row in the log, and some raised the version**: deactivating a customer or a driver, stopping
+  a standing order, giving an exception to the one who has it, acknowledging many, confirming or copying shifts when none were left, the driver's "seen",
+  the saved layout, and a bulk change to the value the orders have. Each answers as the first time (`Ctx.asItIs`, `server/pressed_twice_test.go`).
+  A bulk change still counts such an order as changed, since it is as it was asked to be.
+- **"Acknowledge all shown" after a lost answer** gave the old answer, also when other exceptions were open. It is asked anew at each press, and says
+  when none were left. So do "Confirm shifts" and "Copy last week". Browser case in `browser-notices`.
+- **The form of a user** shared its keys with the list behind it. It has its own, new at each opening.
+- What carries a version that the change raises, or adds something, stays on `Api.write`: orders, routes, stops, shifts, vehicles, work orders, imports.
+- **A mark of the bell that failed looked like a failed read of the inbox.** The inbox stays as it was now, and an alert above it says that the
+  notifications were not changed. Browser case in `browser-notices`.
+- **Somebody who never chose a language got that of the person before them on the page**, while the server answered in the browser's. The page
+  takes the browser's too, for the language, the mode and the density. Browser case in `browser-persons`. The browser's language is not saved as a choice any more.
+- No answer of Fleet holds a secret, so no handler calls `Ctx.NoReplay`.
+
+## What did not reach the server (27 Dec 2026)
+
+- **A sign-out that did not reach the server showed the sign-in page**, while the session lived on for whoever reloaded the page. The person stays
+  signed in now and is told so; only an answer of the server, or a 401, signs out. Browser case in `browser-persons`.
+- A demo switch that fails says so.
+- **The answer about one record could reach the page of the next one**, when the person went on before it came. The mark of a command holds the
+  route too, and what a page asked for is dropped when another page is open. Browser case in `browser-persons`.
+- A mark of the bell without an answer may have been carried out, so its text says that it is not certain. Only a refusal says that nothing was changed.
+- A stored list of saved views could hold an element that the old client skipped. The new one refuses the whole list, so the migration leaves such
+  elements out.

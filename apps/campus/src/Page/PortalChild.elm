@@ -5,7 +5,6 @@ module Page.PortalChild exposing (Model, Msg, init, openTab, update, view)
 guardian's own is not in the list the server answers, and the page says Not found.
 -}
 
-import Api
 import Api.Portal as Portal exposing (Child, Section)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -53,12 +52,12 @@ type Tab
 
 
 type Msg
-    = GotChildren (Result Api.Failure (List Child))
+    = GotChildren (Result Remote.Problem (List Child))
     | TabsMsg (Tabs.Msg Tab)
     | WeekMsg WeekPlan.Msg
     | AttendanceMsg Attendance.Msg
-    | GotGrades (Result Api.Failure Portal.Grades)
-    | GotCards (Result Api.Failure (List Portal.CardRow))
+    | GotGrades (Result Remote.Problem Portal.Grades)
+    | GotCards (Result Remote.Problem (List Portal.CardRow))
     | FeesMsg FeesTab.Msg
     | Retry
 

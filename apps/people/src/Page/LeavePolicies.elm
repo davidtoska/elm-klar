@@ -5,16 +5,16 @@ the countries (`Compare`), each editable in a drawer; and the days off of a coun
 with "Add company day off" (approved leave on that day gets the day back) and removal.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (Holiday)
 import Api.LeaveAdmin as Admin exposing (Policies, Policy)
 import Context exposing (Context)
 import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Compare as Compare
 import Klar.ConfirmDialog as ConfirmDialog
@@ -76,6 +76,10 @@ tabIds =
         }
 
 
+{-| `addKeys` are the keys of the dialog for a day off and `removeKeys` those of the question before one is
+removed, both anew at each opening, for a day can be added and removed several times; `keys` the ones of the
+other writes.
+-}
 type alias Model =
     { tabs : Tabs.State Tab
     , policies : Remote Policies
@@ -96,13 +100,15 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , removing : Maybe Holiday
     , notice : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , addKeys : KlarApi.Keys
+    , removeKeys : KlarApi.Keys
     }
 
 
 type Msg
     = TabsMsg (Tabs.Msg Tab)
-    | GotPolicies (Result Failure Policies)
+    | GotPolicies (Result Remote.Problem Policies)
     | ReloadPolicies
     | TypePicked String
     | OnlyDifferences Bool
@@ -110,9 +116,9 @@ type Msg
     | DrawerMsg Drawer.Msg
     | PolicyFormMsg Form.Msg
     | SavePolicy
-    | PolicySaved Submission.Ticket (Result Failure Admin.PolicyAnswer)
+    | PolicySaved Submission.Ticket (KlarApi.Reply Admin.PolicyAnswer)
     | PolicyDiscardMsg Discard.Msg
-    | GotHolidays (Result Failure ( Int, List Holiday ))
+    | GotHolidays (Result Remote.Problem ( Int, List Holiday ))
     | ReloadHolidays
     | CountryPicked String
     | YearStep Int
@@ -121,13 +127,13 @@ type Msg
     | HolidayModalMsg Modal.Msg
     | HolidayFormMsg Form.Msg
     | SaveHoliday
-    | HolidaySaved Submission.Ticket (Result Failure Admin.HolidayAdded)
+    | HolidaySaved Submission.Ticket (KlarApi.Reply Admin.HolidayAdded)
     | HolidayDiscardMsg Discard.Msg
     | AskRemove Holiday
     | ConfirmMsg ConfirmDialog.Msg
     | DoRemove
     | CancelRemove
-    | Removed (Result Failure ())
+    | Removed (KlarApi.Reply ())
     | DismissNotice
     | NoOp
 
@@ -153,7 +159,9 @@ init ctx =
       , confirm = ConfirmDialog.init "holiday-remove-dialog"
       , removing = Nothing
       , notice = Nothing
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "leave-rules"
+      , addKeys = Context.keys ctx "leave-rules"
+      , removeKeys = Context.keys ctx "leave-rules"
       }
     , Cmd.batch [ fetchPolicies ctx, fetchHolidays ctx "NO" Nothing ]
     )
@@ -183,7 +191,7 @@ update ctx msg model =
             ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, False )
 
         GotPolicies result ->
-            ( { model | policies = Ui.settle model.policies result }, Cmd.none, Ui.expired result )
+            ( { model | policies = Remote.settle model.policies result }, Cmd.none, Ui.expired result )
 
         ReloadPolicies ->
             ( { model | policies = Remote.Loading }, fetchPolicies ctx, False )
@@ -236,22 +244,14 @@ update ctx msg model =
                         case attempt.request of
                             Just request ->
                                 let
-                                    payload =
-                                        F.policyBody policy request.values
-
-                                    path =
-                                        "/api/leave/policies/" ++ String.fromInt policy.id
-
-                                    ( key, writes ) =
-                                        Api.keyFor ctx.keySeed ("policy" ++ path) payload model.writes
+                                    ( keys, cmd ) =
+                                        Api.write (Ui.lang ctx)
+                                            { method = "PUT", url = "/api/leave/policies/" ++ String.fromInt policy.id, body = Just (F.policyBody policy request.values) }
+                                            Admin.policyAnswerDecoder
+                                            (PolicySaved request.ticket)
+                                            model.keys
                                 in
-                                ( { model | policyForm = attempt.state, writes = writes }
-                                , Cmd.batch
-                                    [ Cmd.map PolicyFormMsg attempt.cmd
-                                    , Api.send (Ui.lang ctx) "PUT" path key payload Admin.policyAnswerDecoder (PolicySaved request.ticket)
-                                    ]
-                                , False
-                                )
+                                ( { model | policyForm = attempt.state, keys = keys }, Cmd.batch [ Cmd.map PolicyFormMsg attempt.cmd, cmd ], False )
 
                             Nothing ->
                                 ( { model | policyForm = attempt.state }, Cmd.map PolicyFormMsg attempt.cmd, False )
@@ -259,13 +259,13 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        PolicySaved ticket result ->
+        PolicySaved ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission) F.policyForm model.policyForm
+                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError KlarApi.submissionError) F.policyForm model.policyForm
             in
             case result of
                 Ok answer ->
@@ -281,13 +281,13 @@ update ctx msg model =
                                 warnings ->
                                     ( Theme.Warning, Ui.pick ctx "Regelen er lagret, men: " "The policy is saved, but: " ++ String.join " " warnings )
                     in
-                    ( { model | policyForm = Form.markClean state, writes = writes, drawer = drawer, notice = Just notice, policies = Remote.Loading }
+                    ( { model | policyForm = Form.markClean state, keys = keys, drawer = drawer, notice = Just notice, policies = Remote.Loading }
                     , Cmd.batch [ Cmd.map PolicyFormMsg cmd, Cmd.map DrawerMsg dcmd, fetchPolicies ctx ]
                     , False
                     )
 
                 Err failure ->
-                    case ( model.editing, Api.current Admin.policyDecoder failure ) of
+                    case ( model.editing, Remote.extension "current" Admin.policyDecoder failure ) of
                         ( Just old, Just policy ) ->
                             -- somebody else saved it first: go on from the policy as it is now, with what was typed on top
                             let
@@ -295,13 +295,13 @@ update ctx msg model =
                                     Conflict.merge (F.policyConflict (Ui.lang ctx))
                                         { base = F.policyState old (Form.init F.policyForm), mine = state, theirs = F.policyState policy state }
                             in
-                            ( { model | policyForm = found.merged, policyConflict = Just found.changes, editing = Just policy, writes = writes }
+                            ( { model | policyForm = found.merged, policyConflict = Just found.changes, editing = Just policy, keys = keys }
                             , Cmd.batch [ fetchPolicies ctx, Klar.focus "policy-conflict" NoOp ]
                             , False
                             )
 
                         _ ->
-                            ( { model | policyForm = state, writes = writes, policyConflict = Nothing }, Cmd.map PolicyFormMsg cmd, Ui.expired result )
+                            ( { model | policyForm = state, keys = keys, policyConflict = Nothing }, Cmd.map PolicyFormMsg cmd, Ui.expired result )
 
         GotHolidays result ->
             case result of
@@ -309,7 +309,7 @@ update ctx msg model =
                     ( { model | holidays = Remote.Loaded items, year = Just year }, Cmd.none, False )
 
                 Err failure ->
-                    ( { model | holidays = Ui.settle model.holidays (Err failure) }, Cmd.none, Ui.expired result )
+                    ( { model | holidays = Remote.settle model.holidays (Err failure) }, Cmd.none, Ui.expired result )
 
         ReloadHolidays ->
             ( { model | holidays = Remote.Loading }, fetchHolidays ctx model.country model.year, False )
@@ -338,8 +338,11 @@ update ctx msg model =
 
                 state =
                     Form.init F.holidayForm |> Form.set F.holidayFields.country (Just model.country) |> Form.markClean
+
+                ( keys, addKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | holidayModal = modal, holidayForm = state, notice = Nothing }, Cmd.map HolidayModalMsg cmd, False )
+            ( { model | holidayModal = modal, keys = keys, addKeys = addKeys, holidayForm = state, notice = Nothing }, Cmd.map HolidayModalMsg cmd, False )
 
         HolidayModalMsg inner ->
             let
@@ -374,30 +377,25 @@ update ctx msg model =
                 case attempt.request of
                     Just request ->
                         let
-                            payload =
-                                F.holidayBody request.values
-
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed "holiday-add" payload model.writes
+                            ( addKeys, cmd ) =
+                                Api.write (Ui.lang ctx)
+                                    { method = "POST", url = "/api/holidays", body = Just (F.holidayBody request.values) }
+                                    Admin.holidayAddedDecoder
+                                    (HolidaySaved request.ticket)
+                                    model.addKeys
                         in
-                        ( { model | holidayForm = attempt.state, writes = writes }
-                        , Cmd.batch
-                            [ Cmd.map HolidayFormMsg attempt.cmd
-                            , Api.send (Ui.lang ctx) "POST" "/api/holidays" key payload Admin.holidayAddedDecoder (HolidaySaved request.ticket)
-                            ]
-                        , False
-                        )
+                        ( { model | holidayForm = attempt.state, addKeys = addKeys }, Cmd.batch [ Cmd.map HolidayFormMsg attempt.cmd, cmd ], False )
 
                     Nothing ->
                         ( { model | holidayForm = attempt.state }, Cmd.map HolidayFormMsg attempt.cmd, False )
 
-        HolidaySaved ticket result ->
+        HolidaySaved ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( addKeys, result ) =
+                    KlarApi.settle reply model.addKeys
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission) F.holidayForm model.holidayForm
+                    Form.finish ticket (result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError KlarApi.submissionError) F.holidayForm model.holidayForm
             in
             case result of
                 Ok added ->
@@ -417,20 +415,23 @@ update ctx msg model =
                             else
                                 Cmd.none
                     in
-                    ( { model | holidayForm = Form.markClean state, writes = writes, holidayModal = modal, notice = Just ( Theme.Success, text ) }
+                    ( { model | holidayForm = Form.markClean state, addKeys = addKeys, holidayModal = modal, notice = Just ( Theme.Success, text ) }
                     , Cmd.batch [ Cmd.map HolidayFormMsg cmd, Cmd.map HolidayModalMsg mcmd, shown ]
                     , False
                     )
 
                 Err _ ->
-                    ( { model | holidayForm = state, writes = writes }, Cmd.map HolidayFormMsg cmd, Ui.expired result )
+                    ( { model | holidayForm = state, addKeys = addKeys }, Cmd.map HolidayFormMsg cmd, Ui.expired result )
 
         AskRemove holiday ->
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open ("remove-" ++ holiday.day) model.confirm
+
+                ( keys, removeKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | confirm = dialog, removing = Just holiday, notice = Nothing }, Cmd.map ConfirmMsg cmd, False )
+            ( { model | confirm = dialog, removing = Just holiday, notice = Nothing, keys = keys, removeKeys = removeKeys }, Cmd.map ConfirmMsg cmd, False )
 
         ConfirmMsg inner ->
             let
@@ -454,37 +455,43 @@ update ctx msg model =
             case model.removing of
                 Just holiday ->
                     let
-                        path =
-                            "/api/holidays/" ++ model.country ++ "/" ++ holiday.day
-
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed ("holiday-remove" ++ path) E.null model.writes
+                        ( removeKeys, cmd ) =
+                            Api.write (Ui.lang ctx)
+                                { method = "DELETE", url = "/api/holidays/" ++ model.country ++ "/" ++ holiday.day, body = Nothing }
+                                (D.succeed ())
+                                Removed
+                                model.removeKeys
                     in
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, writes = writes }
-                    , Api.send (Ui.lang ctx) "DELETE" path key E.null (D.succeed ()) Removed
-                    , False
-                    )
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, removeKeys = removeKeys }, cmd, False )
 
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        Removed result ->
+        Removed reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( removeKeys, result ) =
+                    KlarApi.settle reply model.removeKeys
 
                 ( dialog, cmd ) =
                     ConfirmDialog.close model.confirm
             in
             case result of
                 Ok () ->
-                    ( { model | confirm = dialog, writes = writes, removing = Nothing, notice = Just ( Theme.Success, Ui.pick ctx "Fridagen er fjernet." "The day off is removed." ) }
+                    ( { model | confirm = dialog, removeKeys = removeKeys, removing = Nothing, notice = Just ( Theme.Success, Ui.pick ctx "Fridagen er fjernet." "The day off is removed." ) }
                     , Cmd.batch [ Cmd.map ConfirmMsg cmd, fetchHolidays ctx model.country model.year, Klar.focus "policies-notice" NoOp ]
                     , False
                     )
 
                 Err failure ->
-                    ( { model | confirm = dialog, writes = writes, notice = Just ( Theme.Danger, failure.message ) }, Cmd.map ConfirmMsg cmd, Ui.expired result )
+                    ( { model | confirm = dialog, removeKeys = removeKeys, notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure ) }
+                      -- it may be gone all the same
+                    , if Ui.expired result then
+                        Cmd.map ConfirmMsg cmd
+
+                      else
+                        Cmd.batch [ Cmd.map ConfirmMsg cmd, fetchHolidays ctx model.country model.year ]
+                    , Ui.expired result
+                    )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )

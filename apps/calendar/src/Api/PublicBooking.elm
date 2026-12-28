@@ -4,11 +4,11 @@ module Api.PublicBooking exposing (Booking, Guest, Page, Zone, book, booking, ca
 booking by the secret of its link.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -57,7 +57,7 @@ day =
         |> Decode.andThen (\iso -> Date.fromIso iso |> Maybe.map Decode.succeed |> Maybe.withDefault (Decode.fail ("not a date: " ++ iso)))
 
 
-page : String -> (Result Failure Page -> msg) -> Cmd msg
+page : String -> (Result Problem Page -> msg) -> Cmd msg
 page slug =
     get [ "booking", slug ]
         []
@@ -99,14 +99,15 @@ bookingDecoder =
         )
 
 
-booking : String -> (Result Failure Booking -> msg) -> Cmd msg
+booking : String -> (Result Problem Booking -> msg) -> Cmd msg
 booking token =
     get [ "bookings", token ] [] bookingDecoder
 
 
-get : List String -> List Builder.QueryParameter -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get : List String -> List Builder.QueryParameter -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 get path query =
-    Api.call { method = "GET", path = Builder.relative ("api" :: "public" :: path) query, key = Nothing, body = Nothing }
+    Api.get
+        (Builder.relative ("api" :: "public" :: path) query)
 
 
 {-| Where free times are asked for: for a new booking, or to move one (its own time does not count).
@@ -121,20 +122,21 @@ slotsOfBooking token =
     [ "bookings", token, "slots" ]
 
 
-slots : List String -> { from : Date, to : Date } -> String -> (Result Failure (List Int) -> msg) -> Cmd msg
+slots : List String -> { from : Date, to : Date } -> String -> (Result Problem (List Int) -> msg) -> Cmd msg
 slots path days zone =
     get path
         [ Builder.string "from" (Date.toIso days.from), Builder.string "to" (Date.toIso days.to), Builder.string "zone" zone ]
         (Decode.field "items" (Decode.list Decode.int))
 
 
-zones : (Result Failure (List Zone) -> msg) -> Cmd msg
+zones : (Result Problem (List Zone) -> msg) -> Cmd msg
 zones =
-    Api.call { method = "GET", path = "api/zones", key = Nothing, body = Nothing }
+    Api.get
+        "api/zones"
         (Decode.field "items" (Decode.list (Decode.map2 Zone (Decode.field "name" Decode.string) (Decode.field "offsetNowMinutes" Decode.int))))
 
 
-book : String -> { startMs : Int, zone : String } -> Guest -> Request Booking
+book : String -> { startMs : Int, zone : String } -> Guest -> Api.Write Booking
 book slug at guest =
     write [ "booking", slug, "book" ]
         [ ( "startMs", Encode.int at.startMs )
@@ -145,16 +147,16 @@ book slug at guest =
         ]
 
 
-cancel : String -> Request Booking
+cancel : String -> Api.Write Booking
 cancel token =
     write [ "bookings", token, "cancel" ] []
 
 
-move : String -> { startMs : Int, zone : String } -> Request Booking
+move : String -> { startMs : Int, zone : String } -> Api.Write Booking
 move token at =
     write [ "bookings", token, "move" ] [ ( "startMs", Encode.int at.startMs ), ( "zone", Encode.string at.zone ) ]
 
 
-write : List String -> List ( String, Encode.Value ) -> Request Booking
+write : List String -> List ( String, Encode.Value ) -> Api.Write Booking
 write path fields =
     { method = "POST", path = Builder.relative ("api" :: "public" :: path) [], body = Encode.object fields, decoder = bookingDecoder }

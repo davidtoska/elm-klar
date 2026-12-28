@@ -4,7 +4,6 @@ module Page.MessageList exposing (Model, Msg, enter, init, update, view)
 sees only their own. The list's query is kept in the address (`/messages?sort=subject`).
 -}
 
-import Api
 import Api.Messages as Messages exposing (MessageRow)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -14,6 +13,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -31,7 +31,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg MessageRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer MessageRow))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer MessageRow))
 
 
 init : Model

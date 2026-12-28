@@ -5,7 +5,7 @@ module Palette exposing (Choice(..), Input, Model, Msg, init, isOpen, open, over
 first. The palette owns its state and its requests; what a pick means is Main's (`Choice`).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Search exposing (Hits)
 import Context exposing (Context)
 import Copy.Flow as Flow
@@ -48,8 +48,8 @@ type alias Model =
 type Msg
     = Inner CommandPalette.Msg
     | Pick Choice
-    | Got Int (Result Failure Hits)
-    | GotProjects (Result Failure (List Api.Project))
+    | Got Int (Result Remote.Problem Hits)
+    | GotProjects (Result Remote.Problem (List Api.Project))
     | Retry
 
 
@@ -116,7 +116,7 @@ update ctx msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+                ( { model | hits = Remote.settle model.hits result }, Cmd.none, Nothing )
 
         GotProjects (Ok projects) ->
             ( { model | projects = List.filter (not << .archived) projects }, Cmd.none, Nothing )

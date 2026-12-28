@@ -26,7 +26,7 @@ import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy.Events as Copy
 import Html exposing (Html)
-import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -38,7 +38,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Problem)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
@@ -48,7 +48,6 @@ import Links
 import Page.Events.Cancel as Cancel
 import Route
 import Time
-import WriteKey
 
 
 {-| The state of the CSV file next to the list: made on request, from the list as it is
@@ -61,10 +60,16 @@ type Csv
     | CsvFailed
 
 
+{-| `views` is what is known of the saved views, `turn` the number of the latest question about them (read or
+saved), of which only the answer counts, and `storing` that it is a save.
+-}
 type alias Model =
     { list : ServerList.State String Row
     , stored : List SavedView
-    , keys : WriteKey.State
+    , views : Remote ()
+    , turn : Int
+    , storing : Bool
+    , keys : KlarApi.Keys
     , csv : Csv
     , cancel : Cancel.Model
     }
@@ -73,8 +78,9 @@ type alias Model =
 type Msg
     = ListMsg (ServerList.Msg Row)
     | GotRows ServerList.Request (Result Problem (ServerList.Answer Row))
-    | GotViews (Result Api.Failure (List SavedView))
-    | ViewsSaved (Result Api.Failure ())
+    | GotViews Int (Result Problem (List SavedView))
+    | ViewsSaved Int (KlarApi.Reply ())
+    | ReadViews
     | Refresh
     | ClearFilters
     | ExportCsv
@@ -85,13 +91,16 @@ type Msg
 
 {-| The list before anyone is signed in: it asks for nothing until `enter`.
 -}
-init : Model
-init =
+init : String -> Model
+init seed =
     { list = (ServerList.init "events" []).state
     , stored = []
-    , keys = WriteKey.init "events-views"
+    , views = Remote.NotAsked
+    , turn = 0
+    , storing = False
+    , keys = KlarApi.keys (seed ++ "-events-views")
     , csv = NoCsv
-    , cancel = Cancel.init
+    , cancel = Cancel.init seed
     }
 
 
@@ -193,10 +202,23 @@ enter ctx key query model =
 
             else
                 step
+
+        -- What is on its way to the server is newer than what it would tell.
+        ( read, readCmd ) =
+            if model.storing then
+                ( model, Cmd.none )
+
+            else
+                readViews model
     in
-    follow ctx key { model | csv = NoCsv } asked
+    follow ctx key { read | csv = NoCsv } asked
         |> dropOuts
-        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Events.getViews GotViews ])
+        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, readCmd ])
+
+
+readViews : Model -> ( Model, Cmd Msg )
+readViews model =
+    ( { model | views = Remote.refresh model.views, turn = model.turn + 1, storing = False }, Events.getViews (GotViews (model.turn + 1)) )
 
 
 {-| The address of the open page changed (Back, a link, or the list's own address, which the
@@ -219,20 +241,19 @@ follow : Context -> Nav.Key -> Model -> ServerList.Step String Row -> ( Model, C
 follow ctx key model step =
     let
         ( saved, saveCmd ) =
-            case step.save of
-                Just views ->
+            -- A save replaces the whole list, so none is sent before the views have come.
+            case ( step.save, Remote.toMaybe model.views ) of
+                ( Just views, Just () ) ->
                     let
                         stored =
                             List.filter (not << .isLocked) views
 
-                        ( keys, writeKey ) =
-                            WriteKey.for "api/saved-views/events"
-                                (Encode.list SavedViews.encode stored)
-                                (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
+                        ( keys, cmd ) =
+                            Api.writeAnew (Events.putViews stored) (ViewsSaved (model.turn + 1)) model.keys
                     in
-                    ( { model | stored = stored, keys = keys }, Events.putViews writeKey stored ViewsSaved )
+                    ( { model | stored = stored, keys = keys, turn = model.turn + 1, storing = True }, cmd )
 
-                Nothing ->
+                _ ->
                     ( model, Cmd.none )
     in
     ( { saved | list = step.state }
@@ -278,21 +299,47 @@ update ctx key msg model =
         GotRows request result ->
             follow ctx key model (ServerList.update (ServerList.got request result) model.list)
 
-        GotViews (Ok views) ->
+        GotViews turn result ->
+            if turn /= model.turn then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok views ->
+                        let
+                            stored =
+                                List.filter (not << .isLocked) views
+                        in
+                        follow ctx key { model | stored = stored, views = Remote.Loaded () } (ServerList.setViews (builtinViews (Context.locale ctx) ++ stored) model.list)
+
+                    Err failure ->
+                        ( { model | views = Remote.settle model.views (Err failure) }, Cmd.none, [] )
+
+        ViewsSaved turn reply ->
             let
-                stored =
-                    List.filter (not << .isLocked) views
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys, storing = model.storing && turn /= model.turn }
             in
-            follow ctx key { model | stored = stored } (ServerList.setViews (builtinViews (Context.locale ctx) ++ stored) model.list)
+            case result of
+                Ok () ->
+                    ( settled, Cmd.none, [] )
 
-        GotViews (Err _) ->
-            ( model, Cmd.none, [] )
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        ( settled, Cmd.none, [ SessionLost ] )
 
-        ViewsSaved (Ok ()) ->
-            ( { model | keys = WriteKey.confirm model.keys }, Cmd.none, [] )
+                    else if turn /= model.turn then
+                        ( settled, Cmd.none, [] )
 
-        ViewsSaved (Err _) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Copy.viewsFailed (Context.locale ctx)) ] )
+                    else
+                        -- Read back, so that the list never shows a view that is not kept.
+                        readViews settled |> (\( next, cmd ) -> ( next, cmd, [ Notify Theme.Danger (Copy.viewsFailed (Context.locale ctx)) ] ))
+
+        ReadViews ->
+            readViews model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
         Refresh ->
             follow ctx key model (ServerList.refresh model.list)
@@ -319,7 +366,7 @@ update ctx key msg model =
         CancelMsg inner ->
             let
                 ( cancel, cmd, result ) =
-                    Cancel.update ctx inner model.cancel
+                    Cancel.update inner model.cancel
 
                 next =
                     { model | cancel = cancel }
@@ -371,7 +418,7 @@ view ctx model =
                     []
                 )
             ]
-        , ServerList.viewSavedViews ListMsg [ SavedViews.label (Copy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+        , ServerList.viewSavedViews ListMsg [ SavedViews.label (Copy.viewsLabel l), SavedViews.remote model.views, SavedViews.onRetry ReadViews, SavedViews.settings ctx.settings ] model.list
         , ServerList.viewFilterBar ListMsg
             [ FilterBar.fields (fieldsOf ctx)
             , FilterBar.ariaLabel (Copy.filtersLabel l)

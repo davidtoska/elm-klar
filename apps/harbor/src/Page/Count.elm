@@ -5,7 +5,7 @@ open, and the lines by bin with their differences when it is counted. The wareho
 the server leaves out what the ledger says, and the page says so.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Counts as Counts exposing (Count, Line)
 import Api.Records exposing (Action, Outcome)
 import Api.Sourcing exposing (money)
@@ -18,6 +18,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -39,6 +40,7 @@ import Klar.Theme as Theme
 import Page.Customer
 import Route
 import Ui
+import Wish exposing (Wish)
 
 
 type alias Model =
@@ -47,7 +49,7 @@ type alias Model =
     , grid : Grid.State String
     , review : Table.State String
     , saving : Bool
-    , sequence : Int
+    , wish : Wish
     , problems : List { field : String, message : String, batch : String }
     , notice : Maybe String
     , saved : Bool
@@ -58,7 +60,7 @@ type Msg
     = GridMsg Grid.Msg
     | ReviewMsg Table.Msg
     | Save
-    | Saved (List ( String, Maybe Int )) (Result Failure Outcome)
+    | Saved (List ( String, Maybe Int )) (Result Remote.Problem Outcome)
     | FocusCell String
     | NoOp
 
@@ -66,19 +68,19 @@ type Msg
 type Out
     = Stay
     | Reload
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
 init =
-    { count = "", rows = [], grid = Grid.init "count-grid", review = Table.init "count-review-table", saving = False, sequence = 0, problems = [], notice = Nothing, saved = False }
+    { count = "", rows = [], grid = Grid.init "count-grid", review = Table.init "count-review-table", saving = False, wish = Wish.first, problems = [], notice = Nothing, saved = False }
 
 
-{-| The page is left: as new, but the sequence goes on, so no command id is used twice.
+{-| The page is left: as new, but the wish goes on, so no command id is used twice.
 -}
 leave : Model -> Model
 leave model =
-    { init | sequence = model.sequence + 1 }
+    { init | wish = Wish.next model.wish }
 
 
 {-| Another count starts empty.
@@ -89,7 +91,7 @@ enter id model =
         model
 
     else
-        { init | count = id, sequence = model.sequence }
+        { init | count = id, wish = model.wish }
 
 
 {-| The count came, new or changed: what is typed and not saved stays in the sheet.
@@ -161,7 +163,7 @@ update ctx scope count msg model =
 
             else
                 ( { model | saving = True, problems = [], notice = Nothing, saved = False }
-                , Counts.enter scope { key = String.join "-" [ ctx.keySeed, count.id, "count", String.fromInt model.sequence ], id = count.id, revision = count.revision, lines = sent } (Saved sent)
+                , Counts.enter scope { key = String.join "-" [ ctx.keySeed, count.id, "count", Wish.number model.wish ], id = count.id, revision = count.revision, lines = sent } (Saved sent)
                 , Stay
                 )
 
@@ -171,7 +173,7 @@ update ctx scope count msg model =
                     Dict.fromList sent
 
                 next =
-                    { model | saving = False, saved = True, sequence = model.sequence + 1, rows = List.map (\l -> Dict.get l.batch written |> Maybe.map (\n -> { l | counted = n }) |> Maybe.withDefault l) model.rows }
+                    { model | saving = False, saved = True, wish = Wish.next model.wish, rows = List.map (\l -> Dict.get l.batch written |> Maybe.map (\n -> { l | counted = n }) |> Maybe.withDefault l) model.rows }
             in
             -- "Save" has nothing more to do and is disabled: the focus goes to the word that it is done.
             ( { next | grid = Grid.accept (attributes ctx.locale next) next.grid }, Klar.focus "count-saved" NoOp, Reload )
@@ -179,7 +181,7 @@ update ctx scope count msg model =
         Saved sent (Err failure) ->
             let
                 found =
-                    List.indexedMap (\i ( batch, n ) -> ( batch, n, List.filterMap (\name -> Dict.get ("lines." ++ String.fromInt (i + 1) ++ "." ++ name) failure.fields) [ "counted", "batch" ] )) sent
+                    List.indexedMap (\i ( batch, n ) -> ( batch, n, List.filterMap (\name -> Dict.get ("lines." ++ String.fromInt (i + 1) ++ "." ++ name) (KlarApi.fields failure)) [ "counted", "batch" ] )) sent
                         |> List.filterMap
                             (\( batch, n, messages ) ->
                                 Maybe.map2 (\l message -> { row = { l | counted = n }, column = countedColumn, problem = message })
@@ -195,20 +197,14 @@ update ctx scope count msg model =
                 , grid = grid
                 , notice = Just (Api.message ctx.locale failure)
                 , problems = List.map (\p -> { field = Grid.cellId Ids.string grid p.row.batch countedColumn, batch = p.row.batch, message = T.lineProblem ctx.locale (p.row.bin ++ " " ++ p.row.sku) p.problem }) found
-                , sequence =
-                    -- A lost answer keeps the command id: the next press sends the same command again.
-                    if failure.status == 0 then
-                        model.sequence
-
-                    else
-                        model.sequence + 1
+                , wish = Wish.settle (Err failure) model.wish
               }
             , if List.isEmpty found then
                 Cmd.none
 
               else
                 FormLayout.focusSummary "count-problems" NoOp
-            , if failure.status == 401 then
+            , if Api.endsSession failure then
                 SignedOut failure
 
               else

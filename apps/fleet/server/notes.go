@@ -131,7 +131,7 @@ func (s *Server) noteCreate(c *Ctx) (any, error) {
 		if len(short) > 120 {
 			short = append(short[:119], '…')
 		}
-		if err := notifyUsers(c.db, []int64{*record.Assignee}, notifyNote, in.Entity, in.ID, "Note on "+record.Number+" from "+c.u.Name, string(short), c.now()); err != nil {
+		if err := notifyUsers(c.db, []int64{*record.Assignee}, notifyNote, in.Entity, in.ID, map[string]any{"number": record.Number, "by": c.u.Name, "text": string(short)}, c.now()); err != nil {
 			return nil, err
 		}
 	}

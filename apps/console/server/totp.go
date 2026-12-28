@@ -103,6 +103,7 @@ func postEnrol(c *Ctx) (any, error) {
 			key, _ := b32.DecodeString(secret)
 			out["demoCode"] = totpCode(key, c.Now(), 6)
 		}
+		c.NoReplay() // the secret is shown once
 		return out, nil
 	}
 	secret, err := c.secretOf()

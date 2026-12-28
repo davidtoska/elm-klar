@@ -17,16 +17,21 @@ import Page.Shipment
 import Page.StockLevels
 
 
-{-| Another page is shown, or another person has signed in.
+{-| Another page is shown, or another person has signed in. Answers to what the page sent are late from now on
+(`App.isOfPage`).
 -}
 giveUp : Model -> Model
 giveUp model =
     let
         pages =
             model.pages
+
+        mark =
+            model.mark
     in
     { model
-        | command = Command.closeEditor model.command
+        | mark = { mark | page = mark.page + 1 }
+        , command = Command.closeEditor model.command
         , customer = Page.Customer.init
         , customerForm = Nothing
         , order = Page.Order.init

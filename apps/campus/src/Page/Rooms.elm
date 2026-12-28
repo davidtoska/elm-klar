@@ -11,6 +11,7 @@ import Copy
 import Copy.School as School
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConflictResolver as Conflict
 import Klar.Drawer as Drawer
@@ -44,13 +45,14 @@ type alias Model =
     , editing : Maybe Room
     , latest : Remote Room
     , conflict : Conflict.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , formKeys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List Room))
-    | GotLatest Int (Result Api.Failure (List Room))
+    = Got (Result Remote.Problem (List Room))
+    | GotLatest Int (Result Remote.Problem (List Room))
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
     | Reload
@@ -61,7 +63,7 @@ type Msg
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Room)
+    | Saved Submission.Ticket (KlarApi.Reply Room)
 
 
 init : Context -> String -> ( Model, Cmd Msg )
@@ -73,7 +75,8 @@ init context nonce =
       , editing = Nothing
       , latest = Remote.NotAsked
       , conflict = Conflict.init "room-conflict"
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
+      , formKeys = KlarApi.keys (nonce ++ "-form")
       }
     , load context
     )
@@ -122,8 +125,11 @@ update context msg model =
             let
                 ( drawer, cmd ) =
                     Drawer.open "room-new" (Drawer.setInitialFocus [ "room-code" ] model.drawer)
+
+                ( keys, formKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | drawer = drawer, form = blank, editing = Nothing, latest = Remote.NotAsked, conflict = Conflict.reset model.conflict }, Cmd.map DrawerMsg cmd, NoEffect )
+            ( { model | drawer = drawer, form = blank, keys = keys, formKeys = formKeys, editing = Nothing, latest = Remote.NotAsked, conflict = Conflict.reset model.conflict }, Cmd.map DrawerMsg cmd, NoEffect )
 
         OpenEdit room ->
             let
@@ -171,41 +177,43 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( formKeys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method =
+                                if model.editing == Nothing then
+                                    "POST"
 
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method =
-                            if model.editing == Nothing then
-                                "POST"
-
-                            else
-                                "PUT"
-                        , path = model.editing |> Maybe.map (\room -> "/api/rooms/" ++ String.fromInt room.id) |> Maybe.withDefault "/api/rooms"
-                        , key = key
-                        , body = Just (Spec.encode (model.editing |> Maybe.map .version |> Maybe.withDefault 0) r.values)
-                        , decoder = Api.Catalogue.roomDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                                else
+                                    "PUT"
+                            , path = model.editing |> Maybe.map (\room -> "/api/rooms/" ++ String.fromInt room.id) |> Maybe.withDefault "/api/rooms"
+                            , body = Just (Spec.encode (model.editing |> Maybe.map .version |> Maybe.withDefault 0) r.values)
+                            , decoder = Api.Catalogue.roomDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.formKeys
             in
             if saving model then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                ( { model | form = attempt.state, formKeys = formKeys }
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, formKeys = formKeys }
             in
             case result of
                 Ok room ->
@@ -226,8 +234,8 @@ update context msg model =
                     )
 
                 Err failure ->
-                    case ( failure.status, model.editing ) of
-                        ( 409, Just room ) ->
+                    case ( Remote.kind failure == Remote.conflict, model.editing ) of
+                        ( True, Just room ) ->
                             ( { settled | latest = Remote.refresh model.latest, conflict = Conflict.reset model.conflict }
                             , Cmd.batch [ Cmd.map FormMsg cmd, Ui.get context.settings "/api/rooms" Api.Catalogue.roomsDecoder (GotLatest room.id) ]
                             , NoEffect
@@ -236,11 +244,7 @@ update context msg model =
                         _ ->
                             ( settled
                             , Cmd.map FormMsg cmd
-                            , if failure.status == 401 then
-                                Unauthorized
-
-                              else
-                                NoEffect
+                            , Ui.ended result
                             )
 
         GotLatest id result ->
@@ -260,14 +264,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { model | latest = Remote.settle model.latest (Err (Api.toProblem failure)) }
-                    , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                    ( { model | latest = Remote.settle model.latest (Err failure) }, Cmd.none, Ui.ended result )
 
         ConflictMsg inner ->
             let

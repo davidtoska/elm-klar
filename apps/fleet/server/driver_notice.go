@@ -171,6 +171,13 @@ func (s *Server) myRouteSeen(c *Ctx) (any, error) {
 	if err := checkVersion(r, in.Version); err != nil {
 		return nil, err
 	}
+	var seen bool
+	if err := c.db.QueryRow("SELECT driver_seen='' AND driver_seen_version=? FROM routes WHERE id=?", r.Version, r.ID).Scan(&seen); err != nil {
+		return nil, err
+	}
+	if seen {
+		return c.asItIs(map[string]any{"version": r.Version}, nil)
+	}
 	if _, err := c.db.Exec("UPDATE routes SET driver_seen='',driver_seen_version=? WHERE id=?", r.Version, r.ID); err != nil {
 		return nil, err
 	}

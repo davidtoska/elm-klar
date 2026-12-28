@@ -18,6 +18,7 @@ import Copy.Webhooks as HookTexts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -44,6 +45,7 @@ import Klar.Theme as Theme
 import Page.Deliveries as Log
 import Route
 import SecretDialog
+import Transport
 import Ui
 
 
@@ -68,15 +70,15 @@ type alias Model =
     , rollDialog : ConfirmDialog.State
     , keepOld : Bool
     , secret : SecretDialog.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , busy : Bool
     }
 
 
 type Msg
-    = GotEndpoint Int (Result Api.Failure Endpoint)
-    | GotHealth Int (Result Api.Failure (List Day))
-    | GotExamples (Result Api.Failure (List ( String, Decode.Value )))
+    = GotEndpoint Int (Result Remote.Problem Endpoint)
+    | GotHealth Int (Result Remote.Problem (List Day))
+    | GotExamples (Result Remote.Problem (List ( String, Decode.Value )))
     | Retry
     | TabsMsg (Tabs.Msg Tab)
     | LogMsg Log.Msg
@@ -85,16 +87,16 @@ type Msg
     | TypeMsg (Select.Msg String)
     | PayloadMsg JsonViewer.Msg
     | SendTest
-    | Tested (Result Api.Failure Deliveries.Tested)
+    | Tested (KlarApi.Reply Deliveries.Tested)
     | CloseTest
     | Toggle
-    | Toggled (Result Api.Failure Endpoint)
+    | Toggled (KlarApi.Reply Endpoint)
     | AskRoll
     | RollDialogMsg ConfirmDialog.Msg
     | KeepOld Bool
     | ConfirmRoll
     | CancelRoll
-    | Rolled (Result Api.Failure Hooks.Made)
+    | Rolled (KlarApi.Reply Hooks.Made)
     | SecretMsg SecretDialog.Msg
 
 
@@ -115,7 +117,7 @@ init =
     , rollDialog = ConfirmDialog.init "endpoint-roll-dialog"
     , keepOld = False
     , secret = SecretDialog.init "endpoint"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , busy = False
     }
 
@@ -132,17 +134,9 @@ path tenantId endpointId =
     "/api/tenants/" ++ String.fromInt tenantId ++ "/webhooks/" ++ String.fromInt endpointId
 
 
-get : Context -> String -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
-get context url decoder toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = url
-        , key = ""
-        , body = Nothing
-        , decoder = decoder
-        , toMsg = toMsg
-        }
+get : Context -> String -> Decode.Decoder a -> (Result Remote.Problem a -> Msg) -> Cmd Msg
+get context url decoder =
+    Transport.send (Settings.locale context.settings) (KlarApi.get url decoder)
 
 
 fetch : Context -> Int -> Int -> Cmd Msg
@@ -169,7 +163,7 @@ enter context tenantId endpointId model =
                     , endpointId = endpointId
                     , detail = Remote.Loading
                     , health = Remote.Loading
-                    , keys = Api.initKeys
+                    , keys = KlarApi.keys ""
                 }
 
         ( log, logCmd, logOut ) =
@@ -192,32 +186,22 @@ enter context tenantId endpointId model =
     )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
-write : Context -> Model -> String -> Maybe Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> ( Model, Cmd Msg )
+write : Context -> Model -> String -> Maybe Encode.Value -> Decode.Decoder a -> (KlarApi.Reply a -> Msg) -> ( Model, Cmd Msg )
 write context model suffix payload decoder toMsg =
     let
-        ( taken, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.write context { method = "POST", url = path model.tenantId model.endpointId ++ suffix, body = payload } decoder model.keys
     in
-    ( { model | keys = keys }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = path model.tenantId model.endpointId ++ suffix
-        , key = taken
-        , body = payload
-        , decoder = decoder
-        , toMsg = toMsg
-        }
-    )
+    ( { model | keys = keys }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -237,11 +221,11 @@ update context msg model =
                         ( { model | detail = Remote.Loaded endpoint }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         GotHealth id result ->
             if id /= model.endpointId then
@@ -253,11 +237,11 @@ update context msg model =
                         ( { model | health = Remote.Loaded days }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | health = Remote.settle model.health (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | health = Remote.settle model.health (Err failure) }, Cmd.none, [] )
 
         GotExamples (Ok examples) ->
             ( { model | examples = examples }, Cmd.none, [] )
@@ -298,7 +282,7 @@ update context msg model =
                         ( modal, cmd ) =
                             Modal.open "" model.testModal
                     in
-                    ( { model | testModal = modal, typeSelect = select, tested = Nothing, testBusy = False }, Cmd.map TestModalMsg cmd, [] )
+                    ( { model | testModal = modal, typeSelect = select, tested = Nothing, testBusy = False, keys = KlarApi.keys "" }, Cmd.map TestModalMsg cmd, [] )
 
                 _ ->
                     ( model, Cmd.none, [] )
@@ -324,14 +308,17 @@ update context msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Tested result ->
+        Tested reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, testBusy = False }
+                    { model | keys = keys, testBusy = False }
             in
             case result of
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
                 Ok tested ->
                     withLog context { settled | tested = Just tested } (fetch context model.tenantId model.endpointId)
@@ -343,30 +330,33 @@ update context msg model =
         Toggle ->
             case model.detail of
                 Remote.Loaded endpoint ->
-                    write context
-                        model
-                        (if endpoint.status == "enabled" then
-                            "/disable"
+                    let
+                        verb =
+                            if endpoint.status == "enabled" then
+                                "/disable"
 
-                         else
-                            "/enable"
-                        )
-                        Nothing
-                        Hooks.endpointDecoder
-                        Toggled
-                        |> (\( next, cmd ) -> ( { next | busy = True }, cmd, [] ))
+                            else
+                                "/enable"
+
+                        ( keys, request ) =
+                            Context.writeAnew context { method = "POST", url = path model.tenantId model.endpointId ++ verb, body = Just (Encode.object []) } Hooks.endpointDecoder model.keys
+                    in
+                    ( { model | keys = keys, busy = True }, Transport.send locale request Toggled, [] )
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Toggled result ->
+        Toggled reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
                 Ok endpoint ->
                     ( { settled | detail = Remote.Loaded endpoint }
@@ -417,14 +407,17 @@ update context msg model =
             in
             ( next, Cmd.batch [ Cmd.map RollDialogMsg closeCmd, cmd ], [] )
 
-        Rolled result ->
+        Rolled reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case Api.secretLost (HookTexts.secretLost locale) result of
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
                 Ok made ->
                     let

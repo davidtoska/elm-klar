@@ -200,8 +200,9 @@ func (c *Ctx) planWithdrawal(id int64) (withdrawal, error) {
 }
 
 type withdrawIn struct {
-	Date   string `json:"date"`
-	Reason string `json:"reason"`
+	Date    string `json:"date"`
+	Reason  string `json:"reason"`
+	Version int64  `json:"version"` // of the student the person looked at; left out, nothing is compared
 }
 
 func (c *Ctx) withdrawInput(id int64) (withdrawIn, error) {
@@ -278,6 +279,13 @@ func (s *Server) withdraw(c *Ctx) (any, error) {
 	w, err := c.planWithdrawal(id)
 	if err != nil {
 		return nil, err
+	}
+	var version int64
+	if err = c.DB.QueryRow(`SELECT version FROM students WHERE id=?`, id).Scan(&version); err != nil {
+		return nil, err
+	}
+	if in.Version != 0 && in.Version != version {
+		return nil, changedFirst(c, "student", nil)
 	}
 	now := formatMoment(c.Now())
 	sections := map[int64]bool{}

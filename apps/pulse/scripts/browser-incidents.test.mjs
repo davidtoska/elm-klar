@@ -130,8 +130,7 @@ test('S18 views: a saved view survives sign-out and the shared ones cannot be de
   await aisha();
   await open('/incidents');
   await see('INC-1011');
-  const before = (await call('GET', '/saved-views/incidents')).body;
-  assert.deepEqual(before.filter(v => v.locked).map(v => v.name), ['Open incidents', 'Severe (SEV1-2)']);
+  assert.deepEqual((await call('GET', '/saved-views/incidents')).body, { views: null, default: null });
   // apply the shared view, then save the current filter under a name of our own
   await page.click('#incidents-views-trigger');
   await page.click('#incidents-views-item-0');
@@ -141,18 +140,17 @@ test('S18 views: a saved view survives sign-out and the shared ones cannot be de
   await page.click('#incidents-views-save');
   await page.text('#incidents-views-name', 'S18 ui view');
   await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => b.innerText.trim() === "Save").click()');
-  await page.wait(`fetch('/api/saved-views/incidents').then(r => r.json()).then(v => { window.__views = v.map(x => x.name); }) && (window.__views || []).includes('S18 ui view')`, 'the view on the server');
+  await page.wait(`fetch('/api/saved-views/incidents').then(r => r.json()).then(v => { window.__views = (v.views || []).map(x => x.name); }) && (window.__views || []).includes('S18 ui view')`, 'the view on the server');
   await page.click('#sign-out');
   await page.wait('location.pathname === "/sign-in"', 'sign-in');
   await aisha();
   await open('/incidents');
   await see('Views');
-  const after = (await call('GET', '/saved-views/incidents')).body.map(v => v.name);
-  assert.deepEqual(after, ['Open incidents', 'Severe (SEV1-2)', 'S18 ui view']);
-  // deleting the locked ones: the server keeps them
-  assert.equal((await call('PUT', '/saved-views/incidents', [])).status, 200);
-  assert.deepEqual((await call('GET', '/saved-views/incidents')).body.map(v => v.name), ['Open incidents', 'Severe (SEV1-2)']);
-  // the menu offers them on the page
+  assert.deepEqual((await call('GET', '/saved-views/incidents')).body.views.map(v => v.name), ['S18 ui view']);
+  // the shared ones are the page's own: they are offered also when nothing is stored, and have no Delete
+  assert.equal((await call('PUT', '/saved-views/incidents', { views: [] })).status, 200);
+  await open('/incidents');
+  await see('Views');
   await page.click('#incidents-views-trigger');
   await see('Open incidents');
   await see('Severe (SEV1-2)');

@@ -6,7 +6,7 @@ week, lost) as the `quick` parameter, and the whole query in the address. The vi
 the model until H24 stores them per user.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action)
 import Command
 import Context exposing (Context)
@@ -27,13 +27,13 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Narrowed
 import Route
 import Ui
-import Url.Builder
 import Views
 
 
@@ -61,7 +61,7 @@ type alias Model =
 type Msg
     = ViewsMsg Views.Msg
     | ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
+    | Answered ServerList.Request (Result Remote.Problem ( ServerList.Answer Row, Maybe Action ))
     | SetQuick String
     | ClearFilters
 
@@ -119,8 +119,8 @@ update env msg model =
                 ( views, Views.Stay ) ->
                     ( { model | views = views }, Cmd.none, Ok Nothing )
 
-                ( _, Views.SignedOut ) ->
-                    ( model, Cmd.none, Err () )
+                ( views, Views.SignedOut ) ->
+                    ( { model | views = views }, Cmd.none, Err () )
 
         ListMsg inner ->
             follow env model (ServerList.update inner model.list)
@@ -128,11 +128,11 @@ update env msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok ( answer, create ) ->
                     follow env { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -154,7 +154,7 @@ follow env model step =
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
             :: Cmd.map ViewsMsg viewsCmd
-            :: List.map (\request -> Api.get (env.scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (env.scope (Api.listUrl "quotations" request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -169,16 +169,6 @@ follow env model step =
 quickOf : List ( String, String ) -> String
 quickOf params =
     params |> List.filter (\( n, _ ) -> n == "quick") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    case Narrowed.parameters request.params of
-        [] ->
-            Api.listUrl "quotations" request.query
-
-        own ->
-            Api.listUrl "quotations" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )

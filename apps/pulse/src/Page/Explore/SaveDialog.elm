@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy.Dashboards as Copy
 import Explore
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -17,6 +18,7 @@ import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -49,17 +51,17 @@ fields =
 
 
 type alias Model =
-    { dialog : Modal.State, form : Form.State (), rows : Remote (List Row), counter : Int }
+    { dialog : Modal.State, form : Form.State (), rows : Remote (List Row), keys : KlarApi.Keys }
 
 
 type Msg
     = DialogMsg Modal.Msg
     | Close
     | FormMsg Form.Msg
-    | Got (Result Api.Failure (List Row))
+    | Got (Result Remote.Problem (List Row))
     | Reload
     | Save
-    | Saved String Submission.Ticket (Result Api.Failure Dashboard)
+    | Saved String Submission.Ticket (KlarApi.Reply Dashboard)
 
 
 type Event
@@ -68,9 +70,9 @@ type Event
     | SessionOver
 
 
-init : Model
-init =
-    { dialog = Modal.init "save-panel-dialog", form = Form.init form, rows = Remote.NotAsked, counter = 0 }
+init : String -> Model
+init seed =
+    { dialog = Modal.init "save-panel-dialog", form = Form.init form, rows = Remote.NotAsked, keys = KlarApi.keys (seed ++ "-save") }
 
 
 {-| Open with a title made from the query, for the person to change.
@@ -81,14 +83,14 @@ open ctx title model =
         ( dialog, cmd ) =
             Modal.open "save-panel" model.dialog
     in
-    ( { model | dialog = dialog, form = Form.init form |> Form.set fields.title title |> Form.markClean, rows = Remote.refresh model.rows }
+    ( { model | dialog = dialog, keys = KlarApi.keys (ctx.keySeed ++ "-save"), form = Form.init form |> Form.set fields.title title |> Form.markClean, rows = Remote.refresh model.rows }
     , Cmd.batch [ Cmd.map DialogMsg cmd, Dashboards.list (Settings.locale ctx.settings) Got ]
     )
 
 
-over : Api.Failure -> Event
+over : Remote.Problem -> Event
 over failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         SessionOver
 
     else
@@ -129,34 +131,38 @@ update ctx query msg model =
             let
                 attempt =
                     Form.submit l form model.form
+
+                ( keys, cmd ) =
+                    case attempt.request of
+                        Just request ->
+                            Dashboards.addPanel l
+                                request.values.dashboard
+                                { id = 0
+                                , title = request.values.title
+                                , span =
+                                    if Explore.groupOf query == "none" then
+                                        1
+
+                                    else
+                                        2
+                                , query = query
+                                }
+                                (Saved request.values.title request.ticket)
+                                model.keys
+
+                        Nothing ->
+                            ( model.keys, Cmd.none )
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , case attempt.request of
-                    Just request ->
-                        Dashboards.addPanel l
-                            (ctx.keySeed ++ "-panel-" ++ String.fromInt model.counter)
-                            request.values.dashboard
-                            { id = 0
-                            , title = request.values.title
-                            , span =
-                                if Explore.groupOf query == "none" then
-                                    1
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], NoEvent )
 
-                                else
-                                    2
-                            , query = query
-                            }
-                            (Saved request.values.title request.ticket)
+        Saved title ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> saved l title ticket result { model | keys = keys })
 
-                    Nothing ->
-                        Cmd.none
-                ]
-            , NoEvent
-            )
 
-        Saved title ticket (Ok dashboard) ->
+saved : Locale -> String -> Submission.Ticket -> Result Remote.Problem Dashboard -> Model -> ( Model, Cmd Msg, Event )
+saved l title ticket result model =
+    case result of
+        Ok dashboard ->
             let
                 text =
                     Copy.added l title dashboard.row.title
@@ -169,8 +175,8 @@ update ctx query msg model =
             in
             ( { model | form = state, dialog = dialog }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DialogMsg dialogCmd ], Added text )
 
-        Saved _ ticket (Err failure) ->
-            Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+        Err failure ->
+            Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
                 |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, over failure ))
 
 

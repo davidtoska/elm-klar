@@ -268,7 +268,7 @@ The library and klar-go were improved after Pulse was built. Every gap above tha
 - `Select.optionValue`, `Form.setOptions` and `ConflictResolver.fieldWith` / `resolvedValue`: the two conflicts compare typed values (`Merge.elm`), nothing is read back from text.
 - `Link.serverFile` for the CSV files, `WorkQueue.focusSelected` in the inbox, `VirtualList.scrollTo` in the live tail (the active row stays the reader's), `Splitter.stackedAsContent` for the dependencies.
 - `SavedViews` steps hold only the person's own views, `ServerList` ignores its own address, and klar-go takes a POST without a body.
-- `Config.Language`: the server answers in the language chosen in the app.
+- klar-go answers in the language chosen in the app.
 
 Still open:
 
@@ -391,3 +391,72 @@ A second closing tester found two things (pulse-g2-1 and pulse-g2-2). Both were 
 - g2-2 the log explorer knew only the services that new lines are written for, so `service is event-bus` was refused once it was archived, and so was a service that has no host yet. Searching knows every service and host (`loggedSource`), as the lines are still there; the same holds for the typed query, the tail and the export.
 
 Why the tests missed it: the conflict tests ended at the notice, and no test saved the same thing from two pages.
+
+## The port to Klar.Api and klar-go's personal data, 27 December 2026
+
+What went away: `Api.Failure` with its status numbers and `toProblem`, `toSubmission`, `endsSession`, the `counter` of every page and the keys
+spelled by hand, the decoder of a list's answer, `savedviews.go`, and the server's handlers for preferences and notifications.
+
+- **A lost answer could give a second write.** Every press made a new key, so a save whose answer was lost was done again by the next press. The
+  same change has the same key until the server has answered.
+- **What a change says the person saw was read at each press**, and an incident is loaded again when an answer is lost. The first press had raised
+  its revision by then, so Escalate now and Add responder, pressed again, were new requests: the next level was paged, or the same person twice.
+  They say the revision from when the wish began, Escalate now until the server has answered with a success (`Page.Incident.Actions`:
+  `escalating`), Add responder for as long as its dialog is open (`opened`). A scenario of the simulator keeps the faults of the first press in the same way.
+  After a lost answer the next press of Escalate now is therefore always the retry, also for a person who has seen in the timeline that the first
+  one went through: it names who was paged then, and the press after it is the next level. Two presses are better than a person paged for nothing.
+  The other changes that send `seen` read it at each press: their handlers are guarded by the state and page nobody the second time.
+- **Opening a dialog of the incident's menu gave Escalate now new keys too**, so it forgot a press whose answer was lost. The dialogs have keys of
+  their own (`dialogKeys`).
+- **The same change is not always the same wish.** Acknowledge, answer lost, reopened by somebody, Acknowledge again: the bodies were equal, and
+  the second press would have been answered as the repeat of the first, without doing anything. "Acknowledge all of the service" needs not even
+  that: a new alert is enough. So such a change says what the person saw, in a field `seen` that no handler reads (`Api.seen`; `seen` in
+  `server/incidents.go`). For an incident it is the newest event of its timeline (`revision`), as everything that happens to it writes one; its
+  version is raised by an edit only (rule V), and the first try, which sent that, protected nothing. For many incidents, errors or action
+  items it is the total and the rows on the screen with their versions, for the alert inbox the ids of the alerts, for the review of a
+  postmortem its version, for the simulator the faults on the page. Activating or deactivating a person sends the version, which does change.
+- **A press whose body holds the clock is never the same press.** "Silence for 1 h" sent the moment it was pressed, so a second press after a
+  lost answer made a second silence. It sends `minutes`, and the server's clock says from when.
+- **The Undo of a toast has a key of its own**, made with the toast. By its body alone it would be the repeat of an older Undo of the same rows.
+- **A star, and a thread of a postmortem that is resolved**, are set again later in the same words and have nothing that counts their changes. They
+  are harmless to do twice, so each press has a new key (`Api.sendAnew`). Acknowledge, escalate and the like page or stop paging somebody, so they
+  keep `seen`.
+- **A dialog that is opened again is a new wish**: a silence, an override, an SLO, a dashboard, a panel, a status post and the actions of an incident
+  start with new keys. `Main.pageStep` counts, so `ctx.keySeed` is new for every step of a page.
+- **A 401 of a session that had ended ended the next one of the same person.** The mark of a command counts the sign-ins too (`Main.late`).
+- Left as it is: a change of many whose list changed only on pages that are not shown, with the same total. It needs a lost answer, and a new try
+  after that is carried out.
+- **The late answer to a sign-out signed the next person out.** The poll hears first that the session is over, somebody signs in, and then the
+  sign-out times out. It belongs to the session it was sent in now (`Main.From`), and a 401 after a sign-out is a sign-out, not "Your session
+  has ended".
+- **Somebody else in the same tab got what the one before had**: the page that was open when the session ended, a toast with its Undo, and an
+  answer that was still on its way. They start from empty pages now, and what another session asked for is dropped (`Main.From`).
+- **A second 401 emptied the sign-in form**, as a page that asks for several things hears several times that the session has ended.
+- **The bell could stay wrong**, or bring a dismissed notice back, when two answers crossed. The poll is compared with what the inbox shows
+  (`Paging.syncInbox`), and only the last answer that is awaited counts.
+- **Notices were told in the language of the one who caused them**, and the hours of an override as UTC text. They are codes now, with the times
+  as moments, and an override opens its rota.
+- **Shared views were rows without an owner**, in the language of the seed, and had to be kept apart in every save. They are constants of the
+  client.
+- A save of the views that failed used to be a toast. It is told beside the menu, and can be tried again.
+- The ids of the old notices did not follow their times, so the migration gives them new ones in the order of time.
+
+## Pressed twice, the bell and the language (27 Dec 2026)
+
+- **A star pressed again after a lost answer wrote `request.write` in the log.** It says nothing when it is as it was (`server/pressed_twice_test.go`).
+- **A mark of the bell that failed looked like a failed read of the inbox.** The inbox stays as it was now, and a toast says that the
+  notifications were not changed. Browser case in `browser-paging`.
+- **Somebody who never chose a language got that of the person before them on the page**, while the server answered in the browser's. The page
+  takes the browser's too, for the language, the mode and the density. Browser case in `browser-session`.
+  Everybody in the demonstration has chosen, so the case takes one person's choice out of its own temporary database.
+- No answer of Pulse holds a secret, so no handler calls `Ctx.NoReplay`.
+
+## What did not reach the server (27 Dec 2026)
+
+- **A sign-out that did not reach the server showed the sign-in page**, while the session lived on for whoever reloaded the page. The person stays
+  signed in now and is told so; only an answer of the server, or a 401, signs out. Browser case in `browser-session`.
+- **The answer about one record could reach the page of the next one**, when the person went on before it came. The mark of a command holds the
+  route too, and what a page asked for is dropped when another page is open. Browser case in `browser-session`.
+- A mark of the bell without an answer may have been carried out, so its text says that it is not certain. Only a refusal says that nothing was changed.
+- A stored list of saved views could hold an element that the old client skipped. The new one refuses the whole list, so the migration leaves such
+  elements out.

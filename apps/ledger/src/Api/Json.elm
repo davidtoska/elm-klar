@@ -1,4 +1,4 @@
-module Api.Json exposing (andMap, answer, itemsDecoder, listDecoder, moneyIn, nokMoney, optional, posixDecoder, req)
+module Api.Json exposing (andMap, itemsDecoder, listDecoder, moneyIn, nokMoney, optional, posixDecoder, req)
 
 {-| The decoder helpers every `Api.<Area>` module shares. No transport here.
 -}
@@ -6,7 +6,6 @@ module Api.Json exposing (andMap, answer, itemsDecoder, listDecoder, moneyIn, no
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date
 import Klar.Money as Money exposing (Money)
-import Klar.ServerList as ServerList
 import Time
 
 
@@ -55,15 +54,6 @@ posixDecoder =
                     Nothing ->
                         Decode.fail ("Not a timestamp: " ++ text)
             )
-
-
-{-| A server list answers `{ items, total, page, pageSize }`.
--}
-answer : Decoder row -> Decoder (ServerList.Answer row)
-answer rowDecoder =
-    Decode.map2 (\rows total -> { rows = rows, total = Just total })
-        (Decode.field "items" (Decode.list rowDecoder))
-        (Decode.field "total" Decode.int)
 
 
 {-| The `items` of a list answer.

@@ -8,7 +8,7 @@ A sheet can hold several currencies: each amount is in the currency of its row.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Round as Round exposing (Line, Sheets)
 import Context exposing (Context, Out(..))
 import Copy.Leave as L
@@ -17,6 +17,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -55,28 +56,28 @@ type alias Model =
     , busy : Bool
     , notice : Maybe ( Theme.Tone, String )
     , apply : ConfirmDialog.State
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure Sheets)
+    = Got (Result Remote.Problem Sheets)
     | Retry
     | GridMsg Grid.Msg
     | SheetMsg (Select.Msg Int)
     | Suggest
     | Save
-    | Saved (List Line) (Result Failure ())
+    | Saved (List Line) (KlarApi.Reply ())
     | Discard
     | KeepMine
     | TakeTheirs
     | Submit
-    | Submitted (Result Failure ())
+    | Submitted (KlarApi.Reply ())
     | ApplyMsg ConfirmDialog.Msg
     | AskApply
     | CloseApply
     | Apply
-    | Applied (Result Failure Round.Applied)
+    | Applied (KlarApi.Reply Round.Applied)
     | NoOp
 
 
@@ -102,7 +103,7 @@ init ctx id query =
             , busy = False
             , notice = Nothing
             , apply = ConfirmDialog.init "round-apply-dialog"
-            , writes = Api.noWrites
+            , keys = Context.keys ctx "pay-round"
             }
     in
     ( model, load ctx model )
@@ -225,7 +226,7 @@ update ctx msg model =
             )
 
         Got (Err failure) ->
-            ( { model | data = Ui.settle model.data (Err failure) }, Cmd.none, ended failure )
+            ( { model | data = Remote.settle model.data (Err failure) }, Cmd.none, ended failure )
 
         Retry ->
             ( { model | data = Remote.refresh model.data }, load ctx model, [] )
@@ -283,48 +284,52 @@ update ctx msg model =
                 versionOf id =
                     Remote.toMaybe model.data |> Maybe.map .lines |> Maybe.withDefault [] |> List.filter (\l -> l.id == id) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
 
-                payload =
-                    Round.linesBody versionOf sent
-
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed "round-lines" payload model.writes
+                ( keys, send ) =
+                    Api.write (Ui.lang ctx)
+                        { method = "PUT", url = Round.path model.id ++ "/lines", body = Just (Round.linesBody versionOf sent) }
+                        (D.succeed ())
+                        (Saved sent)
+                        model.keys
             in
             if List.isEmpty sent || model.saving || not (Grid.canSave (gridAttributes ctx model) model.grid) then
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | saving = True, writes = writes, notice = Nothing }
-                , Api.send (Ui.lang ctx) "PUT" (Round.path model.id ++ "/lines") key payload (D.succeed ()) (Saved sent)
-                , []
-                )
+                ( { model | saving = True, keys = keys, notice = Nothing }, send, [] )
 
-        Saved sent (Ok ()) ->
+        Saved sent reply ->
             let
-                next =
-                    { model | saving = False, writes = Api.settleWrite (Ok ()) model.writes, notice = Just ( Theme.Success, savedText ctx (List.length sent) ), data = Remote.refresh model.data }
-            in
-            ( next, Cmd.batch [ load ctx next, Klar.focus "round-said" NoOp ], [] )
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        Saved sent (Err failure) ->
-            let
                 base =
-                    { model | saving = False, writes = Api.settleWrite (Err failure) model.writes }
-
-                ( next, cmd ) =
-                    case Api.current Round.currentDecoder failure of
-                        Just current ->
-                            conflicted ctx current base
-
-                        Nothing ->
-                            rejectedBy ctx sent failure base
+                    { model | saving = False, keys = keys }
             in
-            ( markDirty ctx next, cmd, ended failure )
+            case result of
+                Ok () ->
+                    let
+                        next =
+                            { base | notice = Just ( Theme.Success, savedText ctx (List.length sent) ), data = Remote.refresh model.data }
+                    in
+                    ( next, Cmd.batch [ load ctx next, Klar.focus "round-said" NoOp ], [] )
+
+                Err failure ->
+                    let
+                        ( next, cmd ) =
+                            case Remote.extension "current" Round.currentDecoder failure of
+                                Just current ->
+                                    conflicted ctx current base
+
+                                Nothing ->
+                                    rejectedBy ctx sent failure base
+                    in
+                    ( markDirty ctx next, cmd, ended failure )
 
         Submit ->
             run ctx "submit" (D.succeed ()) Submitted model
 
-        Submitted result ->
-            answered ctx (Ui.pick ctx "Lønnsoppgjøret er sendt til godkjenning." "The pay round is sent for approval.") (Result.map (\_ -> ()) result) model
+        Submitted reply ->
+            answered ctx (\_ -> Ui.pick ctx "Lønnsoppgjøret er sendt til godkjenning." "The pay round is sent for approval.") reply model
 
         KeepMine ->
             ( { model
@@ -377,25 +382,20 @@ update ctx msg model =
             in
             ( next, Cmd.batch [ closeCmd, cmd ], outs )
 
-        Applied result ->
+        Applied reply ->
             let
-                text =
-                    case result of
-                        Ok done ->
-                            Ui.pick ctx "Lønnsoppgjøret er gjennomført. Nye lønninger: " "The pay round is applied. New salaries: "
-                                ++ Format.int (Ui.lang ctx) done.applied
-                                ++ "."
-                                ++ (if List.isEmpty done.skipped then
-                                        ""
+                text done =
+                    Ui.pick ctx "Lønnsoppgjøret er gjennomført. Nye lønninger: " "The pay round is applied. New salaries: "
+                        ++ Format.int (Ui.lang ctx) done.applied
+                        ++ "."
+                        ++ (if List.isEmpty done.skipped then
+                                ""
 
-                                    else
-                                        Ui.pick ctx " Hoppet over: " " Skipped: " ++ String.join "; " (List.map (\s -> s.name ++ " (" ++ s.reason ++ ")") done.skipped)
-                                   )
-
-                        Err _ ->
-                            ""
+                            else
+                                Ui.pick ctx " Hoppet over: " " Skipped: " ++ String.join "; " (List.map (\s -> s.name ++ " (" ++ s.reason ++ ")") done.skipped)
+                           )
             in
-            answered ctx text (Result.map (\_ -> ()) result) model
+            answered ctx text reply model
 
 
 {-| The salary the guide suggests, in whole units of the currency.
@@ -420,34 +420,48 @@ closeApply model =
     ( { model | apply = dialog }, Cmd.map ApplyMsg cmd )
 
 
-run : Context -> String -> D.Decoder a -> (Result Failure a -> Msg) -> Model -> ( Model, Cmd Msg, List Out )
+{-| A step of the round. The version goes along, though the server does not ask for it: a round that was sent
+back is sent on again, and that is another write than the one before.
+-}
+run : Context -> String -> D.Decoder a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg, List Out )
 run ctx action decoder toMsg model =
     if model.busy || model.dirty then
         ( model, Cmd.none, [] )
 
     else
         let
-            ( key, writes ) =
-                Api.keyFor ctx.keySeed ("round-" ++ action) (E.object []) model.writes
+            version =
+                Remote.toMaybe model.data |> Maybe.map (.round >> .version) |> Maybe.withDefault 0
+
+            ( keys, cmd ) =
+                Api.write (Ui.lang ctx) { method = "POST", url = Round.path model.id ++ "/" ++ action, body = Just (E.object [ ( "version", E.int version ) ]) } decoder toMsg model.keys
         in
-        ( { model | busy = True, writes = writes, notice = Nothing }
-        , Api.send (Ui.lang ctx) "POST" (Round.path model.id ++ "/" ++ action) key (E.object []) decoder toMsg
-        , []
-        )
+        ( { model | busy = True, keys = keys, notice = Nothing }, cmd, [] )
 
 
-answered : Context -> String -> Result Failure () -> Model -> ( Model, Cmd Msg, List Out )
-answered ctx text result model =
+answered : Context -> (a -> String) -> KlarApi.Reply a -> Model -> ( Model, Cmd Msg, List Out )
+answered ctx text reply model =
     let
+        ( keys, result ) =
+            KlarApi.settle reply model.keys
+
         next =
-            { model | busy = False, writes = Api.settleWrite result model.writes }
+            { model | busy = False, keys = keys }
     in
     case result of
-        Ok () ->
-            ( { next | notice = Just ( Theme.Success, text ), data = Remote.refresh model.data }, Cmd.batch [ load ctx next, Klar.focus "round-said" NoOp ], [] )
+        Ok done ->
+            ( { next | notice = Just ( Theme.Success, text done ), data = Remote.refresh model.data }, Cmd.batch [ load ctx next, Klar.focus "round-said" NoOp ], [] )
 
         Err failure ->
-            ( { next | notice = Just ( Theme.Danger, failure.message ) }, Cmd.none, ended failure )
+            ( { next | notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure ) }
+            , if Remote.isRetryable failure || Remote.kind failure == Remote.conflict then
+                -- it may have gone through, or somebody else was first: the round as it is now
+                load ctx next
+
+              else
+                Cmd.none
+            , ended failure
+            )
 
 
 {-| Where the focus goes when a save is refused: the first marked cell, else the message.
@@ -519,7 +533,7 @@ answers ctx model =
         [ SheetConflict.actions ctx { keep = KeepMine, take = TakeTheirs } ]
 
 
-rejectedBy : Context -> List Line -> Failure -> Model -> ( Model, Cmd Msg )
+rejectedBy : Context -> List Line -> Remote.Problem -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
@@ -546,14 +560,14 @@ rejectedBy ctx sent failure model =
     in
     { model
         | grid = Grid.rejected (gridAttributes ctx model) cells model.grid
-        , notice = Just ( Theme.Danger, failure.message )
+        , notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure )
     }
         |> refused ctx cells
 
 
-ended : Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

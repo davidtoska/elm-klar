@@ -68,10 +68,23 @@ func newServer(database string, cfg config) (*Server, error) {
 		return nil, err
 	}
 	s.app, s.store = app, &Store{app.DB()}
+	s.servePersonal()
 	for _, rt := range routeTable(cfg.demo) {
 		s.register(rt)
 	}
 	return s, nil
+}
+
+// servePersonal turns on what klar keeps for each person: preferences, saved views and
+// notifications. Their routes join byRoute, so that impersonationGate is asked for them too.
+func (s *Server) servePersonal() {
+	had := len(s.app.Routes())
+	s.app.ServePreferences(map[string][]string{"theme": themeKeys, "zone": {"browser", "utc"}})
+	s.app.ServeViews("tenants", "deliveries")
+	s.app.ServeNotifications()
+	for _, rt := range s.app.Routes()[had:] {
+		s.byRoute[rt.Method+" "+rt.Pattern] = route{kind: rt.Kind, method: rt.Method, pattern: rt.Pattern, scope: "signedIn"}
+	}
 }
 
 // register adds one route of the table to klar. The scope says whose permission it asks:

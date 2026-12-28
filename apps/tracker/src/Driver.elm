@@ -4,6 +4,7 @@ module Driver exposing
     , clearPages
     , endSession
     , enterRoute
+    , forget
     , guardAccount
     , guardForm
     , guardIssue
@@ -14,6 +15,7 @@ module Driver exposing
     , loadViews
     , refused
     , sayRefused
+    , signedOut
     , step
     , storeProject
     , trackProject
@@ -49,6 +51,7 @@ import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.MyIssues as MyIssues
 import Page.Projects as Projects
+import Page.QuickCreate as QuickCreate
 import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.SignIn as SignIn
@@ -56,6 +59,7 @@ import Page.Sprints as Sprints
 import Page.Views as PageViews
 import Page.Workspace as Workspace
 import Pages exposing (Pages)
+import Palette
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
 import Shortcuts exposing (Target(..))
 import Types exposing (Model, Msg(..), SessionState(..), context, draftFor, draftTaken, localeOf, sessionOf)
@@ -177,7 +181,7 @@ enterPage ctx model =
             ( entered, Cmd.batch [ Cmd.map MyMsg cmd, outCmd ] )
 
         ViewsRoute ->
-            into ViewsMsg (\p s -> { s | views = Just p }) model PageViews.init
+            into ViewsMsg (\p s -> { s | views = Just p }) model (PageViews.init ctx)
 
         IssueRoute issueKey ->
             into IssueMsg (\p s -> { s | issue = Just p }) (draftTaken model) (Issue.init ctx issueKey |> Tuple.mapFirst (IssueDraft.restore (draftFor model)))
@@ -387,16 +391,43 @@ withoutRefusal model =
 
 {-| The cookie is gone or was refused, as a page or the live poll finds out: show the sign-in page on the same
 address, so that signing in returns to it. The page models go, so no data of the last person stays; what was
-typed waits for the same person.
+typed waits for the same person. A page that asks for several things hears it several times, and the later
+ones change nothing. While a sign-out is on its way the session is gone because the person asked for it, and
+nothing waits.
 -}
 endSession : Model -> Model
 endSession model =
-    case sessionOf model of
-        Just session ->
+    case ( sessionOf model, model.leaving ) of
+        ( Just session, False ) ->
             signedOut { model | draft = typedOn model |> Maybe.map (\typed -> { owner = session.user.id, address = Route.href model.route, typed = typed }) }
 
-        Nothing ->
-            signedOut model
+        ( Just _, True ) ->
+            signedOut (forget model)
+
+        ( Nothing, _ ) ->
+            model
+
+
+{-| Nothing of the person is left, and what still comes back to them is let go (`Main.update`): they have
+signed out, or somebody else signs in.
+-}
+forget : Model -> Model
+forget model =
+    let
+        person =
+            model.person + 1
+    in
+    { model
+        | person = person
+        , owner = Nothing
+        , draft = Nothing
+        , quick = QuickCreate.init (model.seed ++ "-quick" ++ String.fromInt person)
+        , palette = Palette.init
+        , recent = []
+        , views = []
+        , listKeys = []
+        , listReturn = ""
+    }
 
 
 {-| What was typed on the page and not saved, for the pages that can take it back.
@@ -427,7 +458,7 @@ typedOn model =
 -}
 signedOut : Model -> Model
 signedOut model =
-    clearPages { model | live = Live.blank model.seed, session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
+    clearPages { model | live = Live.blank "", leaving = False, session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
 
 
 {-| The views of the person for the navigation: the first five of their own.
@@ -504,19 +535,25 @@ workIn key model =
                 ( model, Cmd.none )
 
             else
-                -- A key of its own for each choice: back to an earlier project is a new write.
-                ( withNav { model | sequence = model.sequence + 1, session = SignedIn { session | currentProject = Just key } }, storeProject model key )
+                storeProject key model |> Tuple.mapFirst withNav
 
         Nothing ->
             ( model, Cmd.none )
 
 
-storeProject : Model -> String -> Cmd Msg
-storeProject model key =
-    Api.send
-        { method = "PUT", path = "session/project", body = Just (E.object [ ( "project", E.string key ) ]), key = Just (model.seed ++ "-proj" ++ String.fromInt model.sequence ++ key) }
-        (D.succeed ())
-        (ProjectStored (Maybe.andThen .currentProject (sessionOf model)))
+{-| It sets which project it is, so every choice is a new write: back to an earlier one too.
+-}
+storeProject : String -> Model -> ( Model, Cmd Msg )
+storeProject key model =
+    case sessionOf model of
+        Just session ->
+            { model | session = SignedIn { session | currentProject = Just key } }
+                |> Api.writeAnew { method = "PUT", path = "session/project", body = Just (E.object [ ( "project", E.string key ) ]) }
+                    (D.succeed ())
+                    (ProjectStored session.currentProject)
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 {-| A project route for another project than the current one makes it current, here and on the server.
@@ -528,7 +565,7 @@ trackProject model =
             case Navigation.currentProject session.currentProject model.route of
                 Just key ->
                     if Just key /= session.currentProject then
-                        ( { model | session = SignedIn { session | currentProject = Just key } }, storeProject model key )
+                        storeProject key model
 
                     else
                         ( model, Cmd.none )

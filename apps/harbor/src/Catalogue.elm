@@ -4,7 +4,7 @@ module Catalogue exposing (Env, Model, Msg, Out(..), created, enter, init, isDir
 form (H28), with the dialogs of transfers and reservations on the product (H39).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Catalog exposing (Product)
 import Api.Records exposing (Action)
 import Context exposing (Context)
@@ -33,7 +33,7 @@ type alias Model =
 
 type Msg
     = ProductsMsg Page.Products.Msg
-    | ProductReply String (Result Failure Product)
+    | ProductReply String (Result Remote.Problem Product)
     | ProductMsg Page.Product.Msg
     | FormMsg Page.ProductForm.Msg
 
@@ -42,7 +42,7 @@ type Out
     = Stay
     | Open String
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =
@@ -161,7 +161,7 @@ productsDid model ( products, cmd, out ) =
             Stay
 
         Err () ->
-            SignedOut (Failure 401 "unauthenticated" "" Dict.empty)
+            SignedOut (Api.problem Remote.unauthorized { code = "unauthenticated", message = "", fields = Dict.empty })
     )
 
 
@@ -196,11 +196,11 @@ update env msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if Api.endsSession failure then
                             ( model, Cmd.none, SignedOut failure )
 
                         else
-                            ( { model | product = Remote.settle model.product (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                            ( { model | product = Remote.settle model.product (Err failure) }, Cmd.none, Stay )
 
                     Ok product ->
                         ( { model | product = Remote.Loaded product }, Cmd.none, Stay )

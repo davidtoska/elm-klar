@@ -75,6 +75,20 @@ async function importCsv(csv) {
   return body;
 }
 
+// The server carries out the first request to this address, and the page hears that the network failed.
+const loseFirst = path => page.evaluate(`(() => {
+    const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener;
+    let first = null;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.asked = url; return open.call(this, method, url, ...rest); };
+    XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+      if (type === 'error') this.lost = heard;
+      return listen.call(this, type, event => {
+        if (type === 'load' && this.asked.endsWith(${JSON.stringify(path)}) && (first ??= this) === this) this.lost.call(this, event);
+        else heard.call(this, event);
+      }, ...rest);
+    };
+  })()`);
+
 async function prepare() {
   const customers = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=5&country=NO')).body.items.filter(c => c.currency === 'NOK');
   const other = customers[0];
@@ -141,10 +155,30 @@ test('S15 J5: accept the exact matches, undo the batch, accept again; m on the t
   assert.equal((await invoice(made.e1.id)).status, 'issued');
   assert.equal((await savings()).openCount, 5);
 
-  // And accept them again.
-  await page.wait(`document.body.innerText.includes('Accept 2 exact matches')`, 'the button again');
+  // The answer is lost: Try again gives the batch of the first press, with its Undo.
+  const acceptAndLose = async () => {
+    await page.wait(`document.body.innerText.includes('Accept 2 exact matches')`, 'the button again');
+    await loseFirst('/accept-exact');
+    await click(page, 'button', 'Accept 2 exact matches');
+    await page.click('#reconcile-exact-dialog-confirm');
+    await page.wait(`!!document.querySelector('[role=alertdialog] [role=alert], [role=dialog] [role=alert]')`, 'the dialog says that it failed');
+    assert.equal((await invoice(made.e1.id)).status, 'paid', 'the server had done it');
+  };
+  await acceptAndLose();
+  await page.click('#reconcile-exact-dialog-confirm');
+  await see(page, 'Exact matches accepted');
+  await see(page, '2 lines matched');
+  await click(page, 'button', 'Undo all');
+  await page.wait(`!document.body.innerText.includes('Undo all')`, 'the toast gone');
+  assert.equal((await invoice(made.e1.id)).status, 'issued');
+
+  // Lost once more, and asked again later: none are left, and nothing is offered to be undone.
+  await acceptAndLose();
+  await page.click('#reconcile-exact-dialog-cancel');
   await click(page, 'button', 'Accept 2 exact matches');
   await page.click('#reconcile-exact-dialog-confirm');
+  await see(page, 'No exact match is left');
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Undo all')`), false);
   await page.wait(`!document.body.innerText.includes('Accept 2 exact matches')`, 'the button gone');
   assert.equal((await invoice(made.e1.id)).status, 'paid');
   assert.equal((await savings()).openCount, 3);

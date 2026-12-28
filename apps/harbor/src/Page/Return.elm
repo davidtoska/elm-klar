@@ -5,7 +5,6 @@ it is worth, and its credit note. "Inspect" opens the form per line on the page;
 are the server's actions.
 -}
 
-import Api exposing (Failure)
 import Api.Quality exposing (Line, Return)
 import Api.Records exposing (Action)
 import Command
@@ -48,7 +47,7 @@ type Msg
 type Out
     = Stay
     | Reload
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model

@@ -14,6 +14,7 @@ import Copy.Sso as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -35,6 +36,7 @@ import Klar.Theme as Theme
 import Page.Sso.Draft as Draft
 import Page.Sso.Parts as Parts
 import Route
+import Transport
 import Ui
 
 
@@ -57,25 +59,25 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , asked : Maybe Question
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Connection)
+    = Got Int (Result Remote.Problem Connection)
     | Retry
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Connection)
+    | Saved Submission.Ticket (KlarApi.Reply Connection)
     | ConflictMsg Conflict.Msg
     | Test
     | Activate
-    | Stepped (Result Api.Failure Connection)
+    | Stepped (KlarApi.Reply Connection)
     | Ask Question
     | DialogMsg ConfirmDialog.Msg
     | Cancel
     | Confirm Question
-    | Answered Question (Result Api.Failure Connection)
+    | Answered Question (KlarApi.Reply Connection)
 
 
 init : Model
@@ -88,7 +90,7 @@ init =
     , dialog = ConfirmDialog.init "sso-dialog"
     , asked = Nothing
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -109,15 +111,7 @@ path model tail =
 
 fetch : Context -> Model -> Cmd Msg
 fetch context model =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path model ""
-        , key = ""
-        , body = Nothing
-        , decoder = Sso.connectionDecoder
-        , toMsg = Got model.tenantId
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path model "") Sso.connectionDecoder) (Got model.tenantId)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -128,7 +122,7 @@ enter context id model =
                 model
 
             else
-                { init | tenantId = id, keys = Api.initKeys }
+                { init | tenantId = id, keys = KlarApi.keys "" }
 
         next =
             { base | connection = Remote.refresh base.connection }
@@ -176,7 +170,7 @@ focusAfter before after id =
 
 {-| Someone else saved first. The form is asked about only when both changed something it shows.
 -}
-changedFirst : Context -> Api.Failure -> Connection -> Model -> ( Model, Cmd Msg, List Out )
+changedFirst : Context -> Remote.Problem -> Connection -> Model -> ( Model, Cmd Msg, List Out )
 changedFirst context failure latest model =
     let
         locale =
@@ -184,7 +178,7 @@ changedFirst context failure latest model =
 
         next =
             hold context
-                failure.message
+                (Api.message locale failure)
                 latest
                 { model | form = Maybe.map (\base -> Draft.load locale base (Draft.written locale model.form)) model.base |> Maybe.withDefault model.form }
     in
@@ -202,32 +196,24 @@ changedFirst context failure latest model =
         ( next, Cmd.none, [ Notify Theme.Info (Texts.changedMeanwhile locale) ] )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
-post : Context -> Model -> String -> List ( String, Encode.Value ) -> (Result Api.Failure Connection -> Msg) -> ( Model, Cmd Msg )
+{-| Each step sets a state (active or not, required or not) or asks for a test now, so each press is a new one.
+-}
+post : Context -> Model -> String -> List ( String, Encode.Value ) -> (KlarApi.Reply Connection -> Msg) -> ( Model, Cmd Msg )
 post context model tail body toMsg =
     let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.writeAnew context { method = "POST", url = path model tail, body = Just (Encode.object body) } Sso.connectionDecoder model.keys
     in
-    ( { model | keys = keys }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = path model tail
-        , key = key
-        , body = Just (Encode.object body)
-        , decoder = Sso.connectionDecoder
-        , toMsg = toMsg
-        }
-    )
+    ( { model | keys = keys }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 step : Context -> Model -> String -> List ( String, Encode.Value ) -> ( Model, Cmd Msg, List Out )
@@ -264,11 +250,11 @@ update context msg model =
                         ( next, Cmd.none, focusAfter model next "" )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | connection = Remote.settle model.connection (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | connection = Remote.settle model.connection (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | connection = Remote.refresh model.connection }, fetch context model, [] )
@@ -288,29 +274,27 @@ update context msg model =
             case ( attempt.request, model.base ) of
                 ( Just r, Just base ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "PUT"
+                                , url = path model ""
+                                , body =
+                                    Just
+                                        (Encode.object
+                                            [ ( "entityId", Encode.string r.values.entityId )
+                                            , ( "ssoUrl", Encode.string r.values.ssoUrl )
+                                            , ( "certificatePem", Encode.string r.values.certificate )
+                                            , ( "version", Encode.int base.version )
+                                            ]
+                                        )
+                                }
+                                Sso.connectionDecoder
+                                model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = path model ""
-                            , key = key
-                            , body =
-                                Just
-                                    (Encode.object
-                                        [ ( "entityId", Encode.string r.values.entityId )
-                                        , ( "ssoUrl", Encode.string r.values.ssoUrl )
-                                        , ( "certificatePem", Encode.string r.values.certificate )
-                                        , ( "version", Encode.int base.version )
-                                        ]
-                                    )
-                            , decoder = Sso.connectionDecoder
-                            , toMsg = Saved r.ticket
-                            }
+                        , Transport.send locale request (Saved r.ticket)
                         ]
                     , []
                     )
@@ -318,13 +302,16 @@ update context msg model =
                 _ ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( next, cmd ) =
                     Form.finish ticket (Result.map (\_ -> Texts.saved locale) result |> Result.mapError Api.toSubmission) form model.form
 
                 settled =
-                    { model | form = next, keys = Api.settleKey result model.keys }
+                    { model | form = next, keys = keys }
             in
             case result of
                 Ok connection ->
@@ -341,7 +328,7 @@ update context msg model =
                         Nothing ->
                             ( settled
                             , Cmd.map FormMsg cmd
-                            , if failure.status == 401 then
+                            , if KlarApi.sessionEnded failure then
                                 [ SessionEnded ]
 
                               else
@@ -362,10 +349,13 @@ update context msg model =
         Activate ->
             step context model "/activate" [ ( "active", Encode.bool True ) ]
 
-        Stepped result ->
+        Stepped reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok connection ->
@@ -390,7 +380,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, fetch context settled, failed failure )
+                    ( settled, fetch context settled, failed locale failure )
 
         Ask question ->
             let
@@ -435,10 +425,13 @@ update context msg model =
                 in
                 ( next, cmd, [] )
 
-        Answered question result ->
+        Answered question reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok connection ->
@@ -461,9 +454,9 @@ update context msg model =
                     ( closed, Cmd.none, Notify Theme.Success text :: focusAfter model closed button_ )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }
                     , Cmd.none
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else

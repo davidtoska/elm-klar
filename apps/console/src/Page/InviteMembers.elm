@@ -13,6 +13,7 @@ import Copy.Invitations as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CopyField as CopyField
 import Klar.Form as Form
@@ -32,6 +33,7 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Ports
 import Route
+import Transport
 import Ui
 
 
@@ -94,15 +96,15 @@ type alias Model =
     , offer : Remote Offer
     , created : Maybe Created
     , links : Dict Int CopyField.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotOffer Int (Result Api.Failure Offer)
+    = GotOffer Int (Result Remote.Problem Offer)
     | FormMsg Form.Msg
     | Send
-    | Sent Submission.Ticket (Result Api.Failure Created)
+    | Sent Submission.Ticket (KlarApi.Reply Created)
     | LinkMsg Int CopyField.Msg
     | Ignored
 
@@ -114,7 +116,7 @@ init =
     , offer = Remote.NotAsked
     , created = Nothing
     , links = Dict.empty
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -136,18 +138,10 @@ enter context tenantId model =
                 model.keys
 
             else
-                Api.initKeys
+                KlarApi.keys ""
     in
     ( { init | tenantId = tenantId, keys = keys, form = Form.init (inviteForm locale), offer = Remote.refresh Remote.NotAsked }
-    , Api.request
-        { locale = locale
-        , method = "GET"
-        , path = path tenantId ++ "/options"
-        , key = ""
-        , body = Nothing
-        , decoder = Invitations.offerDecoder
-        , toMsg = GotOffer tenantId
-        }
+    , Transport.send locale (KlarApi.get (path tenantId ++ "/options") Invitations.offerDecoder) (GotOffer tenantId)
     , []
     )
 
@@ -214,11 +208,11 @@ update context msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | offer = Remote.settle model.offer (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | offer = Remote.settle model.offer (Err failure) }, Cmd.none, [] )
 
                     Ok offer ->
                         ( { model | offer = Remote.settle model.offer (Ok offer) }, Cmd.none, [] )
@@ -234,24 +228,23 @@ update context msg model =
             let
                 attempt =
                     Form.submit locale form model.form
-
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
             in
             case attempt.request of
                 Just r ->
+                    let
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST"
+                                , url = path model.tenantId
+                                , body = Just (Invitations.createBody (List.map (\row -> { email = row.email, roleId = row.role }) r.values.invitations))
+                                }
+                                Invitations.createdDecoder
+                                model.keys
+                    in
                     ( { model | form = attempt.state, keys = keys }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.request
-                            { locale = locale
-                            , method = "POST"
-                            , path = path model.tenantId
-                            , key = key
-                            , body = Just (Invitations.createBody (List.map (\row -> { email = row.email, roleId = row.role }) r.values.invitations))
-                            , decoder = Invitations.createdDecoder
-                            , toMsg = Sent r.ticket
-                            }
+                        , Transport.send locale request (Sent r.ticket)
                         ]
                     , []
                     )
@@ -259,19 +252,25 @@ update context msg model =
                 Nothing ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Sent ticket result ->
+        Sent ticket reply ->
             let
+                ( keys, answer ) =
+                    KlarApi.settle reply model.keys
+
+                result =
+                    Api.secretLost (Texts.linksLost locale) answer
+
                 ( next, cmd ) =
                     Form.finish ticket (Result.map (\created -> Texts.invitedOk locale (List.length created.items)) result |> Result.mapError Api.toSubmission) form model.form
 
                 settled =
-                    { model | form = next, keys = Api.settleKey result model.keys }
+                    { model | form = next, keys = keys }
             in
             case result of
                 Err failure ->
                     ( settled
                     , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else

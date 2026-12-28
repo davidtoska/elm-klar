@@ -20,6 +20,12 @@ const keyLifetime = 24 * time.Hour
 // \u003c, so no encoded value can contain it by chance.
 const tokenMarker = "<klar-session-token>"
 
+// signedOutMarker stands before the stored answer of a change that ended its session
+// (SignOut). A repeat with the same key can then only come from a later session of the same
+// user, and it ends that one too: "signed out" is never the answer to a session that
+// lives on, in another tenant or with NoReplay either. Like tokenMarker it cannot be the start of an encoded value.
+const signedOutMarker = "<klar-signed-out>"
+
 // notStored is the status of a stored key whose answer was not kept (Ctx.NoReplay).
 const notStored = 0
 
@@ -47,19 +53,8 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 	if c.key != "" {
 		// The tenant is part of the request: a key repeated in another tenant (one the
 		// session switched to, with the same path) is a different request, refused, never
-		// replayed.
-		head := c.R.Method + " " + c.R.URL.Path + "\n"
-		if c.tenant != 0 {
-			head = "tenant " + strconv.FormatInt(c.tenant, 10) + "\n" + head
-		}
-		sum := sha256.New()
-		sum.Write([]byte(head))
-		if c.parts != nil {
-			hashParts(sum, c.parts) // an upload: over the parts, never the boundary
-		} else {
-			sum.Write(c.body)
-		}
-		hash = hex.EncodeToString(sum.Sum(nil))
+		// replayed. Only a sign-out is stored without it (below).
+		hash = c.requestHash(c.tenant)
 		a.pruneKeys(c.Now())
 	}
 
@@ -73,10 +68,23 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		var oldHash string
 		err = tx.QueryRow(`SELECT body_hash,status,body FROM klar_idempotency WHERE user_id=? AND key=?`, c.userID, c.storeKey()).Scan(&oldHash, &old.status, &old.body)
 		if err == nil {
+			body, signedOut := strings.CutPrefix(old.body, signedOutMarker)
+			if signedOut {
+				hash = c.requestHash(0)
+			}
 			if oldHash != hash {
 				p := c.Fail(422, "idempotencyKeyReused", "This Idempotency-Key was used for a different request.", "Denne Idempotency-Key er brukt for en annen forespørsel.")
 				p.Fields["Idempotency-Key"] = c.Say("Use a new key.", "Bruk en ny nøkkel.")
 				return nil, p
+			}
+			if signedOut {
+				c.DB = &changeTx{Tx: tx}
+				if err = c.SignOut(); err != nil {
+					return nil, err
+				}
+				if err = tx.Commit(); err != nil {
+					return nil, err
+				}
 			}
 			if old.status == notStored && c.system == "" {
 				return nil, c.Fail(409, "alreadyDone", "This was already done. Its answer is shown only once.", "Dette er allerede gjort. Svaret vises bare én gang.")
@@ -85,7 +93,7 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 			c.Status = old.status
 			// The stored answer holds a marker where the first request's session token was
 			// (SessionToken); a replay gets its own session's token there.
-			return json.RawMessage(strings.ReplaceAll(old.body, tokenMarker, c.token)), nil
+			return json.RawMessage(strings.ReplaceAll(body, tokenMarker, c.token)), nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
@@ -120,6 +128,10 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 				raw = strings.ReplaceAll(raw, c.token, tokenMarker)
 			}
 		}
+		if c.signedOut {
+			// A session is outside every tenant, so a later one in another tenant ends too.
+			raw, hash = signedOutMarker+raw, c.requestHash(0)
+		}
 		if _, err = tx.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
 			c.userID, c.storeKey(), c.R.Method, c.R.URL.Path, hash, status, raw, stamp(c.Now())); err != nil {
 			return nil, err
@@ -129,6 +141,23 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// requestHash is what a key belongs to: the method, the path, the content and the tenant
+// (0 for none).
+func (c *Ctx[U]) requestHash(tenant int64) string {
+	head := c.R.Method + " " + c.R.URL.Path + "\n"
+	if tenant != 0 {
+		head = "tenant " + strconv.FormatInt(tenant, 10) + "\n" + head
+	}
+	sum := sha256.New()
+	sum.Write([]byte(head))
+	if c.parts != nil {
+		hashParts(sum, c.parts) // an upload: over the parts, never the boundary
+	} else {
+		sum.Write(c.body)
+	}
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // idempotencyKey is the Idempotency-Key of a change, or the 400 when it is missing. A

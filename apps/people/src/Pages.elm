@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, empty, init, isDirty, leaveOwner, overlays, refresh, subscriptions, update, view)
+module Pages exposing (Msg, Page, empty, init, isDirty, isTab, leaveOwner, overlays, refresh, subscriptions, update, view)
 
 {-| The open screen: which page module is running, its messages and the dispatch to it.
 `Main` holds one `Page` and one `Msg` wrapper and knows no page module.
@@ -722,6 +722,18 @@ isDirty page =
 
         Roles pm ->
             Page.Roles.isDirty pm
+
+        _ ->
+            False
+
+
+{-| Whether a message is of the employee page, which stays open from one of its addresses to another.
+-}
+isTab : Msg -> Bool
+isTab msg =
+    case msg of
+        DetailMsg _ ->
+            True
 
         _ ->
             False

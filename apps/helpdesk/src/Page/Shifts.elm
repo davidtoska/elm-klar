@@ -14,6 +14,7 @@ import Copy.Shifts as Copy
 import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.ConfirmDialog as ConfirmDialog
@@ -67,14 +68,15 @@ type alias State =
     , editing : Maybe Shift
     , moved : Maybe Shifts.Input
     , asked : Int
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
-    = GotQueues (Result Api.Failure (List QueueInfo))
-    | GotWeek Int (Result Api.Failure Week)
-    | GotCoverage Int (Result Api.Failure Coverage)
+    = GotQueues (Result Remote.Problem (List QueueInfo))
+    | GotWeek Int (Result Remote.Problem Week)
+    | GotCoverage Int (Result Remote.Problem Coverage)
     | SelectMsg (Select.Msg Int)
     | CalendarMsg Calendar.Msg
     | GridMsg TimeGrid.Msg
@@ -86,17 +88,17 @@ type Msg
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Shift)
-    | Moved (Result Api.Failure Shift)
+    | Saved Submission.Ticket (KlarApi.Reply Shift)
+    | Moved (KlarApi.Reply Shift)
     | AskDelete
     | ConfirmMsg ConfirmDialog.Msg
     | Delete
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
     | Cancel
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { queue = Nothing
     , date = Nothing
     , queues = Remote.NotAsked
@@ -112,7 +114,8 @@ init l =
     , editing = Nothing
     , moved = Nothing
     , asked = 0
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -222,14 +225,11 @@ update context msg state =
         settings =
             context.settings
 
-        key =
-            context.keySeed ++ "-shift-" ++ String.fromInt (state.writes + 1)
-
         go queue date =
             Just (Address (Route.Shifts (addressOf queue date)))
 
         expired error =
-            if Api.expired error then
+            if KlarApi.sessionEnded error then
                 Just SessionEnded
 
             else
@@ -247,7 +247,7 @@ update context msg state =
     in
     case msg of
         GotQueues result ->
-            ( { state | queues = Remote.settle state.queues (Result.mapError .problem result) }
+            ( { state | queues = Remote.settle state.queues result }
             , Cmd.none
             , Result.map (\_ -> Nothing) result |> Result.mapError expired |> either
             )
@@ -262,7 +262,7 @@ update context msg state =
                         ( { state | week = Remote.Loaded week, queue = Just week.queueId, select = Select.setValue (Just week.queueId) state.select, moved = Nothing }, Cmd.none, Nothing )
 
                     Err error ->
-                        ( { state | week = Remote.settle state.week (Err error.problem), moved = Nothing }, Cmd.none, expired error )
+                        ( { state | week = Remote.settle state.week (Err error), moved = Nothing }, Cmd.none, expired error )
 
         GotCoverage asked result ->
             if asked /= state.asked then
@@ -283,7 +283,7 @@ update context msg state =
                         )
 
                     Err error ->
-                        ( { state | coverage = Remote.settle state.coverage (Err error.problem) }, Cmd.none, expired error )
+                        ( { state | coverage = Remote.settle state.coverage (Err error) }, Cmd.none, expired error )
 
         SelectMsg inner ->
             let
@@ -344,7 +344,11 @@ update context msg state =
             in
             case ( TimeGrid.change Ids.int state.grid grid |> Maybe.andThen (inputOf state), state.moved ) of
                 ( Just input, Nothing ) ->
-                    ( { next | moved = Just input, writes = state.writes + 1 }, Cmd.batch [ cmd, Shifts.save l key input Moved ], Nothing )
+                    let
+                        ( saving, saveCmd ) =
+                            Shifts.save l input Moved next
+                    in
+                    ( { saving | moved = Just input }, Cmd.batch [ cmd, saveCmd ], Nothing )
 
                 _ ->
                     ( next
@@ -356,16 +360,18 @@ update context msg state =
                         Nothing
                     )
 
-        Moved (Ok shift) ->
-            plus (reload state (Just (Notify Theme.Success (Copy.saved l)))) (Cmd.map GridMsg (TimeGrid.focusEvent Ids.int shift.id state.grid))
+        Moved reply ->
+            case Api.settle reply state of
+                ( settled, Ok shift ) ->
+                    plus (reload settled (Just (Notify Theme.Success (Copy.saved l)))) (Cmd.map GridMsg (TimeGrid.focusEvent Ids.int shift.id settled.grid))
 
-        Moved (Err error) ->
-            if Api.expired error then
-                ( { state | moved = Nothing }, Cmd.none, Just SessionEnded )
+                ( settled, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( { settled | moved = Nothing }, Cmd.none, Just SessionEnded )
 
-            else
-                -- The shift goes back to where it was; the text says why.
-                reload { state | moved = Nothing } (Just (Notify Theme.Danger (reason error)))
+                    else
+                        -- The shift goes back to where it was; the text says why.
+                        reload { settled | moved = Nothing } (Just (Notify Theme.Danger (reason l error)))
 
         OpenNew ->
             openDialog "shift-new" Nothing (Form.init (form l) |> Form.markClean) state
@@ -447,31 +453,34 @@ update context msg state =
                             , end = DateTimePicker.toPosix (Settings.zone settings) { date = last, time = v.to }
                             , version = Maybe.map .version state.editing |> Maybe.withDefault 0
                             }
+
+                        ( next, cmd ) =
+                            Shifts.save l input (Saved request.ticket) state
                     in
-                    ( { state | form = attempt.state, writes = state.writes + 1 }
-                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Shifts.save l key input (Saved request.ticket) ]
-                    , Nothing
-                    )
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Nothing )
 
                 _ ->
                     ( { state | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.saved l) |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.saved l) |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok _ ->
                     let
                         ( modal, closeCmd ) =
-                            Modal.close state.modal
+                            Modal.close settled.modal
                     in
-                    plus (reload { state | form = Form.markClean next, modal = modal } (Just (Notify Theme.Success (Copy.saved l))))
+                    plus (reload { settled | form = Form.markClean next, modal = modal } (Just (Notify Theme.Success (Copy.saved l))))
                         (Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closeCmd ])
 
                 Err error ->
-                    ( { state | form = next }, Cmd.map FormMsg cmd, expired error )
+                    ( { settled | form = next }, Cmd.map FormMsg cmd, expired error )
 
         Cancel ->
             let
@@ -497,24 +506,30 @@ update context msg state =
         Delete ->
             case ( state.editing, ConfirmDialog.isBusy state.confirm ) of
                 ( Just shift, False ) ->
-                    ( { state | confirm = ConfirmDialog.setBusy state.confirm, writes = state.writes + 1 }, Shifts.remove l key shift.id Deleted, Nothing )
+                    let
+                        ( next, cmd ) =
+                            Shifts.remove l shift.id Deleted state
+                    in
+                    ( { next | confirm = ConfirmDialog.setBusy state.confirm }, cmd, Nothing )
 
                 _ ->
                     ( state, Cmd.none, Nothing )
 
-        Deleted (Ok ()) ->
-            let
-                ( confirm, confirmCmd ) =
-                    ConfirmDialog.close state.confirm
+        Deleted reply ->
+            case Api.settle reply state of
+                ( settled, Ok () ) ->
+                    let
+                        ( confirm, confirmCmd ) =
+                            ConfirmDialog.close settled.confirm
 
-                ( modal, modalCmd ) =
-                    Modal.close state.modal
-            in
-            plus (reload { state | confirm = confirm, modal = modal, editing = Nothing } (Just (Notify Theme.Success (Copy.deleted l))))
-                (Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, Cmd.map ModalMsg modalCmd, Cmd.map GridMsg (TimeGrid.focus state.grid) ])
+                        ( modal, modalCmd ) =
+                            Modal.close settled.modal
+                    in
+                    plus (reload { settled | confirm = confirm, modal = modal, editing = Nothing } (Just (Notify Theme.Success (Copy.deleted l))))
+                        (Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, Cmd.map ModalMsg modalCmd, Cmd.map GridMsg (TimeGrid.focus settled.grid) ])
 
-        Deleted (Err error) ->
-            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, expired error )
+                ( settled, Err error ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed error settled.confirm }, Cmd.none, expired error )
 
 
 openDialog : String -> Maybe Shift -> Form.State () -> State -> ( State, Cmd Msg, Maybe Out )
@@ -523,16 +538,16 @@ openDialog opener editing fresh state =
         ( modal, cmd ) =
             Modal.open opener state.modal
     in
-    ( { state | modal = modal, form = fresh, editing = editing }, Cmd.map ModalMsg cmd, Nothing )
+    ( Api.newKeys { state | modal = modal, form = fresh, editing = editing }, Cmd.map ModalMsg cmd, Nothing )
 
 
 {-| What a refused change says: the server's text for the field, or for the whole request.
 -}
-reason : Api.Failure -> String
-reason error =
-    Dict.get "agentId" error.fields
-        |> orElse (Dict.get "endsAt" error.fields)
-        |> Maybe.withDefault error.message
+reason : Locale -> Remote.Problem -> String
+reason l error =
+    Dict.get "agentId" (KlarApi.fields error)
+        |> orElse (Dict.get "endsAt" (KlarApi.fields error))
+        |> Maybe.withDefault (Api.message l error)
 
 
 either : Result a a -> a

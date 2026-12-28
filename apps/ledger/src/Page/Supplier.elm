@@ -4,7 +4,6 @@ module Page.Supplier exposing (Model, Msg, init, update, view)
 and Edit for whoever may manage suppliers. Bills and payments arrive with the bill slices.
 -}
 
-import Api
 import Api.Bills
 import Api.Suppliers exposing (Supplier)
 import Copy
@@ -44,9 +43,9 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Supplier)
+    = Got (Result Remote.Problem Supplier)
     | Reload
-    | GotBills (Result Api.Failure (List Api.Bills.Bill))
+    | GotBills (Result Remote.Problem (List Api.Bills.Bill))
     | ReloadBills
     | TableMsg Table.Msg
 

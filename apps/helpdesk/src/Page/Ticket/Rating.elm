@@ -13,6 +13,7 @@ import Copy.Survey as Copy
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CopyField as CopyField
@@ -32,32 +33,37 @@ type alias State =
     , error : Maybe String
     , field : CopyField.State
     , comment : ShowMore.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Make
-    | Made Int (Result Api.Failure String)
+    | Made Int (KlarApi.Reply String)
     | FieldMsg CopyField.Msg
     | CommentMsg ShowMore.Msg
     | NoOp
 
 
-init : State
-init =
-    { ticket = 0, url = Nothing, busy = False, error = Nothing, field = CopyField.init "survey-link", comment = ShowMore.init "ticket-rating-comment" }
+init : KlarApi.Keys -> State
+init keys =
+    { ticket = 0, url = Nothing, busy = False, error = Nothing, field = CopyField.init "survey-link", comment = ShowMore.init "ticket-rating-comment", keys = keys }
 
 
 {-| The page shows this ticket: another ticket's link goes away.
 -}
 load : Api.Ticket -> State -> ( State, Cmd Msg )
 load ticket state =
+    let
+        fresh =
+            init state.keys
+    in
     ( if ticket.id == state.ticket && isDone ticket then
         state
 
       else
-        { init | ticket = ticket.id }
-    , Cmd.map CommentMsg (ShowMore.measure init.comment)
+        { fresh | ticket = ticket.id }
+    , Cmd.map CommentMsg (ShowMore.measure fresh.comment)
     )
 
 
@@ -68,27 +74,35 @@ isDone ticket =
 
 {-| The `Bool` says the session has ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l key msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     case msg of
         Make ->
             if state.busy then
                 ( state, Cmd.none, False )
 
             else
-                ( { state | busy = True, error = Nothing }, Surveys.link l key state.ticket (Made state.ticket), False )
+                let
+                    ( next, cmd ) =
+                        Surveys.link l state.ticket (Made state.ticket) state
+                in
+                ( { next | busy = True, error = Nothing }, cmd, False )
 
-        Made ticket result ->
+        Made ticket reply ->
+            let
+                ( next, result ) =
+                    Api.settle reply state
+            in
             if ticket /= state.ticket then
-                ( state, Cmd.none, False )
+                ( next, Cmd.none, False )
 
             else
                 case result of
                     Ok url ->
-                        ( { state | busy = False, url = Just url }, Klar.focus "survey-link" NoOp, False )
+                        ( { next | busy = False, url = Just url }, Klar.focus "survey-link" NoOp, False )
 
                     Err error ->
-                        ( { state | busy = False, error = Just error.message }, Cmd.none, Api.expired error )
+                        ( { next | busy = False, error = Just (Api.message l error) }, Cmd.none, KlarApi.sessionEnded error )
 
         FieldMsg inner ->
             let

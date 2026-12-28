@@ -12,6 +12,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -51,12 +52,12 @@ type alias Model =
     , editing : Maybe FeeItem
     , theirs : Maybe FeeItem
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List FeeItem))
+    = Got (Result Remote.Problem (List FeeItem))
     | Reload
     | TableMsg Table.Msg
     | Edit FeeItem
@@ -64,7 +65,7 @@ type Msg
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure ())
+    | Saved Submission.Ticket (KlarApi.Reply ())
     | LoadAgain
     | Focused
 
@@ -107,7 +108,7 @@ init context nonce =
       , editing = Nothing
       , theirs = Nothing
       , form = Form.init (spec Money.nok)
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , load context
     )
@@ -187,43 +188,45 @@ update context msg model =
                         attempt =
                             Form.submit (Settings.locale context.settings) (spec item.currency) model.form
 
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
-                        send r =
-                            Api.request
-                                { language = Context.language context.settings
-                                , method = "PUT"
-                                , path = "/api/fee-items/" ++ String.fromInt item.id
-                                , key = key
-                                , body =
-                                    Just
-                                        (Encode.object
-                                            [ ( "version", Encode.int item.version )
-                                            , ( "name", Encode.string r.values.name )
-                                            , ( "amountMinor", Money.encodeMinor r.values.amount )
-                                            , ( "active", Encode.bool r.values.active )
-                                            ]
-                                        )
-                                , decoder = Decode.succeed ()
-                                , toMsg = Saved r.ticket
-                                }
+                        ( keys, sending ) =
+                            Api.whenValid attempt.request
+                                (\r ->
+                                    { language = Context.language context.settings
+                                    , method = "PUT"
+                                    , path = "/api/fee-items/" ++ String.fromInt item.id
+                                    , body =
+                                        Just
+                                            (Encode.object
+                                                [ ( "version", Encode.int item.version )
+                                                , ( "name", Encode.string r.values.name )
+                                                , ( "amountMinor", Money.encodeMinor r.values.amount )
+                                                , ( "active", Encode.bool r.values.active )
+                                                ]
+                                            )
+                                    , decoder = Decode.succeed ()
+                                    , toMsg = Saved r.ticket
+                                    }
+                                )
+                                model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }
-                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ]
+                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                     , NoEffect
                     )
 
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (spec (currencyOf model)) model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) (spec (currencyOf model)) model.form
 
                 settled =
-                    { model | form = form, keys = Api.settleKey result model.keys }
+                    { model | form = form, keys = keys }
             in
             case result of
                 Ok () ->
@@ -239,7 +242,7 @@ update context msg model =
                 Err failure ->
                     let
                         late =
-                            failure.status == 409
+                            Remote.kind failure == Remote.conflict
                     in
                     ( { settled
                         | theirs = model.editing |> Maybe.andThen (\item -> Api.current (Data.feeItemNow item) failure)
@@ -258,11 +261,7 @@ update context msg model =
                           else
                             Cmd.none
                         ]
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
 

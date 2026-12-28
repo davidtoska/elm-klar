@@ -17,6 +17,7 @@ import (
 const maxSilence = 14 * 24 * time.Hour
 
 type silenceBody struct {
+	seen
 	Name         string          `json:"name"`
 	Scope        json.RawMessage `json:"scope"`
 	RuleID       *int64          `json:"ruleId"`
@@ -25,6 +26,8 @@ type silenceBody struct {
 	Reason       string          `json:"reason"`
 	OnStatusPage bool            `json:"onStatusPage"`
 	Version      int             `json:"version"`
+	// Minutes in place of the two moments: from now on, by the server's clock. A new silence only.
+	Minutes int `json:"minutes"`
 }
 
 type silenceRow struct {
@@ -172,6 +175,13 @@ func (s *Server) createSilence(c *Ctx) (any, error) {
 	if err := c.Decode(&b); err != nil {
 		return nil, err
 	}
+	if b.Minutes != 0 {
+		if b.Minutes < 1 || b.Minutes > int(maxSilence/time.Minute) || b.StartsAt != 0 || b.EndsAt != 0 {
+			return nil, c.invalid(map[string]string{"minutes": c.Say("Use 1 minute to 14 days, without a start and an end.", "Bruk 1 minutt til 14 dager, uten start og slutt.")})
+		}
+		now := c.Now()
+		b.StartsAt, b.EndsAt = now.UnixMilli(), now.Add(time.Duration(b.Minutes)*time.Minute).UnixMilli()
+	}
 	ck, err := c.checkSilence(&b)
 	if err != nil {
 		return nil, err
@@ -219,6 +229,9 @@ func (s *Server) updateSilence(c *Ctx) (any, error) {
 	}
 	if b.Version != old.Version {
 		return nil, c.silenceConflict(id)
+	}
+	if b.Minutes != 0 {
+		return nil, c.invalid(map[string]string{"minutes": c.Say("Send the start and the end.", "Send start og slutt.")})
 	}
 	ck, err := c.checkSilence(&b)
 	if err != nil {

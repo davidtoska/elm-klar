@@ -14,10 +14,10 @@ import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Copy
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Accordion as Accordion
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -66,7 +66,7 @@ type alias Model =
     , pressed : Bool
     , confirm : ConfirmDialog.State
     , force : Maybe String
-    , counter : Int
+    , keys : KlarApi.Keys
     , actions : Actions.Model
     , title : InlineEdit.State
     , narrow : Bool
@@ -76,25 +76,25 @@ type alias Model =
 
 
 type Msg
-    = GotDetail Int (Result Api.Failure Detail)
-    | GotEvents Int (Result Api.Failure Incidents.EventsPage)
-    | GotMore Int (Result Api.Failure Incidents.EventsPage)
-    | GotMetric Int (Result Api.Failure Query)
+    = GotDetail Int (Result Remote.Problem Detail)
+    | GotEvents Int (Result Remote.Problem Incidents.EventsPage)
+    | GotMore Int (Result Remote.Problem Incidents.EventsPage)
+    | GotMetric Int (Result Remote.Problem Query)
     | LoadMore
     | Retry
     | NoteMsg MarkdownEditor.Msg
     | AddNote
-    | NoteAdded (Result Api.Failure Event)
+    | NoteAdded (KlarApi.Reply Event)
     | Do Action
     | Press Action
-    | Done Action (Result Api.Failure Detail)
+    | Done Action (KlarApi.Reply Detail)
     | ConfirmMsg ConfirmDialog.Msg
     | ResolveConfirmed
     | FocusNote
     | Focused
     | ActionsMsg Actions.Msg
     | TitleMsg InlineEdit.Msg
-    | TitleSaved (Result Api.Failure Detail)
+    | TitleSaved (KlarApi.Reply Detail)
     | Width Int
     | SideMsg (Accordion.Msg Side.Group)
     | UpdateMsg PublicUpdate.Msg
@@ -115,12 +115,12 @@ init ctx number =
       , pressed = False
       , confirm = ConfirmDialog.init "resolve-dialog"
       , force = Nothing
-      , counter = 0
-      , actions = Actions.init
+      , keys = KlarApi.keys ctx.keySeed
+      , actions = Actions.init ctx.keySeed
       , title = InlineEdit.init "incident-title" ""
       , narrow = False
       , side = Accordion.init "incident-side"
-      , publicUpdate = PublicUpdate.init
+      , publicUpdate = PublicUpdate.init ctx.keySeed
       }
     , Cmd.batch [ loadDetail ctx number, loadEvents ctx number, Task.perform (\v -> Width (round v.viewport.width)) Browser.Dom.getViewport, loadPublic ctx number ]
     , []
@@ -244,9 +244,6 @@ update ctx msg model =
     let
         l =
             Settings.locale ctx.settings
-
-        keyed prefix =
-            ctx.keySeed ++ "-" ++ prefix ++ String.fromInt model.counter
     in
     case msg of
         ActionsMsg inner ->
@@ -288,7 +285,7 @@ update ctx msg model =
                         )
 
                     Err failure ->
-                        ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
+                        ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, endsOn failure )
 
         Width w ->
             ( { model | narrow = w < Side.narrowBelow }, Cmd.none, [] )
@@ -315,38 +312,19 @@ update ctx msg model =
                     Remote.toMaybe model.detail
                         |> Maybe.map (\d -> Title.confirmed l d { before = model.title, after = edited })
                         |> Maybe.withDefault ( edited, Nothing )
+
+                ( keys, sent ) =
+                    case ( toSend, Remote.toMaybe model.detail ) of
+                        ( Just text, Just d ) ->
+                            Api.send l "PATCH" ("/incidents/" ++ String.fromInt model.number) (Just (E.object [ ( "title", E.string text ), ( "version", E.int d.row.version ) ])) Incidents.detailDecoder TitleSaved model.keys
+
+                        _ ->
+                            ( model.keys, Cmd.none )
             in
-            ( { model | title = title, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map TitleMsg cmd
-                , case ( toSend, Remote.toMaybe model.detail ) of
-                    ( Just text, Just d ) ->
-                        Api.send l "PATCH" ("/incidents/" ++ String.fromInt model.number) (keyed "title-") (Just (E.object [ ( "title", E.string text ), ( "version", E.int d.row.version ) ])) Incidents.detailDecoder TitleSaved
+            ( { model | title = title, keys = keys }, Cmd.batch [ Cmd.map TitleMsg cmd, sent ], [] )
 
-                    _ ->
-                        Cmd.none
-                ]
-            , []
-            )
-
-        TitleSaved (Ok detail) ->
-            ( { model | detail = Remote.Loaded detail, title = InlineEdit.setValue detail.row.title model.title |> InlineEdit.saved }
-            , loadEvents ctx model.number
-            , []
-            )
-
-        TitleSaved (Err failure) ->
-            let
-                current =
-                    failure.current |> Maybe.andThen (\value -> D.decodeValue Incidents.detailDecoder value |> Result.toMaybe)
-            in
-            ( { model
-                | title = Title.refused l current failure model.title
-                , detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail
-              }
-            , Cmd.none
-            , onlyIf (Api.endsSession failure) SessionEnded
-            )
+        TitleSaved reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> titleSaved ctx l result { model | keys = keys })
 
         GotEvents number result ->
             if number /= model.number then
@@ -358,7 +336,7 @@ update ctx msg model =
                         ( { model | events = Remote.Loaded page.items, next = page.nextBefore, total = page.total, more = Remote.Loaded (page.nextBefore /= Nothing) }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | events = Remote.settle model.events (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
+                        ( { model | events = Remote.settle model.events (Err failure) }, Cmd.none, endsOn failure )
 
         GotMore number result ->
             if number /= model.number then
@@ -378,7 +356,7 @@ update ctx msg model =
                         )
 
                     Err failure ->
-                        ( { model | more = Remote.Failed (Api.toProblem failure) }, Cmd.none, endsOn failure )
+                        ( { model | more = Remote.Failed failure }, Cmd.none, endsOn failure )
 
         GotMetric number result ->
             if number /= model.number then
@@ -423,21 +401,14 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | noting = True, counter = model.counter + 1 }, Incidents.addNote l (keyed "note-") model.number body NoteAdded, [] )
+                let
+                    ( keys, cmd ) =
+                        Incidents.addNote l model.number body NoteAdded model.keys
+                in
+                ( { model | noting = True, keys = keys }, cmd, [] )
 
-        NoteAdded (Ok event) ->
-            ( { model
-                | noting = False
-                , note = MarkdownEditor.setValue "" model.note
-                , events = Remote.map ((::) event) model.events
-                , total = model.total + 1
-              }
-            , Cmd.none
-            , [ Notify Theme.Success (Copy.noteAdded l) ]
-            )
-
-        NoteAdded (Err failure) ->
-            ( { model | noting = False }, Cmd.none, failed failure )
+        NoteAdded reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> noteAdded l result { model | keys = keys })
 
         Do action ->
             case currentStatus model |> Maybe.andThen (\status -> Machine.transition action (Status.machine l status)) of
@@ -456,14 +427,14 @@ update ctx msg model =
                         ( { model | confirm = confirm, force = Nothing }, Cmd.map ConfirmMsg cmd, [] )
 
                     else
-                        ( { model | busy = True, counter = model.counter + 1 }, send ctx model action False, [] )
+                        send ctx action False model
 
         Press action ->
             -- Resolve asks first, and its dialog says itself when it is done
             update ctx (Do action) { model | pressed = action /= Resolve }
 
         ResolveConfirmed ->
-            ( { model | confirm = ConfirmDialog.setBusy model.confirm, busy = True, counter = model.counter + 1 }, send ctx model Resolve (model.force /= Nothing), [] )
+            send ctx Resolve (model.force /= Nothing) { model | confirm = ConfirmDialog.setBusy model.confirm }
 
         ConfirmMsg inner ->
             let
@@ -472,7 +443,14 @@ update ctx msg model =
             in
             ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] )
 
-        Done action (Ok detail) ->
+        Done action reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> done ctx l action result { model | keys = keys })
+
+
+done : Context -> Locale -> Action -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, List Out )
+done ctx l action result model =
+    case result of
+        Ok detail ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -482,19 +460,19 @@ update ctx msg model =
             , [ Notify Theme.Success (Copy.done l (Status.actionName action) (Copy.label model.number)), PagesChanged ]
             )
 
-        Done _ (Err failure) ->
+        Err failure ->
             let
                 current =
-                    failure.current |> Maybe.andThen (\value -> D.decodeValue Incidents.detailDecoder value |> Result.toMaybe)
+                    Remote.extension "current" Incidents.detailDecoder failure
 
                 next =
                     { model | busy = False, pressed = False, detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail }
             in
-            if failure.status == 409 && failure.code == "alertStillFiring" then
+            if KlarApi.code failure == "alertStillFiring" then
                 -- the same question with what is in the way, and Resolve anyway: not a failure beside it
-                ( { next | force = Just failure.message, confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm |> ConfirmDialog.clearFailure }, Cmd.none, [] )
+                ( { next | force = Just (Api.explain l failure), confirm = ConfirmDialog.setFailed failure model.confirm |> ConfirmDialog.clearFailure }, Cmd.none, [] )
 
-            else if Api.endsSession failure then
+            else if KlarApi.sessionEnded failure then
                 ( next, Cmd.none, [ SessionEnded ] )
 
             else
@@ -504,8 +482,49 @@ update ctx msg model =
                 in
                 ( { next | confirm = confirm, force = Nothing }
                 , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, focusState False model ]
-                , [ Notify Theme.Danger failure.message ]
+                , [ Notify Theme.Danger (Api.explain l failure) ]
                 )
+
+
+noteAdded : Locale -> Result Remote.Problem Event -> Model -> ( Model, Cmd Msg, List Out )
+noteAdded l result model =
+    case result of
+        Ok event ->
+            ( { model
+                | noting = False
+                , note = MarkdownEditor.setValue "" model.note
+                , events = Remote.map ((::) event) model.events
+                , total = model.total + 1
+              }
+            , Cmd.none
+            , [ Notify Theme.Success (Copy.noteAdded l) ]
+            )
+
+        Err failure ->
+            ( { model | noting = False }, Cmd.none, failed l failure )
+
+
+titleSaved : Context -> Locale -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, List Out )
+titleSaved ctx l result model =
+    case result of
+        Ok detail ->
+            ( { model | detail = Remote.Loaded detail, title = InlineEdit.setValue detail.row.title model.title |> InlineEdit.saved }
+            , loadEvents ctx model.number
+            , []
+            )
+
+        Err failure ->
+            let
+                current =
+                    Remote.extension "current" Incidents.detailDecoder failure
+            in
+            ( { model
+                | title = Title.refused l current failure model.title
+                , detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail
+              }
+            , Cmd.none
+            , onlyIf (KlarApi.sessionEnded failure) SessionEnded
+            )
 
 
 loadingIfNew : Remote a -> Remote a
@@ -518,23 +537,32 @@ loadingIfNew remote =
             other
 
 
-send : Context -> Model -> Action -> Bool -> Cmd Msg
-send ctx model action force =
-    Incidents.transition (Settings.locale ctx.settings) (ctx.keySeed ++ "-" ++ Status.actionName action ++ String.fromInt model.counter) model.number (Status.actionName action) force (Done action)
+send : Context -> Action -> Bool -> Model -> ( Model, Cmd Msg, List Out )
+send ctx action force model =
+    case Remote.toMaybe model.detail of
+        Just d ->
+            let
+                ( keys, cmd ) =
+                    Incidents.transition (Settings.locale ctx.settings) d.row (Status.actionName action) force (Done action) model.keys
+            in
+            ( { model | busy = True, keys = keys }, cmd, [] )
+
+        Nothing ->
+            ( model, Cmd.none, [] )
 
 
-endsOn : Api.Failure -> List Out
+endsOn : Remote.Problem -> List Out
 endsOn failure =
-    onlyIf (Api.endsSession failure) SessionEnded
+    onlyIf (KlarApi.sessionEnded failure) SessionEnded
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if Api.endsSession failure then
+failed : Locale -> Remote.Problem -> List Out
+failed l failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.explain l failure) ]
 
 
 onlyWhenCmd : Bool -> Cmd msg -> Cmd msg

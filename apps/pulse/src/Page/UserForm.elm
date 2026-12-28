@@ -3,7 +3,7 @@ module Page.UserForm exposing (Model, Msg, TeamRow, Values, fill, form, init, is
 {-| Administration: a new person (`/admin/users/new`) or an edited one (`/admin/users/:id/edit`) on
 `Klar.Form`. The team memberships are repeating rows (`Spec.rows`: a team and "lead"); the server's
 field problems (`email` taken, `teams.1.teamId` twice, the last admin's role) come back through
-`Api.toSubmission`; an edit sends the version it was loaded at, and a 409 shows both versions field by field
+`KlarApi.submissionError`; an edit sends the version it was loaded at, and a 409 shows both versions field by field
 (`Klar.ConflictResolver`), so that nothing is typed again.
 -}
 
@@ -13,8 +13,8 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Copy
 import Html exposing (Html)
-import Json.Decode as D
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -148,7 +148,7 @@ type alias Model =
     , form : Form.State ()
     , loaded : Remote String
     , version : Int
-    , counter : Int
+    , keys : KlarApi.Keys
     , base : Maybe Values
     , theirs : Maybe UserRow
     , resolver : Conflict.State
@@ -158,10 +158,10 @@ type alias Model =
 
 type Msg
     = FormMsg Form.Msg
-    | GotUser Int (Result Api.Failure UserRow)
+    | GotUser Int (Result Remote.Problem UserRow)
     | Retry
     | Save
-    | Replied Submission.Ticket (Result Api.Failure UserRow)
+    | Replied Submission.Ticket (KlarApi.Reply UserRow)
     | ConflictMsg Conflict.Msg
     | ConflictShown
     | Merged
@@ -181,7 +181,7 @@ init ctx editing =
             else
                 Remote.Loading
       , version = 0
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       , base = Nothing
       , theirs = Nothing
       , resolver = Conflict.init "user-conflict"
@@ -225,7 +225,7 @@ update ctx msg model =
                     ( { model | loaded = Remote.Loaded u.name, form = Form.init form |> fill (fromUser u) |> Form.markClean, version = u.version, base = Just (fromUser u) }, Cmd.none, [] )
 
                 ( Err failure, True ) ->
-                    failed failure ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                    failed failure ( { model | loaded = Remote.Failed failure }, Cmd.none, [] )
 
         Retry ->
             ( { model | loaded = Remote.Loading }, Maybe.map (load ctx) model.editing |> Maybe.withDefault Cmd.none, [] )
@@ -250,46 +250,8 @@ update ctx msg model =
             in
             ( next, Cmd.batch [ Cmd.map OwnRoleMsg cmd, saveCmd ], outs )
 
-        Replied ticket (Ok saved) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Ok (Copy.saved l)) form model.form
-            in
-            ( { model | form = state, version = saved.version, theirs = Nothing }
-            , Cmd.map FormMsg cmd
-            , [ Notify Theme.Success (Copy.savedUser l saved.name)
-              , if saved.id == ctx.user.id then
-                    AccountChanged
-
-                else
-                    Go Route.Users
-              ]
-            )
-
-        Replied ticket (Err failure) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
-
-                theirs =
-                    if failure.code == "conflict" then
-                        Maybe.andThen (D.decodeValue Admin.userDecoder >> Result.toMaybe) failure.current
-
-                    else
-                        Nothing
-            in
-            failed failure
-                ( { model | form = state, theirs = theirs, resolver = Conflict.reset model.resolver }
-                , Cmd.batch
-                    [ Cmd.map FormMsg cmd
-                    , if theirs == Nothing then
-                        Cmd.none
-
-                      else
-                        Klar.focus "user-conflict" ConflictShown
-                    ]
-                , []
-                )
+        Replied ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> replied ctx l ticket result { model | keys = keys })
 
         ConflictMsg inner ->
             Conflict.update inner model.resolver |> (\( c, cmd ) -> ( { model | resolver = c }, Cmd.map ConflictMsg cmd, [] ))
@@ -314,6 +276,51 @@ update ctx msg model =
 
         Cancel ->
             ( model, Cmd.none, [ Go Route.Users ] )
+
+
+replied : Context -> Locale -> Submission.Ticket -> Result Remote.Problem UserRow -> Model -> ( Model, Cmd Msg, List Out )
+replied ctx l ticket result model =
+    case result of
+        Ok saved ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Ok (Copy.saved l)) form model.form
+            in
+            ( { model | form = state, version = saved.version, theirs = Nothing }
+            , Cmd.map FormMsg cmd
+            , [ Notify Theme.Success (Copy.savedUser l saved.name)
+              , if saved.id == ctx.user.id then
+                    AccountChanged
+
+                else
+                    Go Route.Users
+              ]
+            )
+
+        Err failure ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
+
+                theirs =
+                    if KlarApi.code failure == "conflict" then
+                        Remote.extension "current" Admin.userDecoder failure
+
+                    else
+                        Nothing
+            in
+            failed failure
+                ( { model | form = state, theirs = theirs, resolver = Conflict.reset model.resolver }
+                , Cmd.batch
+                    [ Cmd.map FormMsg cmd
+                    , if theirs == Nothing then
+                        Cmd.none
+
+                      else
+                        Klar.focus "user-conflict" ConflictShown
+                    ]
+                , []
+                )
 
 
 {-| The fields of the conflict that is open.
@@ -354,9 +361,9 @@ compared ctx model =
             []
 
 
-failed : Api.Failure -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+failed : Remote.Problem -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
 failed failure ( model, cmd, outs ) =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         ( model, cmd, outs ++ [ SessionEnded ] )
 
     else
@@ -381,20 +388,16 @@ save ctx model =
         attempt =
             Form.submit (Settings.locale ctx.settings) form model.form
 
-        key =
-            ctx.keySeed ++ "-user-" ++ String.fromInt model.counter
+        ( keys, cmd ) =
+            attempt.request
+                |> Maybe.map (\request -> send ctx model request.ticket request.values)
+                |> Maybe.withDefault ( model.keys, Cmd.none )
     in
-    ( { model | form = attempt.state, counter = model.counter + 1 }
-    , Cmd.batch
-        [ Cmd.map FormMsg attempt.cmd
-        , Maybe.map (\request -> send ctx model key request.ticket request.values) attempt.request |> Maybe.withDefault Cmd.none
-        ]
-    , []
-    )
+    ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
 
-send : Context -> Model -> String -> Submission.Ticket -> Values -> Cmd Msg
-send ctx model idempotency ticket v =
+send : Context -> Model -> Submission.Ticket -> Values -> ( KlarApi.Keys, Cmd Msg )
+send ctx model ticket v =
     let
         body =
             Admin.userBody
@@ -415,7 +418,7 @@ send ctx model idempotency ticket v =
                 Nothing ->
                     ( "POST", "/users" )
     in
-    Api.send (Settings.locale ctx.settings) method path idempotency (Just body) Admin.userDecoder (Replied ticket)
+    Api.send (Settings.locale ctx.settings) method path (Just body) Admin.userDecoder (Replied ticket) model.keys
 
 
 

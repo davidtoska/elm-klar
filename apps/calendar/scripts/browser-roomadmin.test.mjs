@@ -142,6 +142,48 @@ test('C6 a room somebody else changed: both versions are shown and both changes 
   assert.deepEqual(problems(), []);
 });
 
+// Holds back the writes that match, until `letGo()`: a slow net for one request.
+const holdWrites = pattern => page.evaluate(`(() => {
+  const send = XMLHttpRequest.prototype.send, open = XMLHttpRequest.prototype.open, held = [];
+  XMLHttpRequest.prototype.open = function (method, url) { this.heldAs = method + ' ' + url; return open.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function (body) { ${pattern}.test(this.heldAs) ? held.push(() => send.call(this, body)) : send.call(this, body); };
+  window.heldWrites = () => held.length;
+  window.letGo = () => { XMLHttpRequest.prototype.send = send; XMLHttpRequest.prototype.open = open; held.splice(0).forEach(go => go()); };
+})()`);
+
+test('a room saved after its form was left leaves the form of the next room as it is', { timeout: 120000 }, async () => {
+  await open(facilities, 'calendar');
+  const [first, second] = [await roomNamed('Glittertind'), await roomNamed('Galdhøpiggen')];
+  const edit = async room => {
+    await page.evaluate(`location.hash = ${JSON.stringify(`#/rooms/${encodeURIComponent(room.id)}/edit`)}`);
+    await page.wait(`document.querySelector("main input")?.value === ${JSON.stringify(room.name)}`, `the form of ${room.name}`);
+  };
+  await edit(first);
+  await fill('main input', first.name + ' late');
+  await holdWrites('/^PATCH .*api\\/rooms/');
+  await page.click('#room-save');
+  await page.wait('window.heldWrites() === 1', 'the save on its way');
+  await page.evaluate('location.hash = "#/rooms/list"');
+  await page.wait('!!document.querySelector("#leave-dialog")?.open || document.body.innerText.includes("Leave without saving")', 'the question');
+  await page.click('button', 'Leave');
+  await page.wait('location.hash.startsWith("#/rooms/list") && !document.querySelector("#room-save")', 'the list');
+  await edit(second);
+  await fill('main input', second.name + ' typed');
+  await page.evaluate('window.letGo()');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(first.name + ' late is saved')})`, 'what was saved');
+  assert.ok((await page.evaluate('location.hash')).includes(encodeURIComponent(second.id)), 'the person stays');
+  assert.equal(await page.evaluate('document.querySelector("main input").value'), second.name + ' typed');
+  // The same form can save after it.
+  await page.click('#room-save');
+  await page.wait('!location.hash.includes("/edit")', 'saved');
+  assert.equal((await get(`api/rooms/${encodeURIComponent(second.id)}`)).item.name, second.name + ' typed');
+  for (const room of [first, second]) {
+    const now = (await get(`api/rooms/${encodeURIComponent(room.id)}`)).item;
+    assert.equal((await send('PATCH', `api/rooms/${encodeURIComponent(room.id)}`, { version: now.version, name: room.name })).status, 200);
+  }
+  assert.deepEqual(problems(), []);
+});
+
 test('a room out of use is gone from the board, keeps its bookings, and comes back', { timeout: 120000 }, async () => {
   await open(facilities, 'rooms/list?search=galdh');
   await page.wait(`${row(1)}.includes('Galdhøpiggen')`, 'the room');

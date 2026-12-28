@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Calendar as Calendar
@@ -54,26 +55,27 @@ type alias Model =
     , teachers : Remote (List Teacher)
     , drawer : Drawer.State
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , formKeys : KlarApi.Keys
     , refused : Maybe ( Int, String )
     }
 
 
 type Msg
     = CalendarMsg Calendar.Msg
-    | Got (Result Api.Failure Answer)
-    | GotTeachers (Result Api.Failure (List Teacher))
+    | Got (Result Remote.Problem Answer)
+    | GotTeachers (Result Remote.Problem (List Teacher))
     | TableMsg Table.Msg
     | PickMsg Int (Select.Msg Int)
     | Assign Lesson
-    | Assigned Int (Result Api.Failure ())
+    | Assigned Int (KlarApi.Reply ())
     | Retry
     | OpenAbsence
     | CloseDrawer
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Int)
+    | Saved Submission.Ticket (KlarApi.Reply Int)
 
 
 init : Context -> String -> ( Model, Cmd Msg )
@@ -102,7 +104,8 @@ init context nonce =
       , teachers = Remote.Loading
       , drawer = Drawer.init "cover-drawer"
       , form = Form.init Spec.form |> Form.markClean
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
+      , formKeys = KlarApi.keys (nonce ++ "-form")
       , refused = Nothing
       }
     , Cmd.batch [ load context date, Ui.get context.settings "/api/timetable/teachers" Data.teachersDecoder GotTeachers ]
@@ -117,15 +120,6 @@ load context date =
 saving : Model -> Bool
 saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -192,36 +186,36 @@ update context msg model =
             case Dict.get lesson.id model.picks |> Maybe.andThen Select.value of
                 Just staff ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "PATCH"
+                                , path = "/api/lessons/" ++ String.fromInt lesson.id
+                                , body =
+                                    Just
+                                        (Encode.object
+                                            [ ( "lessonId", Encode.int lesson.id )
+                                            , ( "version", Encode.int lesson.version )
+                                            , ( "substituteId", Encode.int staff )
+                                            ]
+                                        )
+                                , decoder = Decode.succeed ()
+                                , toMsg = Assigned lesson.id
+                                }
+                                model.keys
                     in
-                    ( { model | keys = keys, assigning = Just lesson.id, refused = Nothing }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "PATCH"
-                        , path = "/api/lessons/" ++ String.fromInt lesson.id
-                        , key = key
-                        , body =
-                            Just
-                                (Encode.object
-                                    [ ( "lessonId", Encode.int lesson.id )
-                                    , ( "version", Encode.int lesson.version )
-                                    , ( "substituteId", Encode.int staff )
-                                    ]
-                                )
-                        , decoder = Decode.succeed ()
-                        , toMsg = Assigned lesson.id
-                        }
-                    , NoEffect
-                    )
+                    ( { model | keys = keys, assigning = Just lesson.id, refused = Nothing }, sending, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Assigned id result ->
+        Assigned id reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, assigning = Nothing }
+                    { model | keys = keys, assigning = Nothing }
 
                 locale =
                     Settings.locale context.settings
@@ -234,7 +228,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | refused = Just ( id, refusal locale failure ) }, load context model.date, unauthorized failure )
+                    ( { settled | refused = Just ( id, refusal locale failure ) }, load context model.date, Ui.ended result )
 
         Retry ->
             ( { model | data = Remote.refresh model.data, teachers = Remote.refresh model.teachers }
@@ -249,8 +243,11 @@ update context msg model =
 
                 day =
                     Date.fromIso model.date |> Maybe.map (\d -> ( d, d ))
+
+                ( keys, formKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | drawer = drawer, form = Form.init Spec.form |> Form.set Spec.fields.period day |> Form.markClean }
+            ( { model | drawer = drawer, keys = keys, formKeys = formKeys, form = Form.init Spec.form |> Form.set Spec.fields.period day |> Form.markClean }
             , Cmd.map DrawerMsg cmd
             , NoEffect
             )
@@ -285,36 +282,38 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                write r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/staff-absences"
-                        , key = key
-                        , body = Just (Spec.encode r.values)
-                        , decoder = Data.savedDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( formKeys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/staff-absences"
+                            , body = Just (Spec.encode r.values)
+                            , decoder = Data.savedDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.formKeys
             in
             if saving model then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map write attempt.request |> Maybe.withDefault Cmd.none ]
+                ( { model | form = attempt.state, formKeys = formKeys }
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, formKeys = formKeys }
 
                 locale =
                     Settings.locale context.settings
@@ -331,12 +330,12 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                    ( settled, Cmd.map FormMsg cmd, Ui.ended result )
 
 
 {-| Why the teacher could not take the lesson: a clash says each reason, any other refusal its message.
 -}
-refusal : Locale -> Api.Failure -> String
+refusal : Locale -> Remote.Problem -> String
 refusal locale failure =
     case TimetableChange.clashOf failure |> Maybe.map .clashes of
         Just (first :: rest) ->

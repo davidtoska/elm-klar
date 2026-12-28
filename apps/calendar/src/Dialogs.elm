@@ -1,4 +1,4 @@
-module Dialogs exposing (Model, Msg, apply, init, newCalendar, overlays, settingsOf, shortcuts, start, update)
+module Dialogs exposing (Model, Msg, apply, init, newCalendar, overlays, settingsOf, shortcuts, update)
 
 {-| The four dialogs of the signed-in shell: the event details, the event editor, the
 confirmation before a deletion and the calendar dialog. They open one another (details
@@ -20,7 +20,6 @@ import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote exposing (Problem)
 import Klar.Shortcut exposing (Shortcut)
 import Klar.Theme as Theme
-import Time
 
 
 type alias Model =
@@ -39,12 +38,12 @@ type Msg
     | Answered (Result Problem Event)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { details = Details.init
-    , quick = Quick.init
-    , confirm = DeleteConfirm.init
-    , settings = CalendarSettings.init
+    , quick = Quick.init seed
+    , confirm = DeleteConfirm.init seed
+    , settings = CalendarSettings.init seed
     }
 
 
@@ -60,13 +59,6 @@ newCalendar =
 settingsOf : CalendarEntry -> Msg
 settingsOf entry =
     SettingsMsg (CalendarSettings.OpenSettings entry)
-
-
-{-| The clock has been read: keys for writes are made from it.
--}
-start : Time.Posix -> Model -> Model
-start now model =
-    { model | quick = Quick.start now model.quick }
 
 
 {-| An answer to an invitation came back: the event on show is the new one.

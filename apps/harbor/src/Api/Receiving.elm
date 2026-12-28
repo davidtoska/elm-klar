@@ -4,10 +4,11 @@ module Api.Receiving exposing (Item, Line, Posted, itemsDecoder, receive, receiv
 purchase's `receive-lines` and the transfer's `receive`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 
 
 type alias Line =
@@ -83,43 +84,34 @@ text key =
 {-| `receive-lines`: the typed rows, the ids of the files staged on the purchase as evidence, the
 bin of the whole receipt and the note (a manager's reason above the tolerance).
 -}
-receive : (String -> String) -> String -> Item -> { rows : List Posted, evidence : List String, bin : String, note : String } -> (Result Failure Outcome -> msg) -> Cmd msg
+receive : (String -> String) -> String -> Item -> { rows : List Posted, evidence : List String, bin : String, note : String } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 receive scope key purchase input toMsg =
     let
         row r =
             E.object [ ( "line", E.string r.line ), ( "received", E.int r.received ), ( "damaged", E.int r.damaged ), ( "bin", E.string r.bin ) ]
 
-        body =
-            E.object
-                [ ( "id", E.string key )
-                , ( "action", E.string "receive-lines" )
-                , ( "revision", E.int purchase.revision )
-                , ( "fields"
-                  , E.object
-                        [ ( "lines", E.string (E.encode 0 (E.list row input.rows)) )
-                        , ( "evidence", E.string (E.encode 0 (E.list E.string input.evidence)) )
-                        , ( "bin", E.string input.bin )
-                        , ( "reason", E.string input.note )
-                        , ( "warehouse", E.string purchase.warehouse )
-                        ]
-                  )
-                ]
+        fields =
+            [ ( "lines", E.string (E.encode 0 (E.list row input.rows)) )
+            , ( "evidence", E.string (E.encode 0 (E.list E.string input.evidence)) )
+            , ( "bin", E.string input.bin )
+            , ( "reason", E.string input.note )
+            , ( "warehouse", E.string purchase.warehouse )
+            ]
     in
-    Api.command key (scope ("purchases/" ++ purchase.id ++ "/commands")) body Api.Records.outcomeDecoder toMsg
+    Api.repeatable key
+        (scope ("purchases/" ++ purchase.id ++ "/commands"))
+        [ ( "action", E.string "receive-lines" ), ( "revision", E.int purchase.revision ), ( "fields", E.object fields ) ]
+        Api.Records.outcomeDecoder
+        toMsg
 
 
-receiveTransfer : (String -> String) -> String -> String -> Item -> (Result Failure Outcome -> msg) -> Cmd msg
+receiveTransfer : (String -> String) -> String -> String -> Item -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 receiveTransfer scope key reason transfer toMsg =
-    let
-        body =
-            E.object
-                [ ( "id", E.string key )
-                , ( "action", E.string "receive" )
-                , ( "revision", E.int transfer.revision )
-                , ( "fields", E.object [ ( "reason", E.string reason ) ] )
-                ]
-    in
-    Api.command key (scope ("transfers/" ++ transfer.id ++ "/commands")) body Api.Records.outcomeDecoder toMsg
+    Api.repeatable key
+        (scope ("transfers/" ++ transfer.id ++ "/commands"))
+        [ ( "action", E.string "receive" ), ( "revision", E.int transfer.revision ), ( "fields", E.object [ ( "reason", E.string reason ) ] ) ]
+        Api.Records.outcomeDecoder
+        toMsg
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b

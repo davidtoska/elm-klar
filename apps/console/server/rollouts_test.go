@@ -273,7 +273,7 @@ func TestRolloutGuardPauses(t *testing.T) {
 	if st := ts.one(`SELECT paused_by_guard FROM rollouts WHERE id=?`, id); st != 0 {
 		t.Fatalf("the guard looked again within ten minutes")
 	}
-	notes := ts.count("notifications")
+	notes := ts.count("klar_notifications")
 	if err := stepRolloutGuard(db, testNow.Add(20*time.Minute), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestRolloutGuardPauses(t *testing.T) {
 	if err := db.QueryRow(`SELECT status,paused_by_guard FROM rollouts WHERE id=?`, id).Scan(&status, &guard); err != nil || status != "paused" || guard != 1 {
 		t.Fatalf("after the sweep: %s %d %v", status, guard, err)
 	}
-	if owner != 0 && ts.count("notifications") != notes+1 {
+	if owner != 0 && ts.count("klar_notifications") != notes+1 {
 		t.Errorf("no notification to the owner")
 	}
 	if ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='rollout.guardPause'`) != 1 {

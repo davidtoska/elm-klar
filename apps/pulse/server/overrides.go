@@ -3,8 +3,12 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Overrides (plan 3.2, 6.1): one person takes a stretch of a schedule. Invariant O1: two overrides of
@@ -175,8 +179,8 @@ func (c *Ctx) mayOverride(sc *scheduleData, userID int64, start, end time.Time, 
 }
 
 // notifyOverride tells the other people an override touches: the person who takes it and the person
-// who was scheduled, except the one who made it.
-func (c *Ctx) notifyOverride(sc *scheduleData, userID int64, start, end time.Time, verb string) error {
+// who was scheduled, except the one who made it. change is a code: created, changed or removed.
+func (c *Ctx) notifyOverride(sc *scheduleData, userID int64, start, end time.Time, change string) error {
 	who := map[int64]bool{userID: true}
 	for _, sp := range sc.final(start, end, false) {
 		if sp.UserID != 0 {
@@ -184,14 +188,9 @@ func (c *Ctx) notifyOverride(sc *scheduleData, userID int64, start, end time.Tim
 		}
 	}
 	delete(who, c.User.ID)
-	for id := range who {
-		if _, err := c.DB.Exec(`INSERT INTO notifications(user_id,kind,title,body,entity,entity_id,at) VALUES(?,?,?,?,?,?,?)`,
-			id, "oncall.override", c.Say("On-call change in "+sc.Name, "Endring i vaktplanen "+sc.Name),
-			c.User.Name+" "+verb+" "+stamp(start)+" - "+stamp(end), "schedule", fmtID(sc.ID), stamp(c.Now())); err != nil {
-			return err
-		}
-	}
-	return nil
+	return klar.Notify(c.DB, c.Now(), klar.Notification{Kind: "oncall.override", Entity: "schedule", EntityID: sc.ID,
+		Params: map[string]any{"schedule": sc.Name, "by": c.User.Name, "change": change, "from": start.UnixMilli(), "to": end.UnixMilli()}},
+		slices.Sorted(maps.Keys(who))...)
 }
 
 func (c *Ctx) scheduleOf(id int64) (*scheduleData, error) {
@@ -229,7 +228,7 @@ func (s *Server) createOverride(c *Ctx) (any, error) {
 		return nil, err
 	}
 	oid, _ := res.LastInsertId()
-	if err = c.notifyOverride(sc, b.UserID, start, end, "overrode"); err != nil {
+	if err = c.notifyOverride(sc, b.UserID, start, end, "created"); err != nil {
 		return nil, err
 	}
 	if err = c.Audit("oncall.override.create", "schedule", fmtID(id), "Override on "+sc.Name, map[string]any{"overrideId": oid, "userId": b.UserID}); err != nil {
@@ -283,7 +282,7 @@ func (s *Server) updateOverride(c *Ctx) (any, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, c.overrideConflict(id)
 	}
-	if err = c.notifyOverride(sc, b.UserID, start, end, "changed the override"); err != nil {
+	if err = c.notifyOverride(sc, b.UserID, start, end, "changed"); err != nil {
 		return nil, err
 	}
 	if err = c.Audit("oncall.override.update", "schedule", fmtID(old.ScheduleID), "Changed an override on "+sc.Name, map[string]any{"overrideId": id}); err != nil {
@@ -316,7 +315,7 @@ func (s *Server) deleteOverride(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`DELETE FROM overrides WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.notifyOverride(sc, old.userID, start, end, "removed the override"); err != nil {
+	if err = c.notifyOverride(sc, old.userID, start, end, "removed"); err != nil {
 		return nil, err
 	}
 	if err = c.Audit("oncall.override.delete", "schedule", fmtID(old.ScheduleID), "Removed an override on "+sc.Name, map[string]any{"overrideId": id}); err != nil {

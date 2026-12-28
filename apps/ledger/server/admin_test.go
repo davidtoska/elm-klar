@@ -121,6 +121,45 @@ func TestRolesSavedFromAnOldMatrixAreRefused(t *testing.T) {
 	}
 }
 
+// The matrix that is saved again after its answer was lost: said as before, and told in the log once. The
+// version comes back when a change is taken back, so a save must not be taken for the one before the change.
+func TestRolesSavedTwiceIsOneChange(t *testing.T) {
+	h := newHarness(t, 10)
+	matrix := func(sales bool, version string) map[string]any {
+		var out []map[string]any
+		for _, p := range h.get("admin", "/api/roles").items2("permissions") {
+			held := []any{}
+			for _, r := range p["roles"].([]any) {
+				if p["permission"] != "bank.read" || r != "sales" {
+					held = append(held, r)
+				}
+			}
+			if sales && p["permission"] == "bank.read" {
+				held = append(held, "sales")
+			}
+			out = append(out, map[string]any{"permission": p["permission"], "roles": held})
+		}
+		return map[string]any{"permissions": out, "version": version}
+	}
+	logged := func() int { return h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='role.update'`) }
+	old, start := h.get("admin", "/api/roles").str("version"), logged()
+	for range 2 {
+		if r := h.send("admin", "PUT", "/api/roles", matrix(true, old)); r.status != 200 || r.str("version") == old {
+			t.Fatalf("saved: %d %v", r.status, r.body)
+		}
+	}
+	if n := logged() - start; n != 1 {
+		t.Fatalf("%d changes in the log for one", n)
+	}
+	given := h.get("admin", "/api/roles").str("version")
+	if r := h.send("admin", "PUT", "/api/roles", matrix(false, given)); r.status != 200 || r.str("version") != old {
+		t.Fatalf("taken back: %d, version %q, first %q", r.status, r.str("version"), old)
+	}
+	if r := h.send("admin", "PUT", "/api/roles", matrix(true, old)); r.status != 200 || logged()-start != 3 {
+		t.Fatalf("given again: %d, %d changes", r.status, logged()-start)
+	}
+}
+
 func TestOwnPasswordChange(t *testing.T) {
 	h := newHarness(t, 10)
 	if r := h.send("sales", "POST", "/api/session/password", map[string]any{"current": "wrong", "new": "a-new-password-1"}); r.status != 422 || r.field("current") == "" {

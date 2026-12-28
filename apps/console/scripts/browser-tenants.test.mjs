@@ -92,7 +92,7 @@ test('saved views: an own view survives reload and a new sign-in; the three shar
   await page.wait(`document.querySelector('#tenants-views button[aria-haspopup=dialog]').textContent.includes('Only active')`, 'the new view active');
   let stored = [];
   for (let i = 0; i < 50 && !stored.some(v => v.name === 'Only active'); i++) {
-    stored = (await api(app.url, cookie, 'GET', '/api/saved-views/tenants')).body.own;
+    stored = (await api(app.url, cookie, 'GET', '/api/saved-views/tenants')).body.views;
     if (!stored.some(v => v.name === 'Only active')) await new Promise(r => setTimeout(r, 100));
   }
   assert.ok(stored.some(v => v.name === 'Only active'), 'the server keeps the own view');
@@ -114,6 +114,26 @@ test('saved views: an own view survives reload and a new sign-in; the three shar
   const own = rows.find(r => r.name === 'Only active');
   assert.ok(!own.shared && !own.locked && own.buttons > 2, 'the own view can be renamed and deleted');
   assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
+});
+
+test('the fixed views get their names in the new language while the page is open', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit('/tenants');
+  await settled('Tenants');
+  try {
+    await page.key('k', 2);
+    await page.wait(`!!document.querySelector('[role=dialog]') && document.activeElement?.tagName === 'INPUT'`, 'the palette');
+    await page.send('Input.insertText', { text: 'Switch to Norwegian' });
+    await page.wait(`document.querySelector('[role=dialog]').innerText.includes('Switch to Norwegian')`, 'the command');
+    await page.key('Enter');
+    await page.wait(`document.documentElement.lang === 'nb' || document.querySelector('h1').textContent.trim() !== 'Tenants'`, 'the page in Norwegian');
+    await openViews();
+    await page.wait(`Array.from(document.querySelectorAll('#tenants-views-popup .klar-truncate')).map(e => e.textContent).slice(0, 3).join() === 'Prøveperioder,Suspendert,Høyest MRR'`, 'the names in Norwegian');
+  } finally {
+    // the server and the browser both keep the choice
+    await api(app.url, cookie, 'PUT', '/api/preferences', { locale: 'en' });
+    await page.evaluate('localStorage.clear()');
+  }
 });
 
 test('bulk: select all matching, untick one, add a tag: every matching tenant but that one has it', { timeout: 180000 }, async () => {
@@ -392,4 +412,160 @@ test('console-r-9: a member without a bulk action has no boxes to tick', { timeo
   await go.as('kari');
   await go.open(`/tenants/${nordlys}/members`);
   assert.ok((await page.evaluate(boxes))[1] > 1, 'the Owner has them');
+});
+
+const INGRID = { email: 'ingrid@fjordbase.example', password: 'console-support-1' };
+const viewsOf = async who => (await api(app.url, who, 'GET', '/api/saved-views/tenants')).body.views;
+const listed = async () => { await openViews(); return page.evaluate(`document.querySelector('#tenants-views-popup').innerText`); };
+
+// Signs in on the sign-in page that is on the screen, without a new document.
+async function signInHere({ email, password }, name) {
+  await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
+  await fill(page, 'Email', email);
+  await fill(page, 'Password', password);
+  await page.key('Enter');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(name)}) && !document.querySelector('#sign-in')`, 'the shell with the name');
+}
+
+async function toTenants() {
+  await click(page, 'link', 'Tenants');
+  await settled('Tenants');
+}
+
+async function saveView(name) {
+  await openViews();
+  await press('Save current view');
+  await fill(page, 'Name of the view', name);
+  await page.key('Enter');
+  await page.wait(`document.querySelector('#tenants-views button[aria-haspopup=dialog]').textContent.includes(${JSON.stringify(name)})`, 'the new view active');
+}
+
+async function stored(who, names) {
+  for (let i = 0; i < 50 && (await viewsOf(who)).length !== names.length; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual((await viewsOf(who)).map(v => v.name), names);
+}
+
+// Stores one view for each of the two, made in the page itself so that it has the form the client writes.
+async function oneViewEach() {
+  const cookies = [];
+  for (const [user, name, view] of [[ASTRID, 'Astrid Lund', 'Astrids view'], [INGRID, 'Ingrid Solberg', 'Ingrids view']]) {
+    const own = await sessionCookie(app.url, user);
+    await api(app.url, own, 'PUT', '/api/saved-views/tenants', { views: [] });
+    await signedInAs(user, name);
+    await visit(ACTIVE_RULE);
+    await settled('Tenants');
+    await saveView(view);
+    await stored(own, [view]);
+    cookies.push(own);
+  }
+  return cookies;
+}
+
+async function ingridsViewsAreHerOwn([astrids, ingrids], added) {
+  const text = await listed();
+  assert.ok(text.includes('Ingrids view') && !text.includes('Astrids view'), text);
+  await page.key('Escape');
+  await saveView(added);
+  await stored(ingrids, ['Ingrids view', added]);
+  await stored(astrids, ['Astrids view']);
+}
+
+test('another person who signs in after a session that ended gets their own saved views, and saves only those', { timeout: 240000 }, async () => {
+  const cookies = await oneViewEach();
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await toTenants();
+  assert.ok((await listed()).includes('Astrids view'));
+  await page.key('Escape');
+  await page.send('Network.clearBrowserCookies');
+  await click(page, 'link', 'Invoices');
+  await see(page, 'Your session has ended');
+  await signInHere(INGRID, 'Ingrid Solberg');
+  await toTenants();
+  await ingridsViewsAreHerOwn(cookies, 'After the end');
+});
+
+// The page hears the first answer to this only when the test lets it go.
+const holdFirst = what => page.evaluate(`(() => {
+    window.__held = [];
+    const open = XMLHttpRequest.prototype.open, listen = XMLHttpRequest.prototype.addEventListener;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.asked = method + ' ' + url; return open.call(this, method, url, ...rest); };
+    let first = null;
+    XMLHttpRequest.prototype.addEventListener = function (type, heard, ...rest) {
+      return listen.call(this, type, type !== 'load' ? heard : event => {
+        if (String(this.asked).startsWith(${JSON.stringify(what)}) && (first ??= this) === this) window.__held.push(() => heard.call(this, event));
+        else heard.call(this, event);
+      }, ...rest);
+    };
+  })()`);
+const letGo = async () => {
+  await page.evaluate('window.__held.forEach(hear => hear())');
+  await frames(page);
+};
+
+test('an answer that was asked for before the sign-out does not reach the next person', { timeout: 240000 }, async () => {
+  const cookies = await oneViewEach();
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await holdFirst('GET /api/saved-views/tenants');
+  await click(page, 'link', 'Tenants');
+  await page.wait('window.__held.length === 1', 'the held answer');
+  await click(page, 'button', 'User menu');
+  await click(page, 'menuitem', 'Sign out');
+  await signInHere(INGRID, 'Ingrid Solberg');
+  await toTenants();
+  assert.ok((await listed()).includes('Ingrids view'));
+  await page.key('Escape');
+  await letGo();
+  await ingridsViewsAreHerOwn(cookies, 'After the sign-out');
+});
+
+test('a 401 of a session that ended does not end the next one of the same person', { timeout: 240000 }, async () => {
+  await oneViewEach();
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await holdFirst('GET /api/saved-views/tenants');
+  await page.send('Network.clearBrowserCookies');
+  await click(page, 'link', 'Tenants');
+  await see(page, 'Your session has ended');
+  await page.wait('window.__held.length === 1', 'the held 401');
+  await signInHere(ASTRID, 'Astrid Lund');
+  await letGo();
+  await toTenants();
+  assert.ok((await listed()).includes('Astrids view'));
+  await page.key('Escape');
+});
+
+test('the late answer to a sign-out does not throw out the one who has signed in since', { timeout: 240000 }, async () => {
+  for (const [next, name] of [[ASTRID, 'Astrid Lund'], [INGRID, 'Ingrid Solberg']]) {
+    await signedInAs(ASTRID, 'Astrid Lund');
+    await holdFirst('DELETE /api/session');
+    await click(page, 'button', 'User menu');
+    await click(page, 'menuitem', 'Sign out');
+    await page.wait('window.__held.length === 1', 'the held answer to the sign-out');
+    // the page hears that the session is over from another request first
+    await click(page, 'link', 'Tenants');
+    await see(page, 'Your session has ended');
+    await signInHere(next, name);
+    await letGo();
+    await toTenants();
+    assert.equal(await page.evaluate(`!!document.querySelector('input[type=password]')`), false, name + ' is still signed in');
+  }
+});
+
+test('an edit whose save was on its way when the session ended can be saved after the sign-in', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const tenant = (await api(app.url, cookie, 'GET', '/api/tenants?q=nordlys&pageSize=5')).body.items.find(t => t.slug === 'nordlys');
+  await visit(`/tenants/${tenant.id}/edit`);
+  await page.wait(`!!document.querySelector('#tenant-save')`, 'the form');
+  await fill(page, 'City', 'Nesodden');
+  await holdFirst('PUT /api/tenants/' + tenant.id);
+  await page.send('Network.clearBrowserCookies');
+  await page.evaluate(`document.querySelector('#tenant-save').click()`);
+  await page.wait('window.__held.length === 1', 'the held 401 of the save');
+  await page.wait(`document.body.innerText.includes('Your session has ended')`, 'the poll says that the session is over', 60000);
+  await signInHere(ASTRID, 'Astrid Lund');
+  await letGo();
+  await page.wait(`!!document.querySelector('#tenant-save')`, 'the form');
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('label')].find(l => l.textContent.trim().startsWith('City')).control.value`), 'Nesodden');
+  await page.evaluate(`document.querySelector('#tenant-save').click()`);
+  await page.wait(`location.pathname === '/tenants/${tenant.id}'`, 'the save');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/tenants/${tenant.id}`)).body.city, 'Nesodden');
 });

@@ -6,13 +6,14 @@ forms that are not submitted. Leaving the manager phase with forms open asks aga
 sends `force`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Review as Review exposing (CycleDetail, Participant)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -35,25 +36,30 @@ import Ui
 import Ui.Review as Texts
 
 
+{-| `asked` is the phase the question was about, and whether it was to be left with unfinished forms, as they
+were when the dialog was opened. The server moves on from that phase only, so a page that is behind never
+skips one, and "try again" is the same write.
+-}
 type alias Model =
     { id : Int
     , detail : Remote CycleDetail
     , list : ServerList.State Int Participant
     , dialog : ConfirmDialog.State
     , notice : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , asked : { from : String, force : Bool }
     }
 
 
 type Msg
-    = Got (Result Failure CycleDetail)
+    = Got (Result Remote.Problem CycleDetail)
     | ListMsg (ServerList.Msg Participant)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Participant))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Participant))
     | OpenAdvance
     | DialogMsg ConfirmDialog.Msg
     | ConfirmAdvance
     | CloseAdvance
-    | Advanced (Result Failure Review.Cycle)
+    | Advanced (KlarApi.Reply Review.Cycle)
     | Retry
     | NoOp
 
@@ -70,7 +76,8 @@ init ctx id =
             , list = step.state
             , dialog = ConfirmDialog.init "review-advance-dialog"
             , notice = Nothing
-            , writes = Api.noWrites
+            , keys = Context.keys ctx "cycle"
+            , asked = { from = "", force = False }
             }
     in
     ( model
@@ -104,29 +111,29 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | detail = Ui.settle model.detail result }, Cmd.none, ended result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, ended result )
 
         ListMsg inner ->
             follow ctx model (ServerList.update inner model.list)
 
         Answered request result ->
-            case result of
-                Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, [ SessionEnded ] )
+            if Ui.expired result then
+                ( model, Cmd.none, [ SessionEnded ] )
 
-                    else
-                        follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
-
-                Ok answer ->
-                    follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+            else
+                follow ctx model (ServerList.update (ServerList.got request result) model.list)
 
         OpenAdvance ->
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open "advance-cycle" model.dialog
+
+                asked =
+                    Remote.toMaybe model.detail
+                        |> Maybe.map (\detail -> { from = detail.cycle.status, force = needsForce detail })
+                        |> Maybe.withDefault model.asked
             in
-            ( { model | dialog = dialog, notice = Nothing }, Cmd.map DialogMsg cmd, [] )
+            ( { model | dialog = dialog, notice = Nothing, asked = asked }, Cmd.map DialogMsg cmd, [] )
 
         DialogMsg inner ->
             let
@@ -144,30 +151,32 @@ update ctx msg model =
                     ( dialog, cmd ) =
                         ConfirmDialog.close model.dialog
                 in
-                ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, [] )
+                -- after a failure the cycle may have moved on all the same
+                ( { model | dialog = dialog }, Cmd.batch [ Cmd.map DialogMsg cmd, load ctx model.id ], [] )
 
         ConfirmAdvance ->
             case Remote.toMaybe model.detail of
-                Just detail ->
+                Just _ ->
                     let
                         payload =
-                            E.object [ ( "force", E.bool (needsForce detail) ) ]
+                            E.object [ ( "force", E.bool model.asked.force ), ( "from", E.string model.asked.from ) ]
 
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed "advance" payload model.writes
+                        ( keys, cmd ) =
+                            Api.write (Ui.lang ctx)
+                                { method = "POST", url = "/api/review-cycles/" ++ String.fromInt model.id ++ "/advance", body = Just payload }
+                                Review.cycleDecoder
+                                Advanced
+                                model.keys
                     in
-                    ( { model | writes = writes, dialog = ConfirmDialog.setBusy model.dialog }
-                    , Api.send (Ui.lang ctx) "POST" ("/api/review-cycles/" ++ String.fromInt model.id ++ "/advance") key payload Review.cycleDecoder Advanced
-                    , []
-                    )
+                    ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Advanced result ->
+        Advanced reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok _ ->
@@ -186,13 +195,13 @@ update ctx msg model =
                             else
                                 Cmd.none
                     in
-                    ( { model | writes = writes, dialog = dialog, detail = Remote.refresh model.detail, list = step.state }
+                    ( { model | keys = keys, dialog = dialog, detail = Remote.refresh model.detail, list = step.state }
                     , Cmd.batch [ Cmd.map DialogMsg cmd, focus, load ctx model.id, Cmd.map ListMsg step.cmd, Cmd.batch (List.map (fetch ctx model.id) step.requests) ]
                     , [ RefreshPages [ "review" ] ]
                     )
 
                 Err failure ->
-                    ( { model | writes = writes, dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none, ended result )
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed failure model.dialog }, Cmd.none, ended result )
 
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, load ctx model.id, [] )
@@ -201,7 +210,7 @@ update ctx msg model =
             ( model, Cmd.none, [] )
 
 
-ended : Result Failure a -> List Out
+ended : Result Remote.Problem a -> List Out
 ended result =
     if Ui.expired result then
         [ SessionEnded ]

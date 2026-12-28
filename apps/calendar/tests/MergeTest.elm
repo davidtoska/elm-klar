@@ -70,7 +70,7 @@ draft : EventEdit.Model
 draft =
     let
         init =
-            EventEdit.init
+            EventEdit.init "seed"
     in
     { init
         | base = Remote.Loaded stored

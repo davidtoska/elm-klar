@@ -13,13 +13,14 @@ and text, a drawer for one row (the fields that changed as a diff, the raw detai
 CSV of the same filters.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Api.Admin as Wire exposing (AuditRow)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Text
 import CopyReports as Reports
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Date as Date
@@ -62,7 +63,7 @@ type Msg
     | ActionMsg (Select.Msg String)
     | From DatePicker.Msg
     | To DatePicker.Msg
-    | Got Int (Result Failure (Page AuditRow))
+    | Got Int (Result Remote.Problem (Page AuditRow))
     | Reload
     | Open AuditRow
     | DrawerMsg Drawer.Msg
@@ -83,7 +84,7 @@ entities =
 
 actions : List String
 actions =
-    [ "create", "update", "delete", "restore", "purge", "triage", "import", "export.csv", "board.override" ]
+    [ "create", "update", "delete", "restore", "purge", "triage", "import", "export.csv", "board.override", "preferences.update" ]
 
 
 init : ( Model, Cmd Msg )
@@ -221,11 +222,11 @@ update _ msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | rows = Remote.settle model.rows (Result.mapError Api.failureProblem result) }
+                ( { model | rows = Remote.settle model.rows result }
                 , Cmd.none
                 , case result of
-                    Err failure ->
-                        if failure.status == 401 then
+                    Err problem ->
+                        if KlarApi.sessionEnded problem then
                             [ SessionEnded ]
 
                         else
@@ -395,7 +396,7 @@ drawerBody ctx model row =
             Wire.changesOf row.detail
 
         diff =
-            Diff.fields (List.map (\c -> { label = Copy.fieldName l c.field, before = Just c.from, after = Just c.to }) changes)
+            Diff.fields (List.map (\c -> { label = Text.changedField l c.field, before = Just (Text.changedValue l c.field c.from), after = Just (Text.changedValue l c.field c.to) }) changes)
     in
     [ Layout.stack [ Layout.gap 4 ]
         [ DescriptionList.view [ DescriptionList.settings ctx.settings ]

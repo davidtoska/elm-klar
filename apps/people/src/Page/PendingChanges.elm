@@ -5,7 +5,7 @@ the edit form (S27). The server lists only what the viewer may see; with nothing
 no card. Whoever sent it can withdraw it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Change as Change exposing (Request)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -13,6 +13,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
@@ -24,21 +25,21 @@ import Ui.Change
 
 
 type alias Model =
-    { items : Remote (List Request), busy : Maybe Int, notice : Maybe ( Theme.Tone, String ), writes : Api.Writes }
+    { items : Remote (List Request), busy : Maybe Int, notice : Maybe ( Theme.Tone, String ), keys : KlarApi.Keys }
 
 
 type Msg
-    = Got (Result Failure (List Request))
+    = Got (Result Remote.Problem (List Request))
     | Retry
     | Withdraw Int
-    | Withdrawn (Result Failure ())
+    | Withdrawn (KlarApi.Reply ())
     | DismissNotice
     | NoOp
 
 
-init : Model
-init =
-    { items = Remote.Loading, busy = Nothing, notice = Nothing, writes = Api.noWrites }
+init : Context -> Model
+init ctx =
+    { items = Remote.Loading, busy = Nothing, notice = Nothing, keys = Context.keys ctx "pending" }
 
 
 {-| Something was decided elsewhere: ask again and keep what is shown.
@@ -62,7 +63,7 @@ update : Context -> Int -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx employee msg model =
     case msg of
         Got result ->
-            ( { model | items = Ui.settle model.items result }, Cmd.none, Ui.expired result )
+            ( { model | items = Remote.settle model.items result }, Cmd.none, Ui.expired result )
 
         Retry ->
             ( { model | items = Remote.Loading }, load ctx employee, False )
@@ -73,22 +74,28 @@ update ctx employee msg model =
 
             else
                 let
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed ("withdraw" ++ String.fromInt id) (E.object []) model.writes
+                    -- a proposal that is withdrawn never comes back; a new one has another id
+                    ( keys, cmd ) =
+                        Api.write (Ui.lang ctx)
+                            { method = "POST", url = "/api/change-requests/" ++ String.fromInt id ++ "/cancel", body = Just (E.object []) }
+                            (D.succeed ())
+                            Withdrawn
+                            model.keys
                 in
-                ( { model | busy = Just id, writes = writes, notice = Nothing }
-                , Api.send (Ui.lang ctx) "POST" ("/api/change-requests/" ++ String.fromInt id ++ "/cancel") key (E.object []) (D.succeed ()) Withdrawn
-                , False
-                )
+                ( { model | busy = Just id, keys = keys, notice = Nothing }, cmd, False )
 
-        Withdrawn result ->
+        Withdrawn reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             ( { model
                 | busy = Nothing
-                , writes = Api.settleWrite result model.writes
+                , keys = keys
                 , notice =
                     case result of
                         Err failure ->
-                            Just ( Theme.Danger, failure.message )
+                            Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure )
 
                         Ok () ->
                             Just ( Theme.Success, Ui.pick ctx "Endringen er trukket tilbake." "The change is withdrawn." )

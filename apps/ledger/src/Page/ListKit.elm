@@ -1,27 +1,29 @@
-module Page.ListKit exposing (answered, choice, daysOf, follow, followRule, frame, link, newButton, newDays, newPeriod, queryOfView, searchFrom, searchTo, showDays)
+module Page.ListKit exposing (answered, choice, daysOf, exportUrl, follow, followRule, frame, link, newButton, newDays, newPeriod, queryOfView, searchFrom, searchTo, showDays)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
 -}
 
-import Api
-import Api.Json
 import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Remote as Remote
 import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
 import Klar.Table as Table
 import Route exposing (Route)
+import Transport
 import Ui exposing (Effect(..))
 import Url
+import Url.Builder
 
 
 {-| Turn a step of the list into a command and, when the step asks the server, into the
@@ -33,7 +35,7 @@ follow :
     , params : List ( String, String )
     , decoder : Decoder row
     , toList : ServerList.Msg row -> msg
-    , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+    , toAnswer : ServerList.Request -> Result Remote.Problem (ServerList.Answer row) -> msg
     }
     -> ServerList.Step Int row
     -> ( ServerList.State Int row, Cmd msg, Effect )
@@ -50,7 +52,7 @@ followRule :
     , params : List ( String, String )
     , decoder : Decoder row
     , toList : ServerList.Msg row -> msg
-    , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+    , toAnswer : ServerList.Request -> Result Remote.Problem (ServerList.Answer row) -> msg
     }
     -> ServerList.Step Int row
     -> ( ServerList.State Int row, Cmd msg, Effect )
@@ -66,7 +68,7 @@ followIn :
         , params : List ( String, String )
         , decoder : Decoder row
         , toList : ServerList.Msg row -> msg
-        , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+        , toAnswer : ServerList.Request -> Result Remote.Problem (ServerList.Answer row) -> msg
         }
     -> ServerList.Step Int row
     -> ( ServerList.State Int row, Cmd msg, Effect )
@@ -76,14 +78,12 @@ followIn inAddress config step =
         (Cmd.map config.toList step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { method = "GET"
-                        , path = Api.listUrlWith config.path config.params request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Api.Json.answer config.decoder
-                        , toMsg = config.toAnswer request
-                        }
+                    Transport.sendPlain
+                        (KlarApi.get
+                            ("/api/" ++ config.path ++ Url.Builder.toQuery (KlarApi.listParams (\_ -> own config.params) request))
+                            (KlarApi.pageDecoder config.decoder)
+                        )
+                        (config.toAnswer request)
                 )
                 step.requests
         )
@@ -95,17 +95,33 @@ followIn inAddress config step =
     )
 
 
+{-| The page's own filters as parameters; an empty one is not sent.
+-}
+own : List ( String, String ) -> List Url.Builder.QueryParameter
+own params =
+    params
+        |> List.filter (\( _, value ) -> value /= "")
+        |> List.map (\( name, value ) -> Url.Builder.string name value)
+
+
+{-| The CSV of the list as it is: the same filters, search and order as on the screen, no page.
+-}
+exportUrl : String -> List ( String, String ) -> ServerList.State Int row -> String
+exportUrl path params list =
+    "/api/" ++ path ++ "/export.csv" ++ Url.Builder.toQuery (own params ++ KlarApi.queryParams (ServerList.query list))
+
+
 queryOf : List ( String, String ) -> String -> String
 queryOf params list =
     let
-        own =
+        pageOwn =
             params
                 |> List.filter (\( _, value ) -> value /= "")
                 |> List.map (\( name, value ) -> name ++ "=" ++ value)
                 |> String.join "&"
 
         joined =
-            [ list, own ] |> List.filter (not << String.isEmpty) |> String.join "&"
+            [ list, pageOwn ] |> List.filter (not << String.isEmpty) |> String.join "&"
     in
     if String.isEmpty joined then
         ""
@@ -232,20 +248,20 @@ pairs text =
 -}
 answered :
     ServerList.Request
-    -> Result Api.Failure (ServerList.Answer row)
+    -> Result Remote.Problem (ServerList.Answer row)
     -> ServerList.State Int row
     -> Maybe (ServerList.Step Int row)
 answered request result state =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Nothing
 
             else
-                Just (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) state)
+                Just (ServerList.update (ServerList.got request result) state)
 
-        Ok answer ->
-            Just (ServerList.update (ServerList.got request (Ok answer)) state)
+        Ok _ ->
+            Just (ServerList.update (ServerList.got request result) state)
 
 
 link : Settings -> Route -> String -> Html msg

@@ -15,6 +15,7 @@ import Copy.Roles as RoleTexts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
@@ -35,6 +36,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 import Ui
 
 
@@ -52,12 +54,12 @@ type alias Model =
     , busy : Bool
     , conflict : Conflict.State Staff
     , toggled : Maybe Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure StaffData)
+    = Got (Result Remote.Problem StaffData)
     | Retry
     | TableMsg Table.Msg
     | MatrixMsg PermissionMatrix.Msg
@@ -71,9 +73,9 @@ type Msg
     | RoleMsg (Select.Msg String)
     | ConflictMsg Conflict.Msg
     | Submit
-    | Saved Bool (Result Api.Failure Staff)
+    | Saved Bool (KlarApi.Reply Staff)
     | Toggle Staff
-    | Toggled Bool (Result Api.Failure Staff)
+    | Toggled Bool (KlarApi.Reply Staff)
 
 
 init : Model
@@ -91,35 +93,27 @@ init =
     , busy = False
     , conflict = Conflict.init "staff-conflict"
     , toggled = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
 fetch : Context -> Cmd Msg
 fetch context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/staff"
-        , key = ""
-        , body = Nothing
-        , decoder = Admin.staffDataDecoder
-        , toMsg = Got
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/staff" Admin.staffDataDecoder) Got
 
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
 enter context model =
-    ( { model | data = Remote.refresh model.data, keys = Api.initKeys }, fetch context, [] )
+    ( { model | data = Remote.refresh model.data, keys = KlarApi.keys "" }, fetch context, [] )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 type alias Draft =
@@ -163,11 +157,11 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { model | data = Remote.settle model.data (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                        ( { model | data = Remote.settle model.data (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | data = Remote.refresh model.data }, fetch context, [] )
@@ -193,6 +187,7 @@ update context msg model =
             in
             ( { model
                 | dialog = dialog
+                , keys = KlarApi.keys ""
                 , editing = Nothing
                 , name = ""
                 , email = ""
@@ -277,9 +272,6 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
-
                     role =
                         Maybe.withDefault "viewer" (Select.value model.role)
 
@@ -301,24 +293,22 @@ update context msg model =
                                     , ( "password", Encode.string (PasswordInput.value model.password) )
                                     ]
                                 )
+
+                    ( keys, request ) =
+                        Context.write context { method = method, url = path, body = Just payload } Admin.staffDecoder model.keys
                 in
                 ( { model | busy = True, keys = keys, errors = Dict.empty }
-                , Api.request
-                    { locale = locale
-                    , method = method
-                    , path = path
-                    , key = key
-                    , body = Just payload
-                    , decoder = Admin.staffDecoder
-                    , toMsg = Saved (model.editing == Nothing)
-                    }
+                , Transport.send locale request (Saved (model.editing == Nothing))
                 , []
                 )
 
-        Saved created result ->
+        Saved created reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Ok _ ->
@@ -340,60 +330,54 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, Context.refused (List.map (\field -> ( field, "staff-" ++ field )) [ "name", "email", "role", "password" ]) failure )
+                    if Remote.kind failure == Remote.validation then
+                        ( { settled | errors = KlarApi.fields failure }, Cmd.none, Context.refused locale (List.map (\field -> ( field, "staff-" ++ field )) [ "name", "email", "role", "password" ]) failure )
 
-                    else if failure.code == "conflict" then
+                    else if KlarApi.code failure == "conflict" then
                         case ( model.editing, Api.changedMeanwhile Admin.staffDecoder failure ) of
                             ( Just base, Just latest ) ->
                                 if Conflict.nothingNew (subject locale) base latest then
                                     update context Submit { settled | editing = Just latest }
 
                                 else
-                                    ( { settled | conflict = Conflict.open base latest failure.message settled.conflict, data = Remote.refresh settled.data }
+                                    ( { settled | conflict = Conflict.open base latest (Api.message locale failure) settled.conflict, data = Remote.refresh settled.data }
                                     , fetch context
                                     , [ FocusOn "staff-conflict" ]
                                     )
 
                             _ ->
-                                ( settled, Cmd.none, failed failure )
+                                ( settled, Cmd.none, failed locale failure )
 
-                    else if failure.status == 409 then
-                        ( { settled | errors = Dict.singleton "role" failure.message, data = Remote.refresh settled.data }, fetch context, [ FocusOn "staff-role" ] )
+                    else if Remote.kind failure == Remote.conflict then
+                        ( { settled | errors = Dict.singleton "role" (Api.message locale failure), data = Remote.refresh settled.data }, fetch context, [ FocusOn "staff-role" ] )
 
                     else
-                        ( settled, Cmd.none, failed failure )
+                        ( settled, Cmd.none, failed locale failure )
 
         Toggle person ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                tail =
+                    if person.active then
+                        "/deactivate"
+
+                    else
+                        "/reactivate"
+
+                ( keys, request ) =
+                    Context.writeAnew context { method = "POST", url = "/api/staff/" ++ String.fromInt person.id ++ tail, body = Just (Encode.object []) } Admin.staffDecoder model.keys
             in
             ( { model | keys = keys }
-            , Api.request
-                { locale = locale
-                , method = "POST"
-                , path =
-                    "/api/staff/"
-                        ++ String.fromInt person.id
-                        ++ (if person.active then
-                                "/deactivate"
-
-                            else
-                                "/reactivate"
-                           )
-                , key = key
-                , body = Just (Encode.object [])
-                , decoder = Admin.staffDecoder
-                , toMsg = Toggled person.active
-                }
+            , Transport.send locale request (Toggled person.active)
             , []
             )
 
-        Toggled wasActive result ->
+        Toggled wasActive reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok person ->
@@ -410,7 +394,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
 
 canManage : Context -> Bool

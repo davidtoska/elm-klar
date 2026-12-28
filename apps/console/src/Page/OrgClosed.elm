@@ -14,6 +14,7 @@ import Copy.Change as Texts
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -27,6 +28,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Time
+import Transport
 import Ui
 
 
@@ -41,20 +43,20 @@ type alias Model =
     { tenant : Int
     , info : Remote Info
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotInfo Int (Result Api.Failure Info)
+    = GotInfo Int (Result Remote.Problem Info)
     | Retry
     | Restore
-    | Restored (Result Api.Failure ())
+    | Restored (KlarApi.Reply ())
 
 
 init : Model
 init =
-    { tenant = 0, info = Remote.NotAsked, busy = False, keys = Api.initKeys }
+    { tenant = 0, info = Remote.NotAsked, busy = False, keys = KlarApi.keys "" }
 
 
 infoDecoder : Decoder Info
@@ -77,7 +79,7 @@ enter context model =
 
                     else
                         Remote.Loading
-                , keys = Api.initKeys
+                , keys = KlarApi.keys ""
               }
             , fetch context tenant
             , []
@@ -89,15 +91,7 @@ enter context model =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context tenant =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/tenants/" ++ String.fromInt tenant
-        , key = ""
-        , body = Nothing
-        , decoder = infoDecoder
-        , toMsg = GotInfo tenant
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/tenants/" ++ String.fromInt tenant) infoDecoder) (GotInfo tenant)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -113,11 +107,11 @@ update context msg model =
                         ( { model | info = Remote.Loaded info }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | info = Remote.settle model.info (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | info = Remote.settle model.info (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | info = Remote.Loading }, fetch context model.tenant, [] )
@@ -128,26 +122,27 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = "/api/tenants/" ++ String.fromInt model.tenant ++ "/restore"
+                            , body = Just (Encode.object [])
+                            }
+                            (Decode.succeed ())
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "POST"
-                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/restore"
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = Decode.succeed ()
-                    , toMsg = Restored
-                    }
+                , Transport.send (Settings.locale context.settings) request Restored
                 , []
                 )
 
-        Restored result ->
+        Restored reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
@@ -155,11 +150,11 @@ update context msg model =
                     ( settled, Navigation.load "/", [] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message (Settings.locale context.settings) failure) ] )
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }

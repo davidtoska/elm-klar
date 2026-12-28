@@ -4,12 +4,14 @@ module Api.Round exposing (Applied, Line, Round, Rounds, Sheet, Sheets, Total, a
 An amount is `Money` in the currency of its line.
 -}
 
-import Api exposing (Failure, andMap)
+import Api exposing (andMap)
 import Api.Leave as Leave
 import Dict
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Money as Money exposing (Currency, Money)
+import Klar.Remote as Remote
 
 
 type alias Round =
@@ -18,6 +20,7 @@ type alias Round =
     , effectiveDate : String
     , budgetBp : Int
     , status : String
+    , version : Int
     , createdByName : String
     , people : Int
     , changed : Int
@@ -118,6 +121,7 @@ decoder =
         |> andMap (D.field "effectiveDate" D.string)
         |> andMap (D.field "budgetBp" D.int)
         |> andMap (D.field "status" D.string)
+        |> andMap (D.field "version" D.int)
         |> andMap (D.field "createdByName" D.string)
         |> andMap (D.field "people" D.int)
         |> andMap (D.field "changed" D.int)
@@ -195,9 +199,9 @@ linesBody versionOf lines =
 
 {-| The cells a 422 names: place in the request, field and message.
 -}
-problems : Failure -> List ( Int, String, String )
+problems : Remote.Problem -> List ( Int, String, String )
 problems failure =
-    Dict.toList failure.fields
+    Dict.toList (KlarApi.fields failure)
         |> List.filterMap
             (\( key, message ) ->
                 case String.split "." key of

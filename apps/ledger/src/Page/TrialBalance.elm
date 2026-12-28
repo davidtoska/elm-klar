@@ -7,7 +7,6 @@ in the address (`/reports/trial-balance?from=2026-01-01&to=2026-12-31`). `/print
 is the same figures as a plain table without the shell.
 -}
 
-import Api
 import Api.Statements exposing (Trial, TrialRow)
 import Copy.Statements as S
 import Html exposing (Html)
@@ -40,7 +39,7 @@ type alias Model =
 
 
 type Msg
-    = Got Params (Result Api.Failure Trial)
+    = Got Params (Result Remote.Problem Trial)
     | RangeMsg DateRangePicker.Msg
     | TableMsg Table.Msg
     | Reload
@@ -110,7 +109,7 @@ update msg model =
             )
 
 
-answered : Result Api.Failure Trial -> Model -> ( Model, Cmd Msg, Effect )
+answered : Result Remote.Problem Trial -> Model -> ( Model, Cmd Msg, Effect )
 answered result model =
     let
         ( trial, effect ) =

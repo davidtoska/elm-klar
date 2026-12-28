@@ -5,6 +5,7 @@ module Ui exposing
     , count
     , day
     , expired
+    , explain
     , focusFirst
     , formatAmount
     , landing
@@ -14,23 +15,22 @@ module Ui exposing
     , pick
     , restricted
     , roleLabel
-    , settle
     , statCard
     , statusTone
     , t
     )
 
-{-| View helpers several pages share: texts, the failure mapping, status tones and
+{-| View helpers several pages share: texts, the words of a refusal, status tones and
 the page frame of the pages that stand outside the shell.
 -}
 
-import Api exposing (Failure)
 import Context exposing (Context)
 import Copy.Permission as Permission
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
@@ -145,9 +145,11 @@ focusFirst done fields errors =
         |> Maybe.withDefault Cmd.none
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle old result =
-    Remote.settle old (Result.mapError Api.toProblem result)
+{-| A refusal as one line, for a notice: what the server said, else what Klar says of the kind.
+-}
+explain : Locale -> Remote.Problem -> String
+explain locale problem =
+    Remote.detail locale problem |> Maybe.withDefault (Remote.title locale problem)
 
 
 {-| The body of a card from one remote answer: the skeleton, the failure with its own retry,
@@ -160,11 +162,11 @@ block ctx retry id remote content =
 
 {-| A 401 on any request means the session ended.
 -}
-expired : Result Failure a -> Bool
+expired : Result Remote.Problem a -> Bool
 expired result =
     case result of
-        Err failure ->
-            failure.status == 401
+        Err problem ->
+            KlarApi.sessionEnded problem
 
         Ok _ ->
             False

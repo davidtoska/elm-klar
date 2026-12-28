@@ -4,7 +4,6 @@ module Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), addressOf, attr
 files, and what is put aside for a purchase that is not on screen.
 -}
 
-import Api exposing (Failure)
 import Api.Receiving exposing (Item, Posted)
 import Context exposing (Context)
 import Copy.Receiving as T
@@ -22,6 +21,7 @@ import Klar.UploadQueue as UploadQueue
 import Narrowed
 import Scan
 import Url.Builder
+import Wish exposing (Wish)
 
 
 type alias Row =
@@ -39,7 +39,7 @@ type alias Row =
 type UpState
     = Sending
     | Staged String
-    | UpFailed Failure
+    | UpFailed Remote.Problem
 
 
 type alias Up =
@@ -57,6 +57,7 @@ type alias Desk =
     , bin : Autocomplete.State String
     , note : String
     , uploads : List Up
+    , wish : Wish
     }
 
 
@@ -154,7 +155,7 @@ toUpload up =
                     UploadQueue.completed
 
                 UpFailed failure ->
-                    UploadQueue.failed (Api.failureProblem failure)
+                    UploadQueue.failed failure
             )
 
 

@@ -9,7 +9,6 @@ import Context exposing (Context)
 import Copy
 import Copy.Employee as C
 import Copy.Labels as Labels
-import Copy.Leave as L
 import Html exposing (Html)
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList

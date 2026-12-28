@@ -17,7 +17,7 @@ the bulk edit of the ticked rows. The list is in the address; the filters are th
 one-parameter-per-field filters (`Api.Issues.ruleParams`).
 -}
 
-import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
+import Api exposing (Issue, Page, Project, ProjectDetail, Sprint, User)
 import Api.Bulk as Bulk
 import Api.Issues exposing (Summary)
 import Api.Releases
@@ -33,6 +33,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.EmptyState as EmptyState
@@ -97,7 +98,6 @@ initFor kind ctx =
             { kind = kind
             , viewRecords = []
             , views = Remote.Loading
-            , viewSeq = 0
             , list = named
             , projects = Remote.Loading
             , users = []
@@ -107,10 +107,10 @@ initFor kind ctx =
             , asked = []
             , summary = Remote.NotAsked
             , summaryGeneration = 0
-            , bulk = BulkEdit.init (ctx.keySeed ++ "-bulk-")
+            , bulk = BulkEdit.init (ctx.keySeed ++ "bulk")
             , toasts = Toast.init (listId kind ++ "-toasts")
             , undo = Nothing
-            , seq = 0
+            , keys = KlarApi.keys (ctx.keySeed ++ "list")
             }
 
         ( next, cmd, outs ) =
@@ -144,17 +144,14 @@ follow ctx model0 step =
         Just views ->
             -- The person saved, renamed, shared or deleted a view: send each change, then read them again.
             let
-                changes =
-                    SavedViews.changes (ServerList.savedViews model0.list) views
+                send change ( from, cmds ) =
+                    Views.applyChange (scopeOf model.kind) model.viewRecords change ViewSaved ViewRemoved from
+                        |> Tuple.mapSecond (\write -> write :: cmds)
 
-                base =
-                    ctx.keySeed ++ "views" ++ String.fromInt model.viewSeq
+                ( sent, writes ) =
+                    List.foldl send ( model, [] ) (SavedViews.changes (ServerList.savedViews model0.list) views)
             in
-            ( { model | viewSeq = model.viewSeq + 1 }
-            , Cmd.batch
-                (cmd :: List.map (\change -> Views.applyChange base (scopeOf model.kind) model.viewRecords change ViewSaved) changes)
-            , outs
-            )
+            ( sent, Cmd.batch (cmd :: writes), outs )
 
         Nothing ->
             ( model, cmd, outs )
@@ -275,12 +272,12 @@ update ctx msg model0 =
 
         Got request result ->
             case result of
-                Err failure ->
-                    if failure.status == 401 then
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        deliver ctx model request (Err (Api.toProblem failure))
+                        deliver ctx model request (Err problem)
 
                 Ok page ->
                     deliver ctx model request (Ok { rows = page.items, total = Just page.total })
@@ -290,12 +287,12 @@ update ctx msg model0 =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | summary = Remote.settle model.summary (Result.mapError Api.toProblem result) }, Cmd.none, endedBy result )
+                ( { model | summary = Remote.settle model.summary result }, Cmd.none, endedBy result )
 
         ProjectsReply result ->
             let
                 ( next, cmd ) =
-                    ensureScoped ctx { model | projects = Remote.settle model.projects (Result.mapError Api.toProblem result) }
+                    ensureScoped ctx { model | projects = Remote.settle model.projects result }
             in
             ( next, cmd, endedBy result )
 
@@ -307,24 +304,24 @@ update ctx msg model0 =
                 Ok detail ->
                     scopedArrived ctx { model | details = Dict.insert key detail model.details }
 
-                Err failure ->
-                    ( model, Cmd.none, endedBy (Err failure) )
+                Err problem ->
+                    ( model, Cmd.none, endedBy (Err problem) )
 
         SprintsReply key result ->
             case result of
                 Ok page ->
                     scopedArrived ctx { model | sprints = Dict.insert key page.items model.sprints }
 
-                Err failure ->
-                    ( model, Cmd.none, endedBy (Err failure) )
+                Err problem ->
+                    ( model, Cmd.none, endedBy (Err problem) )
 
         ReleasesReply key result ->
             case result of
                 Ok releases ->
                     scopedArrived ctx { model | releases = Dict.insert key releases model.releases }
 
-                Err failure ->
-                    ( model, Cmd.none, endedBy (Err failure) )
+                Err problem ->
+                    ( model, Cmd.none, endedBy (Err problem) )
 
         OpenBulk field ->
             case ServerList.target Ids.int model.list |> Maybe.andThen (openingOf ctx model field) of
@@ -419,88 +416,70 @@ update ctx msg model0 =
         UndoNow ->
             case model.undo of
                 Just (UndoBulk operation) ->
-                    ( { model | undo = Nothing, seq = model.seq + 1, toasts = Toast.dismiss "undo" model.toasts }
-                    , Bulk.undo (ctx.keySeed ++ "undo-" ++ String.fromInt model.seq) operation UndoneBulk
-                    , []
-                    )
+                    { model | undo = Nothing, toasts = Toast.dismiss "undo" model.toasts }
+                        |> Bulk.undo operation UndoneBulk
+                        |> quiet
 
                 Just (UndoDelete id _) ->
-                    ( { model | undo = Nothing, seq = model.seq + 1, toasts = Toast.dismiss "undo" model.toasts }
-                    , Bulk.restoreIssue id (ctx.keySeed ++ "restore-" ++ String.fromInt model.seq) Restored
-                    , []
-                    )
+                    { model | undo = Nothing, toasts = Toast.dismiss "undo" model.toasts }
+                        |> Bulk.restoreIssue id Restored
+                        |> quiet
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        UndoneBulk (Ok undone) ->
-            let
-                l =
-                    Settings.locale ctx.settings
+        UndoneBulk reply ->
+            answered ctx reply model <|
+                \undone settled ->
+                    let
+                        l =
+                            Settings.locale ctx.settings
 
-                ( reloaded, request, outs ) =
-                    refreshed ctx model
+                        ( reloaded, request, outs ) =
+                            refreshed ctx settled
 
-                ( toasts, toastCmd ) =
-                    Toast.push (toastWith ctx "undone" (TextB.undone l undone.undone (List.sum (List.map .count undone.skipped))) Nothing) reloaded.toasts
-            in
-            ( { reloaded | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg toastCmd ], outs )
+                        ( toasts, toastCmd ) =
+                            Toast.push (toastWith ctx "undone" (TextB.undone l undone.undone (List.sum (List.map .count undone.skipped))) Nothing) reloaded.toasts
+                    in
+                    ( { reloaded | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg toastCmd ], outs )
 
-        UndoneBulk (Err failure) ->
-            refuse ctx failure model
-
-        Restored (Ok _) ->
-            let
-                ( reloaded, request, outs ) =
-                    refreshed ctx model
-            in
-            ( reloaded, request, outs )
-
-        Restored (Err failure) ->
-            refuse ctx failure model
+        Restored reply ->
+            answered ctx reply model (\_ -> refreshed ctx)
 
         DeleteIssue issue ->
-            ( { model | seq = model.seq + 1 }
-            , Bulk.deleteIssue issue.id (ctx.keySeed ++ "delete-" ++ issue.key ++ String.fromInt model.seq) (Deleted issue)
-            , []
-            )
+            Bulk.deleteIssue issue.id (Deleted issue) model |> quiet
 
-        Deleted issue (Ok ()) ->
-            let
-                l =
-                    Settings.locale ctx.settings
+        Deleted issue reply ->
+            answered ctx reply model <|
+                \_ settled ->
+                    let
+                        l =
+                            Settings.locale ctx.settings
 
-                ( reloaded, request, outs ) =
-                    refreshed ctx { model | list = (ServerList.mapTable (Table.deselect Ids.int [ issue.id ]) model.list).state }
+                        ( reloaded, request, outs ) =
+                            refreshed ctx { settled | list = (ServerList.mapTable (Table.deselect Ids.int [ issue.id ]) settled.list).state }
 
-                ( toasts, toastCmd ) =
-                    Toast.push (toastWith ctx "undo" (TextB.deletedToast l issue.key) (Just (TextB.undo l))) reloaded.toasts
-            in
-            ( { reloaded | toasts = toasts, undo = Just (UndoDelete issue.id issue.key) }
-            , Cmd.batch [ request, Cmd.map ToastMsg toastCmd, focusBeside issue model ]
-            , outs
-            )
-
-        Deleted _ (Err failure) ->
-            refuse ctx failure model
+                        ( toasts, toastCmd ) =
+                            Toast.push (toastWith ctx "undo" (TextB.deletedToast l issue.key) (Just (TextB.undo l))) reloaded.toasts
+                    in
+                    ( { reloaded | toasts = toasts, undo = Just (UndoDelete issue.id issue.key) }
+                    , Cmd.batch [ request, Cmd.map ToastMsg toastCmd, focusBeside issue model ]
+                    , outs
+                    )
 
         OpenIssue issue ->
             ( model, Cmd.none, [ Go (IssueRoute issue.key) ] )
 
         AssignMe issue ->
-            ( model
-            , Api.Issues.assignTo issue.id issue.version ctx.me (ctx.keySeed ++ "assign-" ++ issue.key ++ "-" ++ String.fromInt issue.version) Assigned
-            , []
-            )
+            Api.Issues.assignTo issue.id issue.version ctx.me Assigned model |> quiet
 
-        Assigned (Ok detail) ->
-            ( putRow detail.issue model
-            , Cmd.none
-            , [ Notify (Text.assignedTo (Settings.locale ctx.settings) detail.issue.key) ]
-            )
-
-        Assigned (Err failure) ->
-            refuse ctx failure model
+        Assigned reply ->
+            answered ctx reply model <|
+                \detail settled ->
+                    ( putRow detail.issue settled
+                    , Cmd.none
+                    , [ Notify (Text.assignedTo (Settings.locale ctx.settings) detail.issue.key) ]
+                    )
 
         ClearParent ->
             follow ctx model (ServerList.setParams [] model.list)
@@ -519,27 +498,57 @@ update ctx msg model0 =
                     in
                     ( next, cmd, outs )
 
-                Err failure ->
-                    ( { model | views = Remote.settle model.views (Err (Api.toProblem failure)) }, Cmd.none, endedBy result )
+                Err problem ->
+                    ( { model | views = Remote.settle model.views (Err problem) }, Cmd.none, endedBy result )
 
-        ViewSaved result ->
-            case result of
-                Ok () ->
-                    ( { model | views = Remote.refresh model.views }
-                    , Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply
-                    , [ RefreshViews ]
-                    )
+        ViewSaved reply ->
+            Api.settle reply model |> viewChanged ctx
 
-                Err failure ->
-                    -- A refused change (a name taken, a view someone else owns): say why and show the server's views.
-                    refuse ctx failure { model | views = Remote.refresh model.views }
-                        |> (\( next, cmd, outs ) -> ( next, Cmd.batch [ cmd, Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply ], outs ))
+        ViewRemoved reply ->
+            Api.settle reply model |> viewChanged ctx
 
         NoFocus ->
             ( model, Cmd.none, [] )
 
         ReloadViews ->
             ( { model | views = Remote.refresh model.views }, Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply, [] )
+
+
+quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
+quiet ( model, cmd ) =
+    ( model, cmd, [] )
+
+
+{-| The answer to a write: what it changes, or why the server refused it.
+-}
+answered : Context -> KlarApi.Reply a -> Model -> (a -> Model -> ( Model, Cmd Msg, List Out )) -> ( Model, Cmd Msg, List Out )
+answered ctx reply model done =
+    case Api.settle reply model of
+        ( settled, Ok value ) ->
+            done value settled
+
+        ( settled, Err problem ) ->
+            refuse ctx problem settled
+
+
+{-| After a change of the saved views the server's views are read again. A refused one (a name taken, a view
+someone else owns) also says why.
+-}
+viewChanged : Context -> ( Model, Result Remote.Problem a ) -> ( Model, Cmd Msg, List Out )
+viewChanged ctx ( model, result ) =
+    let
+        reading =
+            { model | views = Remote.refresh model.views }
+
+        request =
+            Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply
+    in
+    case result of
+        Ok _ ->
+            ( reading, request, [ RefreshViews ] )
+
+        Err problem ->
+            refuse ctx problem reading |> (\( next, cmd, outs ) -> ( next, Cmd.batch [ cmd, request ], outs ))
 
 
 {-| The issue as the server has it now, in its place in the list.
@@ -592,11 +601,11 @@ scopedArrived ctx model =
 
 {-| A 401 inside an answer ends the session; it is checked before the list takes the answer.
 -}
-endedBy : Result Failure a -> List Out
+endedBy : Result Remote.Problem a -> List Out
 endedBy result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 [ SessionEnded ]
 
             else
@@ -617,16 +626,16 @@ overlays ctx model =
 as it is now: its row changes in place, so it does not move away from the keyboard. After any other 409 (the
 project was archived) the list asks again.
 -}
-refuse : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
-refuse ctx failure model =
-    if failure.status == 401 then
+refuse : Context -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+refuse ctx problem model =
+    if KlarApi.sessionEnded problem then
         ( model, Cmd.none, [ SessionEnded ] )
 
     else
         let
             ( asked, request, outs ) =
-                if failure.status == 409 then
-                    case Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure) of
+                if Remote.kind problem == Remote.conflict then
+                    case Remote.extension "current" Api.issueDetailDecoder problem of
                         Just current ->
                             ( putRow current.issue model, Cmd.none, [] )
 
@@ -637,7 +646,7 @@ refuse ctx failure model =
                     ( model, Cmd.none, [] )
 
             ( toasts, cmd ) =
-                Toast.push [ Toast.tone Theme.Danger, Toast.key "refusal", Toast.message (Copy.Failure.message (Settings.locale ctx.settings) failure), Toast.settings ctx.settings ] asked.toasts
+                Toast.push [ Toast.tone Theme.Danger, Toast.key "refusal", Toast.message (Copy.Failure.message (Settings.locale ctx.settings) problem), Toast.settings ctx.settings ] asked.toasts
         in
         ( { asked | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg cmd ], NoticeOver :: outs )
 

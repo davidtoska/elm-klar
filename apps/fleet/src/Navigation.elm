@@ -1,4 +1,4 @@
-module Navigation exposing (afterSwitch, chrome, demoMenu, entries, languageToggle, places, userMenu)
+module Navigation exposing (Refusal(..), afterSwitch, chrome, demoMenu, entries, languageToggle, places, userMenu)
 
 {-| The side navigation, by permission, and the parts of the top bar: the brand, the language
 button and the user menu.
@@ -13,6 +13,7 @@ import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
+import Copy.Failure
 import Copy.Maintenance as MaintenanceWords
 import Copy.Plan as Plan
 import Copy.Reports as ReportWords
@@ -30,11 +31,19 @@ import Klar.Icon.People as People
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+
+
+{-| What the top bar asked for and did not get: the person who was signed in still is, and is told.
+-}
+type Refusal
+    = SignOutFailed Remote.Problem
+    | SwitchFailed Remote.Problem
 
 
 {-| The other language, one press away from any page: a form that is half filled keeps what
@@ -96,15 +105,27 @@ userMenu ctx config =
 
 {-| The brand, the demo banner, the width of the content and the buttons of the top bar.
 -}
-chrome : Context -> { onLocale : Locale -> msg, onSignOut : msg, live : Html msg, stale : Maybe String } -> List (AppShell.Attribute msg)
+chrome : Context -> { onLocale : Locale -> msg, onSignOut : msg, live : Html msg, stale : Maybe String, refusal : Maybe Refusal, onRefusalRead : msg } -> List (AppShell.Attribute msg)
 chrome ctx config =
+    let
+        refused title problem =
+            Alert.view
+                [ Alert.banner, Alert.tone Theme.Danger, Alert.id "refusal", Alert.title title, Alert.onDismiss config.onRefusalRead, Alert.settings ctx.settings ]
+                (Copy.Failure.text ctx.locale problem)
+    in
     [ AppShell.brand (AppShell.brandLink { name = Copy.appName ctx.locale, href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.truck) })
     , AppShell.banner
-        (case config.stale of
-            Just notice ->
+        (case ( config.refusal, config.stale ) of
+            ( Just (SignOutFailed problem), _ ) ->
+                refused (Copy.signOutFailed ctx.locale) problem
+
+            ( Just (SwitchFailed problem), _ ) ->
+                refused (Copy.switchFailed ctx.locale) problem
+
+            ( Nothing, Just notice ) ->
                 Alert.view [ Alert.banner, Alert.tone Theme.Warning, Alert.id "live-stale", Alert.settings ctx.settings ] notice
 
-            Nothing ->
+            ( Nothing, Nothing ) ->
                 Text.caption (Copy.demoSynthetic ctx.locale)
         )
     , AppShell.contentMaxWidth 1600

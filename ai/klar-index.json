@@ -5563,6 +5563,7 @@
       "related": [
         "Klar.ServerList",
         "Klar.Table",
+        "Klar.Api",
         "Klar.FilterBar",
         "Klar.Rule",
         "Klar.RuleBuilder",
@@ -5618,7 +5619,9 @@
         "viewSavedViews",
         "refresh"
       ],
-      "related": [],
+      "related": [
+        "Klar.Api"
+      ],
       "keywords": [
         "server list",
         "serverlist",
@@ -5712,6 +5715,51 @@
         "remote"
       ],
       "reference": "ai/modules/Klar.RemoteView.md"
+    },
+    {
+      "name": "Klar.Api",
+      "import": "import Klar.Api as Api",
+      "group": "Data and utilities",
+      "purpose": "The client side of a klar-go server: what to send, how to read every answer, and the `Idempotency-Key` of every write.",
+      "whenToUse": "the server is built on klar-go (the Go package in the Klar repository), or answers in the same way.",
+      "whenNot": "the server speaks another protocol. Map its errors to a `Remote.Problem` yourself, as `Remote.withBody` shows.",
+      "state": [],
+      "msg": [],
+      "ids": [
+        "Keys"
+      ],
+      "stateful": false,
+      "quickPath": [
+        "keys",
+        "get",
+        "write",
+        "settle",
+        "submissionError"
+      ],
+      "mainFunctions": [
+        "get",
+        "query",
+        "read",
+        "keys",
+        "write",
+        "writeAnew",
+        "settle",
+        "result"
+      ],
+      "related": [
+        "Klar.NotificationCenter",
+        "Klar.ServerList"
+      ],
+      "keywords": [
+        "api",
+        "data and utilities",
+        "client",
+        "server",
+        "every",
+        "answer",
+        "idempotency"
+      ],
+      "reference": "ai/modules/Klar.Api.md"
     },
     {
       "name": "Klar.Search",

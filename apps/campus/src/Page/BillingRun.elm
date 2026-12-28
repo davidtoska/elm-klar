@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CheckboxGroup as CheckboxGroup
 import Klar.EmptyState as EmptyState
@@ -42,7 +43,7 @@ type alias Model =
     , busy : Bool
     , problem : Maybe String
     , table : Table.State Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -53,15 +54,15 @@ type Step
 
 
 type Msg
-    = GotTerms (Result Api.Failure (List Term))
+    = GotTerms (Result Remote.Problem (List Term))
     | Reload
     | TermMsg (Select.Msg Int)
     | Levels (List Int)
     | Ask
-    | Previewed (Result Api.Failure Preview)
+    | Previewed (Result Remote.Problem Preview)
     | Back
     | Run
-    | Ran (Result Api.Failure ( Int, Int ))
+    | Ran (KlarApi.Reply ( Int, Int ))
     | TableMsg Table.Msg
 
 
@@ -79,7 +80,7 @@ init context nonce =
       , busy = False
       , problem = Nothing
       , table = Table.init "billing-rows"
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , terms context
     )
@@ -98,28 +99,14 @@ text locale nb en =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update context msg model =
     let
-        post path key decoder toMsg =
-            Api.request
-                { language = Context.language context.settings
-                , method = "POST"
-                , path = path
-                , key = key
-                , body =
-                    Just
-                        (Encode.object
-                            [ ( "termId", Encode.int (Select.value model.term |> Maybe.withDefault 0) )
-                            , ( "yearLevels", Encode.list Encode.int model.levels )
-                            ]
-                        )
-                , decoder = decoder
-                , toMsg = toMsg
-                }
-
-        ( key1, keys ) =
-            Api.takeKey model.keys
+        body =
+            Encode.object
+                [ ( "termId", Encode.int (Select.value model.term |> Maybe.withDefault 0) )
+                , ( "yearLevels", Encode.list Encode.int model.levels )
+                ]
 
         failed settled failure =
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( settled, Cmd.none, Unauthorized )
 
             else
@@ -143,12 +130,15 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | busy = True, problem = Nothing, keys = keys }, post "/api/billing/preview" key1 Data.previewDecoder Previewed, NoEffect )
+                ( { model | busy = True, problem = Nothing }
+                , Api.query { language = Context.language context.settings, path = "/api/billing/preview", body = body, decoder = Data.previewDecoder, toMsg = Previewed }
+                , NoEffect
+                )
 
         Previewed result ->
             let
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False }
             in
             case result of
                 Ok preview ->
@@ -165,15 +155,27 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | busy = True, problem = Nothing, keys = keys }
-                , post "/api/billing/run" key1 (Decode.map2 Tuple.pair (Decode.field "created" Decode.int) (Decode.field "alreadyInvoiced" Decode.int)) Ran
-                , NoEffect
-                )
+                let
+                    ( keys, sending ) =
+                        Api.write
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/billing/run"
+                            , body = Just body
+                            , decoder = Decode.map2 Tuple.pair (Decode.field "created" Decode.int) (Decode.field "alreadyInvoiced" Decode.int)
+                            , toMsg = Ran
+                            }
+                            model.keys
+                in
+                ( { model | busy = True, problem = Nothing, keys = keys }, sending, NoEffect )
 
-        Ran result ->
+        Ran reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok counts ->

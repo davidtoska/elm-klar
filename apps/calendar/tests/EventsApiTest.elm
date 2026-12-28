@@ -56,7 +56,7 @@ suite =
         , test "the CSV address holds the search, the sort and the filters, and no page" <|
             \_ ->
                 Events.csvUrl fields { query = query, rule = Rule.allOf [ Rule.is "period" "week", Rule.is "conflict" "yes" ] }
-                    |> Expect.equal "api/events/export.csv?sort=title&dir=desc&q=plan%20%26%20budget&conflict=yes&period=week"
+                    |> Expect.equal "api/events/export.csv?q=plan%20%26%20budget&sort=title&dir=desc&conflict=yes&period=week"
         , test "no filters, no parameters" <|
             \_ ->
                 Events.csvUrl fields { query = { query | search = "", sort = [] }, rule = Rule.emptyGroup }

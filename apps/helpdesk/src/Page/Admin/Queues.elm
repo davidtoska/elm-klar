@@ -13,6 +13,7 @@ import Copy
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Drawer as Drawer
@@ -68,28 +69,29 @@ type alias State =
     , form : Form.State ()
     , editing : Maybe Admin.Queue
     , notice : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = TableMsg Table.Msg
-    | GotQueues (Result Api.Failure (List Admin.Queue))
-    | GotPeople (Result Api.Failure (List { id : Int, name : String }))
+    | GotQueues (Result Remote.Problem (List Admin.Queue))
+    | GotPeople (Result Remote.Problem (List { id : Int, name : String }))
     | New
     | Edit Admin.Queue
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | SavedQueue Submission.Ticket Values (Result Api.Failure Admin.Queue)
-    | SavedMembers Submission.Ticket (Result Api.Failure Admin.Queue)
+    | SavedQueue Submission.Ticket Values (KlarApi.Reply Admin.Queue)
+    | SavedMembers Submission.Ticket (KlarApi.Reply Admin.Queue)
     | Cancel
     | DismissNotice
     | Retry
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { table = Table.init "queues"
     , queues = Remote.NotAsked
     , people = Remote.NotAsked
@@ -97,7 +99,8 @@ init l =
     , form = Form.init (form l)
     , editing = Nothing
     , notice = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -127,8 +130,8 @@ fill l q state =
 
 {-| The third part is `True` when the session ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     case msg of
         TableMsg inner ->
             let
@@ -141,13 +144,13 @@ update l seed msg state =
             ( { state | queues = Remote.settle state.queues (Ok queues) }, Cmd.none, False )
 
         GotQueues (Err error) ->
-            ( { state | queues = Remote.settle state.queues (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | queues = Remote.settle state.queues (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         GotPeople (Ok people) ->
             ( { state | people = Remote.settle state.people (Ok (List.map (\p -> Select.option p.id p.name) people)) }, Cmd.none, False )
 
         GotPeople (Err error) ->
-            ( { state | people = Remote.settle state.people (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | people = Remote.settle state.people (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         New ->
             edit l "queue-new" { id = 0, name = "", description = "", open = 0, restricted = False, version = 0, members = [] } state
@@ -187,54 +190,60 @@ update l seed msg state =
                             let
                                 v =
                                     request.values
-                            in
-                            ( { state | form = attempt.state, writes = state.writes + 1 }
-                            , Cmd.batch
-                                [ Cmd.map FormMsg attempt.cmd
-                                , (if queue.id == 0 then
-                                    Api.write l "POST" (seed ++ "-queue-" ++ String.fromInt (state.writes + 1) ++ "-a") "/api/queues"
 
-                                   else
-                                    Api.write l "PUT" (seed ++ "-queue-" ++ String.fromInt (state.writes + 1) ++ "-a") ("/api/queues/" ++ String.fromInt queue.id)
-                                  )
-                                    (E.object
+                                body =
+                                    E.object
                                         [ ( "name", E.string v.name )
                                         , ( "description", E.string (Maybe.withDefault "" v.description) )
                                         , ( "restricted", E.bool v.restricted )
                                         , ( "version", E.int queue.version )
                                         ]
-                                    )
+
+                                ( next, cmd ) =
+                                    Api.write l
+                                        (if queue.id == 0 then
+                                            { method = "POST", url = "/api/queues", body = Just body }
+
+                                         else
+                                            { method = "PUT", url = "/api/queues/" ++ String.fromInt queue.id, body = Just body }
+                                        )
+                                        Admin.queue
+                                        (SavedQueue request.ticket v)
+                                        state
+                            in
+                            ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
+
+        SavedQueue ticket values reply ->
+            case Api.settle reply state of
+                ( settled, Ok queue ) ->
+                    if List.sort values.members == List.sort queue.members then
+                        done l ticket queue settled
+
+                    else
+                        let
+                            ( next, cmd ) =
+                                Api.write l
+                                    { method = "PUT"
+                                    , url = "/api/queues/" ++ String.fromInt queue.id ++ "/members"
+                                    , body = Just (E.object [ ( "userIds", E.list E.int values.members ), ( "version", E.int queue.version ) ])
+                                    }
                                     Admin.queue
-                                    (SavedQueue request.ticket v)
-                                ]
-                            , False
-                            )
+                                    (SavedMembers ticket)
+                                    settled
+                        in
+                        -- A new queue is in the list from here: when its members are refused, Save tries them again.
+                        ( { next | editing = Just queue, queues = Remote.map (upsert queue) next.queues }, cmd, False )
 
-        SavedQueue ticket values (Ok queue) ->
-            if List.sort values.members == List.sort queue.members then
-                done l ticket queue state
+                ( settled, Err error ) ->
+                    fail l ticket error settled
 
-            else
-                -- A new queue is in the list from here: when its members are refused, Save tries them again.
-                ( { state | editing = Just queue, queues = Remote.map (upsert queue) state.queues }
-                , Api.write l
-                    "PUT"
-                    (seed ++ "-queue-" ++ String.fromInt state.writes ++ "-b")
-                    ("/api/queues/" ++ String.fromInt queue.id ++ "/members")
-                    (E.object [ ( "userIds", E.list E.int values.members ), ( "version", E.int queue.version ) ])
-                    Admin.queue
-                    (SavedMembers ticket)
-                , False
-                )
+        SavedMembers ticket reply ->
+            case Api.settle reply state of
+                ( settled, Ok queue ) ->
+                    done l ticket queue settled
 
-        SavedQueue ticket _ (Err error) ->
-            fail l ticket error state
-
-        SavedMembers ticket (Ok queue) ->
-            done l ticket queue state
-
-        SavedMembers ticket (Err error) ->
-            fail l ticket error state
+                ( settled, Err error ) ->
+                    fail l ticket error settled
 
         Cancel ->
             let
@@ -260,7 +269,7 @@ edit l opener queue state =
         ( drawer, cmd ) =
             Drawer.open opener state.drawer
     in
-    ( { state | drawer = drawer, form = fill l queue (Form.init (form l)), editing = Just queue, notice = Nothing }, Cmd.map DrawerMsg cmd, False )
+    ( Api.newKeys { state | drawer = drawer, form = fill l queue (Form.init (form l)), editing = Just queue, notice = Nothing }, Cmd.map DrawerMsg cmd, False )
 
 
 upsert : Admin.Queue -> List Admin.Queue -> List Admin.Queue
@@ -301,13 +310,13 @@ done l ticket queue state =
     )
 
 
-fail : Locale -> Submission.Ticket -> Api.Failure -> State -> ( State, Cmd Msg, Bool )
+fail : Locale -> Submission.Ticket -> Remote.Problem -> State -> ( State, Cmd Msg, Bool )
 fail l ticket error state =
     let
         ( next, cmd ) =
-            Form.finish ticket (Err (Api.toSubmission error)) (form l) state.form
+            Form.finish ticket (Err (KlarApi.submissionError error)) (form l) state.form
     in
-    ( { state | form = next }, Cmd.map FormMsg cmd, Api.expired error )
+    ( { state | form = next }, Cmd.map FormMsg cmd, KlarApi.sessionEnded error )
 
 
 view : Settings -> State -> Html Msg

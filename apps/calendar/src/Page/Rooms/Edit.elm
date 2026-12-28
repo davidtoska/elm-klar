@@ -1,22 +1,21 @@
-module Page.Rooms.Edit exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.Rooms.Edit exposing (Model, Msg, enter, init, isDirty, left, update, view)
 
 {-| The form of a room (screen 22, N11b), for those who run the rooms: a new one, or one that is changed
 at the version it was read at. When somebody else saved it first, both versions are shown and the
 chosen values go on theirs.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.People
 import Api.RoomRecords as Records exposing (Room, Site, Values)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Admin
 import Copy.RoomRecords as Copy
 import Copy.Rooms
 import Html exposing (Html)
-import Json.Decode as Decode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -31,15 +30,15 @@ import Klar.Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Theme as Theme
 import Links
 import NoSites
+import Page.Left as Left
 import Page.People.Hours as Hours
 import Page.Status as Status
-import WriteKey
 
 
 
@@ -143,25 +142,25 @@ type alias Model =
     , form : Form.State ()
     , sites : Remote (List Site)
     , departments : Remote (List String)
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotRoom (Result Failure Records.Detail)
-    | GotSites (Result Failure (List Site))
-    | GotDepartments (Result Failure (List String))
+    = GotRoom (Result Problem Records.Detail)
+    | GotSites (Result Problem (List Site))
+    | GotDepartments (Result Problem (List String))
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure Room)
+    | Saved Submission.Ticket (KlarApi.Reply Room)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
     | Told
     | Retry
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { id = Nothing
     , base = Remote.NotAsked
     , theirs = Nothing
@@ -169,7 +168,7 @@ init =
     , form = Form.init form
     , sites = Remote.NotAsked
     , departments = Remote.NotAsked
-    , keys = WriteKey.init "room-form"
+    , keys = KlarApi.keys (seed ++ "-room-form")
     }
 
 
@@ -180,13 +179,30 @@ isDirty model =
 
 enter : Maybe String -> Model -> ( Model, Cmd Msg )
 enter id model =
-    ( { init | id = id, base = Remote.Loading, sites = Remote.refresh model.sites, departments = Remote.refresh model.departments, keys = model.keys }
+    let
+        fresh =
+            init ""
+    in
+    ( { fresh | id = id, base = Remote.Loading, sites = Remote.refresh model.sites, departments = Remote.refresh model.departments, keys = model.keys }
     , Cmd.batch
         [ id |> Maybe.map (\room -> Records.detail room Nothing GotRoom) |> Maybe.withDefault Cmd.none
         , Records.sites GotSites
         , Api.People.options GotDepartments
         ]
     )
+
+
+{-| The answer to a save of a form that was left before it came: the form on the screen stays as it is.
+-}
+left : Locale -> Msg -> Model -> ( Model, List Out )
+left l msg model =
+    case msg of
+        Saved _ reply ->
+            KlarApi.settle reply model.keys
+                |> Tuple.mapBoth (\keys -> { model | keys = keys }) (Left.answered l (.name >> Copy.saved l))
+
+        _ ->
+            ( model, [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -198,7 +214,7 @@ update ctx msg model =
     case msg of
         GotRoom result ->
             ( { model
-                | base = Remote.settle model.base (Result.map .room result |> Result.mapError Api.toProblem)
+                | base = Remote.settle model.base (Result.map .room result)
                 , form = result |> Result.map (\detail -> fill detail.room model.form) |> Result.withDefault model.form
               }
             , Cmd.none
@@ -206,10 +222,10 @@ update ctx msg model =
             )
 
         GotSites result ->
-            ( { model | sites = Remote.settle model.sites (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | sites = Remote.settle model.sites result }, Cmd.none, [] )
 
         GotDepartments result ->
-            ( { model | departments = Remote.settle model.departments (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | departments = Remote.settle model.departments result }, Cmd.none, [] )
 
         FormMsg inner ->
             let
@@ -233,8 +249,7 @@ update ctx msg model =
                             { typed | departments = chosenDepartments model.form }
 
                         ( keys, cmd ) =
-                            Write.send ctx.now
-                                (Saved request.ticket)
+                            Api.write
                                 (case Remote.toMaybe model.base of
                                     Just room ->
                                         Records.change room values
@@ -242,6 +257,7 @@ update ctx msg model =
                                     Nothing ->
                                         Records.create values
                                 )
+                                (Saved request.ticket)
                                 model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
@@ -249,8 +265,11 @@ update ctx msg model =
                 Nothing ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket (Result.map (.name >> Copy.saved l) result |> Result.mapError refused) form model.form
 
@@ -258,24 +277,24 @@ update ctx msg model =
                     Hours.refused (Hours.stored Records.recordDecoder result /= Nothing) l
 
                 next =
-                    { model | form = state }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok room ->
-                    ( { next | form = Form.markClean state, keys = WriteKey.confirm model.keys }
+                    ( { next | form = Form.markClean state }
                     , Cmd.map FormMsg cmd
                     , [ Notify Theme.Success (Copy.saved l room.name), Go (Links.roomPage room.id) ]
                     )
 
                 Err failure ->
-                    case ( failure.status, Decode.decodeString Records.recordDecoder failure.current ) of
-                        ( 409, Ok stored ) ->
+                    case Hours.stored Records.recordDecoder result of
+                        Just stored ->
                             ( { next | theirs = Just stored, conflict = ConflictResolver.reset model.conflict }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "room-elsewhere" Told ], [] )
 
                         _ ->
                             ( next
                             , Cmd.map FormMsg cmd
-                            , if failure.status == 401 then
+                            , if KlarApi.sessionEnded failure then
                                 [ SessionLost ]
 
                               else

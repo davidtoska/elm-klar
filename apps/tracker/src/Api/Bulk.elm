@@ -16,9 +16,11 @@ rows taken out), the fields to set, a preview that writes nothing, the apply tha
 one operation. The body is `{ target, set, dryRun }`; the old `{ ids, patch }` is refused by the server.
 -}
 
-import Api exposing (Failure, IssueDetail)
+import Api exposing (IssueDetail)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
+import Klar.Remote as Remote
 
 
 {-| What the bulk edit works on. `Matching` carries the server's list parameters (the filter bar's
@@ -85,31 +87,31 @@ answerDecoder =
 
 {-| What would change, with nothing written: a query, so it takes no key.
 -}
-preview : Target -> List ( String, E.Value ) -> (Result Failure Answer -> msg) -> Cmd msg
-preview target set toMsg =
-    Api.send { method = "POST", path = "issues/bulk/preview", body = Just (body target set True), key = Nothing } answerDecoder toMsg
+preview : Target -> List ( String, E.Value ) -> (Result Remote.Problem Answer -> msg) -> Cmd msg
+preview target set =
+    Api.query "issues/bulk/preview" (body target set True) answerDecoder
 
 
-{-| Change the issues; `key` is the page's Idempotency-Key for this body.
+{-| Change the issues. The answer names the operation that can be undone, so the same change sent again
+keeps its key and gets that answer.
 -}
-apply : String -> Target -> List ( String, E.Value ) -> (Result Failure Answer -> msg) -> Cmd msg
-apply key target set toMsg =
-    Api.send { method = "POST", path = "issues/bulk", body = Just (body target set False), key = Just key } answerDecoder toMsg
+apply : Target -> List ( String, E.Value ) -> (KlarApi.Reply Answer -> msg) -> Api.Write model msg
+apply target set =
+    Api.write { method = "POST", path = "issues/bulk", body = Just (body target set False) } answerDecoder
 
 
-undo : String -> Int -> (Result Failure Undone -> msg) -> Cmd msg
-undo key operation toMsg =
-    Api.send
-        { method = "POST", path = "bulk/" ++ String.fromInt operation ++ "/undo", body = Just (E.object []), key = Just key }
+undo : Int -> (KlarApi.Reply Undone -> msg) -> Api.Write model msg
+undo operation =
+    Api.write
+        { method = "POST", path = "bulk/" ++ String.fromInt operation ++ "/undo", body = Nothing }
         (D.map2 Undone (D.field "undone" D.int) (D.field "skipped" (D.list skipDecoder)))
-        toMsg
 
 
-deleteIssue : Int -> String -> (Result Failure () -> msg) -> Cmd msg
-deleteIssue id key toMsg =
-    Api.send { method = "DELETE", path = "issues/" ++ String.fromInt id, body = Nothing, key = Just key } (D.succeed ()) toMsg
+deleteIssue : Int -> (KlarApi.Reply () -> msg) -> Api.Write model msg
+deleteIssue id =
+    Api.write { method = "DELETE", path = "issues/" ++ String.fromInt id, body = Nothing } (D.succeed ())
 
 
-restoreIssue : Int -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-restoreIssue id key toMsg =
-    Api.send { method = "POST", path = "issues/" ++ String.fromInt id ++ "/restore", body = Just (E.object []), key = Just key } Api.issueDetailDecoder toMsg
+restoreIssue : Int -> (KlarApi.Reply IssueDetail -> msg) -> Api.Write model msg
+restoreIssue id =
+    Api.write { method = "POST", path = "issues/" ++ String.fromInt id ++ "/restore", body = Nothing } Api.issueDetailDecoder

@@ -8,15 +8,14 @@ a `Diff`. The two "All from..." links open the list searched for that person or 
 
 import Api
 import Api.Audit as Audit exposing (Row)
-import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Audit as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
-import Klar.Diff as Diff
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -35,6 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import Url
 
@@ -51,11 +51,11 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | Open Row
     | DrawerMsg Drawer.Msg
     | CloseDrawer
-    | GotDetail Int (Result Api.Failure Row)
+    | GotDetail Int (Result Remote.Problem Row)
 
 
 init : Model
@@ -99,11 +99,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -116,15 +116,7 @@ update context msg model =
             ( { model | drawer = drawer, openId = Just row.id, detail = Remote.Loading }
             , Cmd.batch
                 [ Cmd.map DrawerMsg cmd
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "GET"
-                    , path = "/api/audit/" ++ String.fromInt row.id
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Audit.decoder
-                    , toMsg = GotDetail row.id
-                    }
+                , Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/audit/" ++ String.fromInt row.id) Audit.decoder) (GotDetail row.id)
                 ]
             , []
             )
@@ -153,11 +145,11 @@ update context msg model =
                         ( { model | detail = Remote.Loaded row }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
 
 follow : Context -> Model -> ServerList.Step Int Row -> ( Model, Cmd Msg, List Out )
@@ -180,15 +172,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "audit" (Audit.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Audit.decoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "audit" (Audit.listParams (fields locale) request) request) (KlarApi.pageDecoder Audit.decoder))
+                        (Answered request)
                 )
                 step.requests
         )
@@ -221,7 +207,7 @@ withQuery query =
 
 entities : List String
 entities =
-    [ "tenant", "user", "invitation", "role", "impersonation", "savedViews" ]
+    [ "tenant", "user", "invitation", "role", "impersonation", "savedViews", "preferences" ]
 
 
 fields : Locale -> List (Rule.Field Row)
@@ -356,7 +342,7 @@ detailBody context row =
                 Just (link (Texts.allFromIp locale row.ip) (searchLink row.ip))
             ]
         )
-    , Ui.changes context.settings (Texts.changesTitle locale) (Texts.noChanges locale) row.changes
+    , Ui.changes context.settings (Texts.changesTitle locale) (Texts.noChanges locale) (List.map (Texts.change locale row.entity) row.changes)
     ]
 
 

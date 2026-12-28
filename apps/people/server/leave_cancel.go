@@ -6,7 +6,8 @@ import (
 )
 
 type cancelInput struct {
-	Note string `json:"note"`
+	Note  string `json:"note"`
+	Event int64  `json:"event"` // newestEvent as the client saw it
 }
 
 // cancelLeave cancels a pending request or approved leave that has not started

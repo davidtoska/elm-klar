@@ -396,7 +396,7 @@ func setEndpointStatus(c *Ctx, status string) (any, error) {
 		return nil, err
 	}
 	if old.Status == status {
-		return nil, c.Fail(409, "invalidTransition", "The endpoint is already "+status+".", "Endepunktet er allerede "+map[string]string{"enabled": "slått på", "disabled": "slått av"}[status]+".")
+		return c.asItIs(old, nil)
 	}
 	reason := ""
 	if status == "disabled" {

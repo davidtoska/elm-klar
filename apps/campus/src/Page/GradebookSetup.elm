@@ -15,6 +15,7 @@ import Copy
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DatePicker as DatePicker
@@ -44,18 +45,18 @@ type alias Model =
     { id : Int
     , data : Remote Gradebook
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , needsConfirm : Bool
     , stale : Bool
     }
 
 
 type Msg
-    = Got (Result Api.Failure Gradebook)
+    = Got (Result Remote.Problem Gradebook)
     | FormMsg Form.Msg
     | Save
     | SaveConfirmed
-    | Saved Submission.Ticket Bool (Result Api.Failure Gradebook)
+    | Saved Submission.Ticket Bool (KlarApi.Reply Gradebook)
     | Reload
     | Focused
 
@@ -65,7 +66,7 @@ init context nonce id =
     ( { id = id
       , data = Remote.Loading
       , form = Form.init Spec.form |> Form.markClean
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       , needsConfirm = False
       , stale = False
       }
@@ -132,13 +133,16 @@ update context msg model =
         SaveConfirmed ->
             send context True model
 
-        Saved ticket confirmed result ->
+        Saved ticket confirmed reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok gb ->
@@ -148,13 +152,13 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | needsConfirm = failure.code == "hasScores" && not confirmed, stale = failure.status == 409 && failure.code /= "hasScores" }
+                    let
+                        hasScores =
+                            KlarApi.code failure == "hasScores"
+                    in
+                    ( { settled | needsConfirm = hasScores && not confirmed, stale = Remote.kind failure == Remote.conflict && not hasScores }
                     , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
 
@@ -167,26 +171,25 @@ send context confirm model =
         attempt =
             Form.submit (Settings.locale context.settings) Spec.form model.form
 
-        ( key, keys ) =
-            Api.takeKey model.keys
-
-        request r =
-            Api.request
-                { language = Context.language context.settings
-                , method = "PUT"
-                , path = "/api/sections/" ++ String.fromInt model.id ++ "/gradebook/setup"
-                , key = key
-                , body = Just (Spec.encode confirm r.values)
-                , decoder = Data.decoder
-                , toMsg = Saved r.ticket confirm
-                }
+        ( keys, sending ) =
+            Api.whenValid attempt.request
+                (\r ->
+                    { language = Context.language context.settings
+                    , method = "PUT"
+                    , path = "/api/sections/" ++ String.fromInt model.id ++ "/gradebook/setup"
+                    , body = Just (Spec.encode confirm r.values)
+                    , decoder = Data.decoder
+                    , toMsg = Saved r.ticket confirm
+                    }
+                )
+                model.keys
     in
     if busy then
         ( model, Cmd.none, NoEffect )
 
     else
         ( { model | form = attempt.state, keys = keys }
-        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map request attempt.request |> Maybe.withDefault Cmd.none ]
+        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
         , NoEffect
         )
 

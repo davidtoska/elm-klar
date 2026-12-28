@@ -4,7 +4,7 @@ module Page.EmployeeDocuments exposing (Model, Msg, init, load, overlays, shows,
 when it is their own record, all of them with `documents.manage`), upload and, for HR, delete.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Document as Document exposing (Document)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -29,7 +29,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure (List Document))
+    = Got (Result Remote.Problem (List Document))
     | Retry
     | Upload
     | Download Int
@@ -39,9 +39,9 @@ type Msg
     | NoOp
 
 
-init : Model
-init =
-    { list = Remote.NotAsked, dialogs = Dialogs.init, said = "" }
+init : Context -> Model
+init ctx =
+    { list = Remote.NotAsked, dialogs = Dialogs.init ctx, said = "" }
 
 
 shows : Context -> Int -> Bool
@@ -77,7 +77,7 @@ update : Context -> Int -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx employeeId msg model =
     case msg of
         Got result ->
-            ( { model | list = Ui.settle model.list result }, Cmd.none, Ui.expired result )
+            ( { model | list = Remote.settle model.list result }, Cmd.none, Ui.expired result )
 
         Retry ->
             ( { model | list = Remote.refresh model.list }, fetch ctx employeeId, False )

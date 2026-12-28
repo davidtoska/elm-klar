@@ -10,10 +10,10 @@ import Api.Admissions as Data exposing (Application, Detail)
 import Context exposing (Context)
 import Copy.Admissions as Copy
 import Html exposing (Html)
-import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
@@ -55,7 +55,7 @@ type alias Model =
     , form : Form.State ()
     , writing : Bool
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -67,17 +67,17 @@ asksForMove model =
 
 
 type Msg
-    = Got Int (Result Api.Failure Detail)
+    = Got Int (Result Remote.Problem Detail)
     | Retry
     | DrawerMsg Drawer.Msg
     | Close
     | FormMsg Form.Msg
     | Move
-    | Moved Submission.Ticket (Result Api.Failure Detail)
+    | Moved Submission.Ticket (KlarApi.Reply Detail)
     | SetDocument String Bool
     | Lapse
     | Focused
-    | Written (Result Api.Failure Detail)
+    | Written (KlarApi.Reply Detail)
 
 
 init : String -> Model
@@ -90,7 +90,7 @@ init nonce =
     , form = Form.init Spec.stage
     , writing = False
     , failure = Nothing
-    , keys = Api.initKeys (nonce ++ "-detail")
+    , keys = KlarApi.keys (nonce ++ "-detail")
     }
 
 
@@ -149,15 +149,6 @@ moving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
 
 
-effectOf : Api.Failure -> Effect
-effectOf failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
-
-
 {-| The Bool is true when a write changed the application: the board reads itself again.
 -}
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, ( Effect, Bool ) )
@@ -171,20 +162,18 @@ update context msg model =
 
         write next method path body =
             let
-                ( key, keys ) =
-                    Api.takeKey next.keys
+                ( keys, sending ) =
+                    Api.write
+                        { language = Context.language context.settings
+                        , method = method
+                        , path = "/api/applications/" ++ String.fromInt model.id ++ path
+                        , body = Just body
+                        , decoder = Data.detailDecoder
+                        , toMsg = Written
+                        }
+                        next.keys
             in
-            quiet { next | keys = keys, writing = True, failure = Nothing }
-                (Api.request
-                    { language = Context.language context.settings
-                    , method = method
-                    , path = "/api/applications/" ++ String.fromInt model.id ++ path
-                    , key = key
-                    , body = Just body
-                    , decoder = Data.detailDecoder
-                    , toMsg = Written
-                    }
-                )
+            quiet { next | keys = keys, writing = True, failure = Nothing } sending
     in
     case msg of
         Got id result ->
@@ -245,37 +234,39 @@ update context msg model =
                         attempt =
                             Form.submit locale Spec.stage model.form
 
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
-                        send r =
-                            Api.request
-                                { language = Context.language context.settings
-                                , method = "POST"
-                                , path = "/api/applications/" ++ String.fromInt model.id ++ "/move"
-                                , key = key
-                                , body = Just (Spec.encodeStage { version = detail.application.version, stage = target.stage, position = target.position } (Just r.values))
-                                , decoder = Data.detailDecoder
-                                , toMsg = Moved r.ticket
-                                }
+                        ( keys, sending ) =
+                            Api.whenValid attempt.request
+                                (\r ->
+                                    { language = Context.language context.settings
+                                    , method = "POST"
+                                    , path = "/api/applications/" ++ String.fromInt model.id ++ "/move"
+                                    , body = Just (Spec.encodeStage { version = detail.application.version, stage = target.stage, position = target.position } (Just r.values))
+                                    , decoder = Data.detailDecoder
+                                    , toMsg = Moved r.ticket
+                                    }
+                                )
+                                model.keys
                     in
                     if moving model then
                         quiet model Cmd.none
 
                     else
                         quiet { model | form = attempt.state, keys = keys, failure = Nothing }
-                            (Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ])
+                            (Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ])
 
                 _ ->
                     quiet model Cmd.none
 
-        Moved ticket result ->
+        Moved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.stage model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.stage model.form
 
                 settled =
-                    { model | form = form, keys = Api.settleKey result model.keys }
+                    { model | form = form, keys = keys }
             in
             case result of
                 Ok detail ->
@@ -289,16 +280,20 @@ update context msg model =
                     )
 
                 Err failure ->
+                    let
+                        late =
+                            KlarApi.code failure == "conflict"
+                    in
                     ( settled
                     , Cmd.batch
                         [ Cmd.map FormMsg cmd
-                        , if failure.code == "conflict" then
+                        , if late then
                             load context model.id
 
                           else
                             Cmd.none
                         ]
-                    , ( effectOf failure, failure.code == "conflict" )
+                    , ( Ui.ended result, late )
                     )
 
         SetDocument kind received ->
@@ -338,19 +333,22 @@ update context msg model =
                 Nothing ->
                     quiet model Cmd.none
 
-        Written result ->
+        Written reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, writing = False }
+                    { model | keys = keys, writing = False }
             in
             case result of
                 Ok detail ->
                     ( { settled | detail = Remote.Loaded detail }, Cmd.none, ( NoEffect, True ) )
 
                 Err failure ->
-                    ( { settled | failure = Just (Remote.detail locale (Api.toProblem failure) |> Maybe.withDefault (Remote.title locale (Api.toProblem failure))) }
+                    ( { settled | failure = Just (Api.reason locale failure) }
                     , load context model.id
-                    , ( effectOf failure, False )
+                    , ( Ui.ended result, False )
                     )
 
 

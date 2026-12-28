@@ -17,7 +17,7 @@ effective date before the latest record) come back on the fields they belong to.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Employee exposing (Detail, Records)
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -27,6 +27,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -120,6 +121,9 @@ fields =
 -- The model
 
 
+{-| `saveKeys` are the keys of the form. They are new when a scheduled change is cancelled on this page: the same
+change is then a new wish, and no longer the save that got no answer. `keys` is what they are taken from.
+-}
 type alias Model =
     { id : Int
     , source : Remote Detail
@@ -128,7 +132,8 @@ type alias Model =
     , managers : Remote (List (Select.Option String))
     , names : Dict String String
     , form : Form.State ()
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , saveKeys : KlarApi.Keys
     , scheduled : Scheduled.Model
     , band : Maybe String
     , currency : Maybe String
@@ -138,15 +143,15 @@ type alias Model =
 
 type Msg
     = FormMsg Form.Msg
-    | GotDetail (Result Failure Detail)
-    | GotRecords (Result Failure Records)
-    | GotDepartments (Result Failure (List Api.Department))
-    | GotManagers String (Result Failure (List Api.Employee.EmployeeOption))
+    | GotDetail (Result Remote.Problem Detail)
+    | GotRecords (Result Remote.Problem Records)
+    | GotDepartments (Result Remote.Problem (List Api.Department))
+    | GotManagers String (Result Remote.Problem (List Api.Employee.EmployeeOption))
     | Reload
     | Save
-    | Replied Submission.Ticket (Result Failure ())
+    | Replied Submission.Ticket (KlarApi.Reply ())
     | ScheduledMsg Scheduled.Msg
-    | GotBand String (Result Failure ( Maybe String, Maybe String ))
+    | GotBand String (Result Remote.Problem ( Maybe String, Maybe String ))
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -158,8 +163,9 @@ init ctx id =
       , managers = Remote.NotAsked
       , names = Dict.empty
       , form = Form.init form
-      , writes = Api.noWrites
-      , scheduled = Scheduled.init
+      , keys = Context.keys ctx "change"
+      , saveKeys = Context.keys ctx "change"
+      , scheduled = Scheduled.init ctx
       , band = Nothing
       , currency = Nothing
       , bandAsked = Nothing
@@ -285,13 +291,13 @@ update ctx msg model =
                     ( { model | source = Remote.Loaded detail, form = fill detail model.form, names = Dict.insert (String.fromInt detail.employee.managerId) detail.employee.managerName model.names }, Cmd.none, False )
 
                 Err _ ->
-                    ( { model | source = Ui.settle model.source result }, Cmd.none, Ui.expired result )
+                    ( { model | source = Remote.settle model.source result }, Cmd.none, Ui.expired result )
 
         GotRecords result ->
-            ( { model | records = Ui.settle model.records result }, Cmd.none, Ui.expired result )
+            ( { model | records = Remote.settle model.records result }, Cmd.none, Ui.expired result )
 
         GotDepartments result ->
-            ( { model | departments = Result.map (List.map (\d -> Select.option (String.fromInt d.id) d.name)) result |> Ui.settle model.departments }
+            ( { model | departments = Result.map (List.map (\d -> Select.option (String.fromInt d.id) d.name)) result |> Remote.settle model.departments }
             , Cmd.none
             , Ui.expired result
             )
@@ -306,7 +312,7 @@ update ctx msg model =
                         Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result
                 in
                 ( { model
-                    | managers = Ui.settle model.managers options
+                    | managers = Remote.settle model.managers options
                     , names = Result.map (List.foldl (\o -> Dict.insert (String.fromInt o.id) o.name) model.names) result |> Result.withDefault model.names
                   }
                 , Cmd.none
@@ -327,10 +333,10 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, False )
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( saveKeys, result ) =
+                    KlarApi.settle reply model.saveKeys
 
                 outcome =
                     result
@@ -342,20 +348,20 @@ update ctx msg model =
                                 else
                                     words "Endringen er lagret." "The change is saved." (Ui.lang ctx)
                             )
-                        |> Result.mapError (fromServer >> Api.toSubmission)
+                        |> Result.mapError (KlarApi.submissionError >> onTheForm)
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
             in
             case result of
                 Ok _ ->
-                    ( { model | form = Form.markClean state, writes = writes }
+                    ( { model | form = Form.markClean state, saveKeys = saveKeys }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Nav.pushUrl ctx.key (Route.toPath (Route.EmployeeJob model.id)) ]
                     , False
                     )
 
                 Err _ ->
-                    ( { model | form = state, writes = writes }, Cmd.batch [ Cmd.map FormMsg cmd, loadRecords ctx model.id ], Ui.expired result )
+                    ( { model | form = state, saveKeys = saveKeys }, Cmd.batch [ Cmd.map FormMsg cmd, loadRecords ctx model.id ], Ui.expired result )
 
         ScheduledMsg inner ->
             let
@@ -367,7 +373,11 @@ update ctx msg model =
             in
             case out of
                 Scheduled.Changed _ ->
-                    ( next, Cmd.batch [ Cmd.map ScheduledMsg cmd, loadRecords ctx model.id, Form.focus fields.kind |> Cmd.map FormMsg ], False )
+                    let
+                        ( keys, saveKeys ) =
+                            KlarApi.newKeys model.keys
+                    in
+                    ( { next | keys = keys, saveKeys = saveKeys }, Cmd.batch [ Cmd.map ScheduledMsg cmd, loadRecords ctx model.id, Form.focus fields.kind |> Cmd.map FormMsg ], False )
 
                 _ ->
                     ( next, Cmd.map ScheduledMsg cmd, out == Scheduled.Expired )
@@ -437,14 +447,32 @@ askBand ctx model =
 
 {-| `payReason` is the same choice as the kind in the form.
 -}
-fromServer : Failure -> Failure
-fromServer failure =
-    case Dict.get "payReason" failure.fields of
-        Just text ->
-            { failure | fields = failure.fields |> Dict.remove "payReason" |> Dict.insert "reason" text }
+onTheForm : Submission.Error -> Submission.Error
+onTheForm error =
+    case error of
+        Submission.Rejected named ->
+            if List.any (\p -> p.field == "payReason") named then
+                Submission.Rejected
+                    (List.filterMap
+                        (\p ->
+                            case p.field of
+                                "payReason" ->
+                                    Just { p | field = "reason" }
 
-        Nothing ->
-            failure
+                                "reason" ->
+                                    Nothing
+
+                                _ ->
+                                    Just p
+                        )
+                        named
+                    )
+
+            else
+                error
+
+        Submission.Failed _ ->
+            error
 
 
 save : Context -> Detail -> Model -> ( Model, Cmd Msg, Bool )
@@ -463,29 +491,19 @@ save ctx detail model =
                     payload =
                         body (changesJob ctx) detail request.values
 
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed "change" payload model.writes
-                in
-                ( { model | form = attempt.state, writes = writes }
-                , Cmd.batch
-                    [ Cmd.map FormMsg attempt.cmd
-                    , Api.send (Ui.lang ctx)
-                        "POST"
-                        (path model.id
+                    url =
+                        path model.id
                             ++ (if proposes ctx then
                                     "/change-requests"
 
                                 else
                                     "/changes"
                                )
-                        )
-                        key
-                        payload
-                        (D.succeed ())
-                        (Replied request.ticket)
-                    ]
-                , False
-                )
+
+                    ( saveKeys, cmd ) =
+                        Api.write (Ui.lang ctx) { method = "POST", url = url, body = Just payload } (D.succeed ()) (Replied request.ticket) model.saveKeys
+                in
+                ( { model | form = attempt.state, saveKeys = saveKeys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
             Nothing ->
                 ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, False )

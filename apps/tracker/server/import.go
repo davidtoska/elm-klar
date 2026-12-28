@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -170,6 +171,10 @@ func (s *Server) remapImport(c *Ctx) (any, error) {
 	}
 	if _, ok := in.Mapping["title"]; !ok {
 		return nil, c.Invalid("title", "Choose the column that holds the title.", "Velg kolonnen som har tittelen.")
+	}
+	if maps.Equal(imp.mapping, in.Mapping) {
+		out, err := importAnswer(c, imp)
+		return asItIs(c, out, err)
 	}
 	imp.mapping = in.Mapping
 	mapping, _ := json.Marshal(in.Mapping)

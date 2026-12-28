@@ -9,15 +9,13 @@ The view is in `Page.EventEdit.FindTimeView`.
 
 -}
 
-import Api exposing (Failure)
 import Api.Schedule as Schedule exposing (Answer, Question, Search, Status(..), Suggestion, Suggestions)
 import Context exposing (Context)
 import Event.Proposal as Proposal
-import Http
 import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
 import Klar.Ids as Ids
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.TimeGrid as TimeGrid
 import Page.EventEdit.Wall as Wall
@@ -79,9 +77,9 @@ type Msg
     | SetLength Float
     | StepDay Int
     | Pick Suggestion
-    | GotDay Question (Result Failure Answer)
-    | GotFound Search (Result Failure Suggestions)
-    | GotZone String (Result Http.Error Time.Zone)
+    | GotDay Question (Result Problem Answer)
+    | GotFound Search (Result Problem Suggestions)
+    | GotZone String (Result Problem Time.Zone)
     | RetryDay
     | RetrySearch
 
@@ -413,7 +411,7 @@ update ctx need msg state =
         GotDay question result ->
             if state.dayAsked == Just question then
                 -- The first answer may come long after the page opened, or with another time than it opened with.
-                ( { state | day = Remote.settle state.day (Result.mapError Api.toProblem result), revealed = True }
+                ( { state | day = Remote.settle state.day result, revealed = True }
                 , if state.revealed then
                     Cmd.none
 
@@ -427,7 +425,7 @@ update ctx need msg state =
 
         GotFound question result ->
             if state.searchAsked == Just question then
-                stay { state | found = Remote.settle state.found (Result.mapError Api.toProblem result) }
+                stay { state | found = Remote.settle state.found result }
 
             else
                 stay state

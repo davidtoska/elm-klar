@@ -368,6 +368,9 @@ func (s *Server) exceptionAssign(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if rec.AssignedTo != nil && *rec.AssignedTo == in.UserID {
+		return c.asItIs(c.exceptionDetailOf(id))
+	}
 	if _, err := c.db.Exec("UPDATE exceptions SET assigned_to=?,version=version+1,updated_at=? WHERE id=?", in.UserID, stamp(c.now()), id); err != nil {
 		return nil, err
 	}
@@ -412,6 +415,9 @@ func (s *Server) exceptionAcknowledgeMany(c *Ctx) (any, error) {
 			}
 			done++
 		}
+	}
+	if done == 0 {
+		c.NoAudit()
 	}
 	return map[string]any{"acknowledged": done, "skipped": skipped}, nil
 }

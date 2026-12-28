@@ -5,7 +5,7 @@ Every part has its own `Remote` and its own endpoint (`Api.Dashboard`), so one t
 own retry and the rest stay drawn. The depot picker narrows all of them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Dashboard as Dash exposing (AtRisk, Hour, Manager, OnTime, Status, Tiles)
 import Context exposing (Context)
 import Copy
@@ -57,14 +57,14 @@ type alias Model =
 
 
 type Msg
-    = GotDepots (Result Failure (List Api.Depot))
+    = GotDepots (Result Remote.Problem (List Api.Depot))
     | DepotMsg (Select.Msg Int)
-    | GotTiles (Result Failure Tiles)
-    | GotOnTime (Result Failure OnTime)
-    | GotStatus (Result Failure Status)
-    | GotHourly (Result Failure (List Hour))
-    | GotAtRisk (Result Failure (List AtRisk))
-    | GotManager (Result Failure Manager)
+    | GotTiles (Result Remote.Problem Tiles)
+    | GotOnTime (Result Remote.Problem OnTime)
+    | GotStatus (Result Remote.Problem Status)
+    | GotHourly (Result Remote.Problem (List Hour))
+    | GotAtRisk (Result Remote.Problem (List AtRisk))
+    | GotManager (Result Remote.Problem Manager)
     | Retry Part
     | Refresh
     | SegmentPicked Int
@@ -163,7 +163,7 @@ refreshPart part model =
 
 {-| The failure of an answer, so that Main can end the session on a 401.
 -}
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     let
         err result =
@@ -205,33 +205,30 @@ failure msg =
 update : Msg -> Model -> ( Model, Cmd Msg, Maybe String )
 update msg model =
     let
-        settle remote result =
-            Remote.settle remote (Result.mapError Api.failureProblem result)
-
         quiet next =
             ( next, Cmd.none, Nothing )
     in
     case msg of
         GotDepots result ->
-            quiet { model | depots = settle model.depots result }
+            quiet { model | depots = Remote.settle model.depots result }
 
         GotTiles result ->
-            quiet { model | tiles = settle model.tiles result }
+            quiet { model | tiles = Remote.settle model.tiles result }
 
         GotOnTime result ->
-            quiet { model | onTime = settle model.onTime result }
+            quiet { model | onTime = Remote.settle model.onTime result }
 
         GotStatus result ->
-            quiet { model | status = settle model.status result }
+            quiet { model | status = Remote.settle model.status result }
 
         GotHourly result ->
-            quiet { model | hourly = settle model.hourly result }
+            quiet { model | hourly = Remote.settle model.hourly result }
 
         GotAtRisk result ->
-            quiet { model | atRisk = settle model.atRisk result }
+            quiet { model | atRisk = Remote.settle model.atRisk result }
 
         GotManager result ->
-            quiet { model | manager = settle model.manager result }
+            quiet { model | manager = Remote.settle model.manager result }
 
         Retry part ->
             ( refreshPart part model, load (depotOf model) part, Nothing )

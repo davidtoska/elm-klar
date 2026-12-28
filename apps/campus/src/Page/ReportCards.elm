@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
@@ -43,13 +44,13 @@ type alias Model =
     , all : Bool
     , busy : Bool
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotTerms (Result Api.Failure (List Term))
-    | GotListing (Result Api.Failure Listing)
+    = GotTerms (Result Remote.Problem (List Term))
+    | GotListing (Result Remote.Problem Listing)
     | TermMsg (Select.Msg Int)
     | TableMsg Table.Msg
     | ShowGroup Int
@@ -57,7 +58,7 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | DoPublish
     | CancelPublish
-    | Published (Result Api.Failure Data.Published)
+    | Published (KlarApi.Reply Data.Published)
     | Dismiss
     | Retry
 
@@ -75,7 +76,7 @@ init context nonce =
       , all = False
       , busy = False
       , failure = Nothing
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , Cmd.batch
         [ loadTerms context
@@ -195,71 +196,64 @@ update context msg model =
             case model.term of
                 Just term ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        -- it publishes the drafts there are now, which the body does not name
+                        ( keys, sending ) =
+                            Api.writeAnew
+                                { language = Context.language settings
+                                , method = "POST"
+                                , path = "/api/report-cards/publish"
+                                , body =
+                                    Just
+                                        (Encode.object
+                                            (( "termId", Encode.int term )
+                                                :: (case model.pending of
+                                                        Just g ->
+                                                            [ ( "groupId", Encode.int g ) ]
+
+                                                        Nothing ->
+                                                            []
+                                                   )
+                                            )
+                                        )
+                                , decoder = Data.publishedDecoder
+                                , toMsg = Published
+                                }
+                                model.keys
 
                         ( confirm, cmd ) =
                             ConfirmDialog.close model.confirm
-
-                        which =
-                            model.pending
                     in
                     ( { model | confirm = confirm, busy = True, failure = Nothing, keys = keys }
-                    , Api.request
-                        { language = Context.language settings
-                        , method = "POST"
-                        , path = "/api/report-cards/publish"
-                        , key = key
-                        , body =
-                            Just
-                                (Encode.object
-                                    (( "termId", Encode.int term )
-                                        :: (case which of
-                                                Just g ->
-                                                    [ ( "groupId", Encode.int g ) ]
-
-                                                Nothing ->
-                                                    []
-                                           )
-                                    )
-                                )
-                        , decoder = Data.publishedDecoder
-                        , toMsg = Published
-                        }
-                        |> (\request -> Cmd.batch [ request, Cmd.map ConfirmMsg cmd ])
+                    , Cmd.batch [ sending, Cmd.map ConfirmMsg cmd ]
                     , NoEffect
                     )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Published (Ok done) ->
-            ( { model | busy = False, keys = Api.settleKey (Ok done) model.keys, data = Remote.refresh model.data }
-            , load context model.term model.group
-            , Notice (text locale "Vitnemålene er utstedt" "Report cards published")
-                (Plural.count locale done.published { nb = ( "vitnemål er synlig for foresatte.", "vitnemål er synlige for foresatte." ), en = ( "report card is visible to guardians.", "report cards are visible to guardians." ) })
-            )
+        Published reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        Published (Err failure) ->
-            ( { model
-                | busy = False
-                , keys = Api.settleKey (Err failure) model.keys
-                , failure =
-                    Just
-                        (if String.isEmpty failure.message then
-                            text locale "Kunne ikke utstede." "Could not publish."
+                settled =
+                    { model | busy = False, keys = keys }
+            in
+            case result of
+                Ok done ->
+                    ( { settled | data = Remote.refresh model.data }
+                    , load context model.term model.group
+                    , if done.published == 0 then
+                        Notice (text locale "Vitnemålene var utstedt fra før" "The report cards were published already")
+                            (text locale "Ingen kladd var igjen. Foresatte ser vitnemålene." "No draft was left. The guardians see the report cards.")
 
-                         else
-                            Api.reason locale failure
-                        )
-              }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
+                      else
+                        Notice (text locale "Vitnemålene er utstedt" "Report cards published")
+                            (Plural.count locale done.published { nb = ( "vitnemål er synlig for foresatte.", "vitnemål er synlige for foresatte." ), en = ( "report card is visible to guardians.", "report cards are visible to guardians." ) })
+                    )
 
-              else
-                NoEffect
-            )
+                Err failure ->
+                    ( { settled | failure = Just (Api.reason locale failure) }, Cmd.none, Ui.ended result )
 
         Dismiss ->
             ( { model | failure = Nothing }, Cmd.none, NoEffect )

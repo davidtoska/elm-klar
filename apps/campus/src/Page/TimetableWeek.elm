@@ -6,7 +6,6 @@ whose week; both are in the address (`view=week&kind=teacher&who=12`), which `Pa
 owns. The group view shows the group's core sections and says so.
 -}
 
-import Api
 import Api.Catalogue exposing (Room)
 import Api.People exposing (Group)
 import Api.Timetable exposing (Lesson, Person)
@@ -35,8 +34,8 @@ type alias Model =
 
 
 type Msg
-    = GotTeachers (Result Api.Failure (List Person))
-    | GotGroups (Result Api.Failure (List Group))
+    = GotTeachers (Result Remote.Problem (List Person))
+    | GotGroups (Result Remote.Problem (List Group))
     | PlanMsg WeekPlan.Msg
     | KindMsg (Select.Msg String)
     | SubjectMsg (Select.Msg String)

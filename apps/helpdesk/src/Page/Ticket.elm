@@ -20,6 +20,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -68,15 +69,18 @@ type alias State =
     , merge : Merge.State
     , problem : Problem.State
     , notice : Maybe ( Theme.Tone, String )
-    , writes : Int
+    , keys : KlarApi.Keys
     , presence : List Api.Presence
     , pressed : Bool
+
+    -- The ticket and the time of the last snooze (`Api.snoozeUntil`).
+    , snoozed : Maybe ( Int, Int )
     }
 
 
 type Msg
-    = GotDetail Int (Result Api.Failure Api.Detail)
-    | GotMacros (Result Api.Failure (List Api.Macro))
+    = GotDetail Int (Result Remote.Problem Api.Detail)
+    | GotMacros (Result Remote.Problem (List Api.Macro))
     | Retry
     | Dismiss
     | Press Msg
@@ -85,7 +89,8 @@ type Msg
     | SnoozeDay
     | SetStatus String
     | SetPending String
-    | Changed Int (Result Api.Failure Api.Detail)
+    | ChangeSaved Int (KlarApi.Reply Api.Detail)
+    | Changed Int (Result Remote.Problem Api.Detail)
     | ConversationMsg Conversation.Msg
     | ComposerMsg Composer.Msg
     | TabsMsg (Tabs.Msg Tab)
@@ -95,30 +100,36 @@ type Msg
     | MergeMsg Merge.Msg
     | ProblemMsg Problem.Msg
     | PollPresence
-    | GotPresence Int (Result Api.Failure (List Api.Presence))
+    | GotPresence Int (Result Remote.Problem (List Api.Presence))
     | DemoReply
+    | DemoReplied (KlarApi.Reply ())
     | DemoPresence Int
-    | Demoed Bool (Result Api.Failure ())
+    | DemoArrived (Result Remote.Problem ())
     | Write Bool
     | Focused
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init before l =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { id = 0
     , detail = Remote.NotAsked
     , macros = Remote.NotAsked
     , conversation = Conversation.init
-    , composer = Composer.init 0
+    , composer = Composer.init (part "reply") 0
     , tabs = Tabs.init "ticket-tabs" ConversationTab
-    , properties = Properties.init l
-    , assistant = Assistant.init
-    , merge = Merge.init
-    , problem = Problem.init
+    , properties = Properties.init (part "fields") l
+    , assistant = Assistant.init (part "assist")
+    , merge = Merge.init (part "merge")
+    , problem = Problem.init (part "problem")
     , notice = Nothing
-    , writes = 0
+    , keys = keys
     , presence = []
     , pressed = False
+    , snoozed = Nothing
     }
 
 
@@ -126,7 +137,7 @@ init l =
 -}
 keepDraft : Locale -> State -> State
 keepDraft l old =
-    init l |> (\fresh -> { fresh | id = old.id, composer = Kept.composer old.composer })
+    init old.keys l |> (\fresh -> { fresh | id = old.id, composer = Kept.composer old.composer })
 
 
 open : Context -> Int -> State -> ( State, Cmd Msg )
@@ -281,18 +292,11 @@ resized =
     Resized
 
 
-{-| The key of a write that may be sent again: a fresh one per attempt.
--}
-freshKey : Context -> State -> ( String, State )
-freshKey context state =
-    ( context.keySeed ++ "-t" ++ String.fromInt (state.writes + 1), { state | writes = state.writes + 1 } )
-
-
 update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
 update context msg state =
     case failureOf msg of
         Just error ->
-            if Api.expired error then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Just SessionEnded )
 
             else
@@ -302,7 +306,7 @@ update context msg state =
             step context msg state
 
 
-failureOf : Msg -> Maybe Api.Failure
+failureOf : Msg -> Maybe Remote.Problem
 failureOf msg =
     case msg of
         GotDetail _ (Err error) ->
@@ -314,7 +318,7 @@ failureOf msg =
         Changed _ (Err error) ->
             Just error
 
-        Demoed _ (Err error) ->
+        DemoArrived (Err error) ->
             Just error
 
         _ ->
@@ -373,13 +377,13 @@ step context msg state =
 
         GotDetail id (Err error) ->
             if id == state.id then
-                stay { state | detail = Remote.settle state.detail (Err error.problem) }
+                stay { state | detail = Remote.settle state.detail (Err error) }
 
             else
                 stay state
 
         GotMacros result ->
-            stay { state | macros = Remote.settle state.macros (Result.mapError .problem result) }
+            stay { state | macros = Remote.settle state.macros result }
 
         Retry ->
             let
@@ -406,12 +410,16 @@ step context msg state =
                 (\detail ->
                     let
                         until =
-                            Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) (Settings.now context.settings)) + 24 * 3600 * 1000
+                            Api.snoozeUntil context.settings detail.ticket.id state.snoozed
 
-                        ( key, keyed ) =
-                            freshKey context state
+                        ( next, cmd ) =
+                            Api.writeAnew l
+                                { method = "POST", url = "/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/snooze", body = Just (E.object [ ( "snoozedUntilAt", E.int until ) ]) }
+                                Api.detail
+                                (ChangeSaved detail.ticket.id)
+                                { state | snoozed = Just ( detail.ticket.id, until ) }
                     in
-                    ( keyed, Api.write l "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/snooze") (E.object [ ( "snoozedUntilAt", E.int until ) ]) Api.detail (Changed detail.ticket.id), Nothing )
+                    ( next, cmd, Nothing )
                 )
 
         SetStatus status ->
@@ -419,6 +427,13 @@ step context msg state =
 
         SetPending whom ->
             current (\detail -> changeTicket context state detail.ticket { assignee = detail.ticket.assigneeId, status = "pending", waitingOn = Just whom })
+
+        ChangeSaved id reply ->
+            let
+                ( next, result ) =
+                    Api.settle reply state
+            in
+            update context (Changed id result) next
 
         Changed id (Ok detail) ->
             if id == state.id then
@@ -439,12 +454,12 @@ step context msg state =
                 stay state
 
         Changed id (Err error) ->
-            if error.status == 409 && error.code == "conflict" then
+            if KlarApi.code error == "conflict" then
                 ( { state | pressed = False, notice = Just ( Theme.Warning, Copy.conflict l ) }, fetch l id, Nothing )
 
             else
                 -- A refused move (replyFirst) says why on the status field: show that sentence.
-                stay { state | pressed = False, notice = Just ( Theme.Danger, Dict.get "status" error.fields |> Maybe.withDefault error.message ) }
+                stay { state | pressed = False, notice = Just ( Theme.Danger, Dict.get "status" (KlarApi.fields error) |> Maybe.withDefault (Api.message l error) ) }
 
         ConversationMsg inner ->
             let
@@ -533,23 +548,35 @@ step context msg state =
             stay state
 
         DemoReply ->
-            demo context state "/api/demo/customer-reply" (E.object [ ( "ticketId", E.int state.id ) ]) False
+            let
+                ( next, cmd ) =
+                    Api.write l { method = "POST", url = "/api/demo/customer-reply", body = Just (E.object [ ( "ticketId", E.int state.id ) ]) } Api.empty DemoReplied state
+            in
+            ( next, cmd, Nothing )
+
+        DemoReplied reply ->
+            case Api.settle reply state of
+                ( next, Ok () ) ->
+                    stay next
+
+                ( next, Err error ) ->
+                    update context (DemoArrived (Err error)) next
 
         DemoPresence userId ->
-            demo context state "/api/demo/presence" (E.object [ ( "ticketId", E.int state.id ), ( "userId", E.int userId ), ( "mode", E.string "replying" ), ( "seconds", E.int 60 ) ]) True
-
-        Demoed asksPresence (Ok ()) ->
             ( state
-            , if asksPresence then
-                pollPresence l state.id (modeOf state)
-
-              else
-                Cmd.none
+            , Api.query l
+                "/api/demo/presence"
+                (E.object [ ( "ticketId", E.int state.id ), ( "userId", E.int userId ), ( "mode", E.string "replying" ), ( "seconds", E.int 60 ) ])
+                Api.empty
+                DemoArrived
             , Nothing
             )
 
-        Demoed _ (Err error) ->
-            stay { state | notice = Just ( Theme.Danger, error.message ) }
+        DemoArrived (Ok ()) ->
+            ( state, pollPresence l state.id (modeOf state), Nothing )
+
+        DemoArrived (Err error) ->
+            stay { state | notice = Just ( Theme.Danger, Api.message l error ) }
 
         MergeMsg inner ->
             Merge.update context inner state.merge |> (\( s, cmd, out ) -> ( { state | merge = s }, Cmd.map MergeMsg cmd, out ))
@@ -583,7 +610,7 @@ step context msg state =
         PropertiesMsg inner ->
             let
                 ( properties, cmd, out ) =
-                    Properties.update l (context.keySeed ++ "-w" ++ String.fromInt state.writes) inner state.properties
+                    Properties.update l inner state.properties
 
                 next =
                     { state | properties = properties }
@@ -637,24 +664,17 @@ problemStep context detail inner state =
             loaded (Context.locale context) d next |> (\( after, cmd2 ) -> ( after, Cmd.batch [ Cmd.map ProblemMsg cmd, cmd2 ], Nothing ))
 
 
-{-| A demo menu entry: one POST, then (for presence) an immediate poll.
--}
-demo : Context -> State -> String -> E.Value -> Bool -> ( State, Cmd Msg, Maybe Out )
-demo context state address body asksPresence =
-    let
-        ( key, keyed ) =
-            freshKey context state
-    in
-    ( keyed, Api.write (Context.locale context) "POST" key address body Api.empty (Demoed asksPresence), Nothing )
-
-
 changeTicket : Context -> State -> Api.Ticket -> { assignee : Maybe Int, status : String, waitingOn : Maybe String } -> ( State, Cmd Msg, Maybe Out )
 changeTicket context state ticket wanted =
     let
-        ( key, keyed ) =
-            freshKey context state
+        ( next, cmd ) =
+            Api.write (Context.locale context)
+                { method = "PUT", url = "/api/tickets/" ++ String.fromInt ticket.id, body = Just (Api.change ticket wanted) }
+                Api.detail
+                (ChangeSaved ticket.id)
+                state
     in
-    ( keyed, Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (Api.change ticket wanted) Api.detail (Changed ticket.id), Nothing )
+    ( next, cmd, Nothing )
 
 
 {-| `listQuery` is the ticket list's query, for the back link.

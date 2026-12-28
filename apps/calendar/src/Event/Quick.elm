@@ -1,4 +1,4 @@
-module Event.Quick exposing (Model, Msg, init, open, start, update, view)
+module Event.Quick exposing (Model, Msg, init, open, update, view)
 
 {-| The event editor: the dialog in which an event is made or changed, with the form of
 `Editor` and the save. What follows a save (the toast, the reload, the focus back on the
@@ -17,6 +17,7 @@ import Gcal
 import Html
 import Html.Attributes as Attr
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -34,9 +35,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.EventEdit.Guests as Guests
-import Time
 import Ui exposing (onSubmit)
-import WriteKey
 
 
 type alias Model =
@@ -44,7 +43,8 @@ type alias Model =
     , editor : Editor
     , opened : Editor
     , discard : Discard.Model
-    , writeKey : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     , found : Remote (List (Select.Option String))
     , names : Guests.Names
     }
@@ -66,30 +66,25 @@ type Msg
     | Location String
     | Description String
     | GuestsMsg (MultiSelect.Msg String)
-    | GotGuests String (Result Api.Failure (List (Select.Option String)))
+    | GotGuests String (Result Problem (List (Select.Option String)))
     | RetryGuests
     | Save
     | MoreOptions
+    | Created (KlarApi.Reply Gcal.Event)
     | Saved (Result Problem Gcal.Event)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { modal = Modal.init "event-editor"
     , editor = newEditor 60 (Date.fromEpochDay 0) 540 ""
     , opened = newEditor 60 (Date.fromEpochDay 0) 540 ""
     , discard = Discard.init "event-discard"
-    , writeKey = WriteKey.init "calendar"
+    , keys = KlarApi.keys (seed ++ "-quick")
+    , openings = KlarApi.keys (seed ++ "-quick-dialog")
     , found = Remote.NotAsked
     , names = Guests.none
     }
-
-
-{-| The clock has been read: keys for writes are made from it.
--}
-start : Time.Posix -> Model -> Model
-start now model =
-    { model | writeKey = WriteKey.start (Time.posixToMillis now) model.writeKey }
 
 
 {-| Shows the dialog with a form, the focus going back to `opener` when it closes.
@@ -102,8 +97,11 @@ open editor opener model =
 
         known =
             editor.original |> Maybe.map (.event >> Editor.guestsOf) |> Maybe.withDefault []
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
-    ( Guests.learn (Ok known) { model | editor = editor, opened = editor, modal = modal, found = Remote.NotAsked }, Cmd.map ModalMsg cmd )
+    ( Guests.learn (Ok known) { model | openings = openings, keys = keys, editor = editor, opened = editor, modal = modal, found = Remote.NotAsked }, Cmd.map ModalMsg cmd )
 
 
 {-| Has the form other values than it opened with?
@@ -286,7 +284,7 @@ update ctx msg model =
 
         GotGuests text result ->
             if text == MultiSelect.query editor.guests then
-                ( Guests.learn result { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+                ( Guests.learn result { model | found = Remote.settle model.found result }, Cmd.none, [] )
 
             else
                 ( model, Cmd.none, [] )
@@ -310,10 +308,10 @@ update ctx msg model =
 
                         Nothing ->
                             let
-                                ( writeKey, key ) =
-                                    WriteKey.for calendarId (Gcal.encodeEvent event) model.writeKey
+                                ( keys, cmd ) =
+                                    Api.insertEvent calendarId ctx.zoneName event Created model.keys
                             in
-                            ( { next | writeKey = writeKey }, Api.insertEvent key calendarId ctx.zoneName event Saved, [] )
+                            ( { next | keys = keys }, cmd, [] )
 
         MoreOptions ->
             -- What cannot be carried over is said here, as Save says it: the editor would show something else.
@@ -327,6 +325,13 @@ update ctx msg model =
                             Modal.close model.modal
                     in
                     ( { model | modal = modal }, Cmd.map ModalMsg cmd, [ Go ("#/event/new?" ++ Carried.query editor) ] )
+
+        Created reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            update ctx (Saved result) { model | keys = keys }
 
         Saved (Ok event) ->
             let
@@ -345,7 +350,7 @@ update ctx msg model =
                         _ ->
                             Notify Theme.Success said
             in
-            ( { model | editor = { editor | busy = False }, modal = modal, writeKey = WriteKey.confirm model.writeKey }
+            ( { model | editor = { editor | busy = False }, modal = modal }
             , Cmd.map ModalMsg cmd
             , [ told
               , Reload

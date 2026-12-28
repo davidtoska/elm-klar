@@ -430,7 +430,7 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 ## E6 Import (24 Dec 2026)
 
 - APPLICATION BUG found by the Norwegian browser case: `main` called klar's `App.Serve`, which serves klar's own handler, so everything in `Server.ServeHTTP` ran in the Go tests and never in the running program: the stored language, `changedFields` of a 409 and `failures` of a bulk 422. `server/serve.go` serves the `Server` now. KLAR-GO GAP: `App.Serve` takes no wrapping handler (Console has the same copy of 20 lines). Wanted: `Config.Wrap func(http.Handler) http.Handler`, used by `Serve` and `ServeHTTP` alike.
-- KLAR-GO GAP: the language is `Accept-Language` only, and a browser always sends one, so a person who chooses Norwegian in an English browser gets English messages. The app puts the stored language in its place. Wanted: `Config.Language func(U) string`, or the language as part of the session.
+- KLAR-GO GAP: the language is `Accept-Language` only, and a browser always sends one, so a person who chooses Norwegian in an English browser gets English messages. The app puts the stored language in its place. Wanted: `Config.Language func(U) string`, or the language as part of the session. (Closed 27 Dec: `ServePreferences` keeps the language, and klar-go answers in it.)
 - `DataGrid.setCells` with the file's unread texts and `Grid.rejected` for the server's own problems did the whole review: the typed columns mark "Blocker" by themselves. Two prices: the footer counts the unread texts as "Changed 3 cells" before the person has touched anything, and Mod+Z in a new grid takes them out one by one (the cell then holds nothing). Wanted: a way to give cells their first text that is neither a change nor undoable (`Grid.initialCells`). KLAR GAP, minor.
 - A `DataGrid` text column has no length rule and no width; a title is cut at about 170 px in a grid with room to spare on a wide screen. KLAR GAP, minor.
 - `Indicator.count` on a ghost icon button in an `AppShell` header sat half outside the page (the button is as tall as the header, the mark sticks out by half its size). `Indicator.round` pulls it in. DOCS, minor: the bell example, which is this case, should have `round`.
@@ -485,7 +485,7 @@ Every marker in the code was read against the library of today. The entries abov
 
 Answered, and the workaround is gone:
 
-- klar-go: `App.Serve` serves the wrapped handler (`serve.go`), `Config.Language` gives the stored language (`storedLocale`), `Problem.Extra` carries `changedFields`, `List.PageSize` (`paged`), `List.Joins` (`pagedWide`), prepared statements in a change (`prepared.go`), the page cache and four idle connections (`connections.go`), and the adoption of an old `schema_migrations` (`prepareOldSchema`). `node scripts/perf.mjs` at the full seed is within every budget: a bulk change of 4 314 issues 560 to 710 ms (1 829 before) on a quiet machine, 1 801 ms on a busy one.
+- klar-go: `App.Serve` serves the wrapped handler (`serve.go`), `Config.Language` gives the stored language (`storedLocale`; since 27 Dec klar-go reads it itself and has no `Config.Language`), `Problem.Extra` carries `changedFields`, `List.PageSize` (`paged`), `List.Joins` (`pagedWide`), prepared statements in a change (`prepared.go`), the page cache and four idle connections (`connections.go`), and the adoption of an old `schema_migrations` (`prepareOldSchema`). `node scripts/perf.mjs` at the full seed is within every budget: a bulk change of 4 314 issues 560 to 710 ms (1 829 before) on a quiet machine, 1 801 ms on a busy one.
 - `Chart.stacked` on areas: the flow report gives each state its own value, in the tooltip and the table too.
 - `Format.monthYear`, `Shortcut.map`, `Grid.width`, `WorkQueue.appShortcuts` and `focusSelected`; the narrow queue shows the list or the issue, so the queue is no longer drawn eight at a time.
 - The 20 control labels that `Klar.Form` ignored are gone; the labels are declared with `Spec.label`, and the project wizard's form is one constant.
@@ -502,3 +502,46 @@ Found:
 - LIBRARY, bug: `Select.open` loses the keys that follow the shortcut. It focuses the field, then the search box, then sets the active option, one frame after another. Measured with `p`, an arrow and Enter on an issue: the list was ready 35 to 93 ms after `p`. With 20 or 40 ms between the keys the choice was lost four to six times in six, with 60 ms or more never. With the processor slowed to a quarter it was lost even at 250 ms, most times. The arrow goes nowhere and Enter closes the list, so the person believes the value was changed. This is C11's old flake: a quick person on a slow machine meets it, so it is not only the test. The case waits for the active option; the app cannot mend it.
 - APPLICATION, fixed: on a narrow queue (a phone, or a window zoomed in) `a` and `l` opened the assignee and the labels inside the hidden issue, and nothing was seen. The issue is shown first now. Browser case "E2 on a narrow queue". The app has to measure the control to know that the pane is hidden: WANTED from `WorkQueue`, a `focusDetail` that takes the id of a control, or a way to ask which pane is shown.
 - Left alone: `Api.Failure.details` reads a field `failures` that the server no longer sends, so it is always empty. Taking it away changes a type that `ApiTest.elm` builds.
+
+## The shared core of the server and the client (27 December 2026)
+
+The preferences moved to klar-go, and the `Idempotency-Key`s and the reading of answers to `Klar.Api`. `Api.Failure`, `Api.KeyBook`,
+`Api/Paging.elm` and the seeds of the pages are gone; the entries above that name them tell what was so then.
+
+What the app did wrong before, and does right now:
+
+- **Somebody else in the same tab met what the one before had left**: pages, drafts and answers still on their way. Another person starts from an
+  empty model, and an answer of another session is dropped. A 401 of a session that has ended does not end the next one, and a late answer to a
+  sign-out only settles its key (`browser-persons.test.mjs`).
+- **A press that sets a state could be answered as an older one.** Watch (answer lost), unwatched in another tab, Watch again: the same key and the old
+  answer. Such presses use `Api.writeAnew`.
+- **A form that is opened again is a new wish** and takes new keys (`Api.newKeys`); only "Try again" in the open form is the same write.
+- **After a view was deleted the focus could land one view too far** (`Page/Views.elm`). The rows had no keys, so when the list was read again the link with the
+  focus became the link of the next view. Seen in 5 of 25 deletions, in none of 25 since the list is keyed.
+- The live poll's writes took the same key after a second sign-in in one tab, since the counter began again. The keys differ per sign-in.
+- **A press that was repeated because its answer was lost changed the sprint, the project or the label again**: a second row in the audit log and a raised
+  version, so a colleague's open form was refused for nothing. A handler behind `Api.writeAnew` looks first whether things are so already, and
+  answers with them as they are (`asItIs` in `server/server.go`, `server/pressed_twice_test.go`). An archived project that is archived again is no
+  longer a 409.
+- **The page was Norwegian and the server's refusals English** for a person who never chose a language and signed in where the last one read Norwegian.
+  Who has chosen nothing gets the browser's language and look, as the server does (`Preferences.withSession`). The page takes the browser's
+  first language and klar-go the first of `Accept-Language`, which is the same one: a browser with French first and Norwegian second gets English from both
+  (`browser-persons.test.mjs`). An earlier version of this entry said that the two could differ; that was wrong.
+- **Opening a dialog took the keys of a sprint's start or close, and of a user's switch, away.** Those writes keep keys of their own (`Api.behind`).
+
+What the port met:
+
+- This server puts `version` or `status` among the `fields` of a 409, and the text there is half of the sentence ("Another sprint is active.").
+  `Klar.Api` explained every refusal by the texts of its fields and made a `conflict` with fields an error of the form. It now does so for a 422 only,
+  and the app's own `Api.inFull` and `Api.submissionError` are gone. The number of a 422 `tooMany` stood in `fields`; it is `matches` beside them now.
+- A notification that could not be marked or dismissed was put back without a word (it stayed as marked when the next read failed too). The bell and the
+  Inbox put it back as the server last said it was, and say that the notifications were not changed, or, without an answer,
+  that it is not certain (`tests/BellTest.elm`, `browser-live.test.mjs`).
+- **A save answered after its form was left** marked the next form of the same kind as saved and left it, so what was typed there was lost without a
+  question. An answer to a page that was left is dropped now (`Types.isOfPage`,
+  `browser-persons.test.mjs`).
+- **A sign-out that failed looked like one that was done**, while the session lived on. The page stays and says that the person is still signed in
+  (`browser-persons.test.mjs`).
+- Choices that were not saved, and the switch of a kind of notification that went back, said nothing. Both say why now (`browser-persons.test.mjs`).
+- Without an answer the page says "The server could not be reached." in the library's words, no longer the app's own "The connection was interrupted."
+- The audit log tells a change of preferences in the words of Settings, for klar-go's rows and for the older ones.

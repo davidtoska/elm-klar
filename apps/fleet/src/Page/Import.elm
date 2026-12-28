@@ -5,7 +5,7 @@ earlier batches; `/orders/import/:id` is one batch: correct the rows with proble
 the valid ones once. The batch lives on the server, so a reload or a link comes back to it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Customers as Customers exposing (Hit)
 import Api.Import as Import exposing (Batch, Detail, Row)
 import Context exposing (Context)
@@ -18,6 +18,7 @@ import Http
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -39,9 +40,12 @@ import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.Import.Grid as ImportGrid
 import Page.Import.Rows as Rows
+import Transport
 import Ui
 
 
+{-| The key is the file's own, so that a retry sends the same.
+-}
 type alias Upload =
     { file : File, key : String, status : UploadQueue.Status }
 
@@ -61,15 +65,13 @@ type alias Model =
     , discard : ConfirmDialog.State
     , saving : Bool
     , notice : Maybe ( Theme.Tone, String )
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ShipperMsg (Select.Msg Int)
-    | GotHits String (Result Failure (List Hit))
+    | GotHits String (Result Remote.Problem (List Hit))
     | RetryHits
     | PickerMsg UploadQueue.Msg
     | Chosen (List File)
@@ -77,28 +79,28 @@ type Msg
     | Cancel Int
     | Remove Int
     | Progress Http.Progress
-    | Uploaded (Result Failure Detail)
-    | GotBatches (Result Failure (List Batch))
+    | Uploaded (Result Remote.Problem Detail)
+    | GotBatches (Result Remote.Problem (List Batch))
     | Reload
     | HistoryMsg Table.Msg
-    | GotDetail Int (Result Failure Detail)
+    | GotDetail Int (Result Remote.Problem Detail)
     | GridMsg Grid.Msg
     | TableMsg Table.Msg
     | Save
-    | Saved (Result Failure Detail)
+    | Saved (KlarApi.Reply Detail)
     | AskCommit
     | CommitMsg ConfirmDialog.Msg
     | Commit
-    | Committed (Result Failure Detail)
+    | Committed (KlarApi.Reply Detail)
     | AskDiscard
     | DiscardMsg ConfirmDialog.Msg
     | Discard
-    | Discarded (Result Failure Detail)
+    | Discarded (KlarApi.Reply Detail)
     | NoOp
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, dirty : Bool, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, dirty : Bool, expired : Maybe Remote.Problem }
 
 
 init : String -> Model
@@ -117,9 +119,7 @@ init seed =
     , discard = ConfirmDialog.init "import-discard"
     , saving = False
     , notice = Nothing
-    , attempt = Nothing
-    , seed = seed
-    , counter = 0
+    , keys = KlarApi.keys seed
     }
 
 
@@ -142,7 +142,7 @@ enter ctx seed id old =
             init seed
 
         ready =
-            { fresh | id = id, batches = Remote.refresh old.batches, counter = old.counter }
+            { fresh | id = id, batches = Remote.refresh old.batches }
     in
     case id of
         Just batch ->
@@ -167,14 +167,9 @@ step ctx model cmd =
     { model = model, cmd = cmd, go = Nothing, dirty = not (List.isEmpty (edited ctx model)), expired = Nothing }
 
 
-failing : Result Failure a -> Step -> Step
+failing : Result Remote.Problem a -> Step -> Step
 failing result next =
-    case result of
-        Err f ->
-            { next | expired = Just f }
-
-        Ok _ ->
-            next
+    { next | expired = Ui.errorOf result }
 
 
 problemRows : Detail -> List Row
@@ -200,18 +195,13 @@ edited ctx model =
 -}
 land : Context -> Detail -> Model -> Model
 land ctx detail model =
-    { model | detail = Remote.Loaded detail, grid = ImportGrid.settle ctx (problemRows detail) model.grid, attempt = Nothing, saving = False }
+    { model | detail = Remote.Loaded detail, grid = ImportGrid.settle ctx (problemRows detail) model.grid, saving = False }
 
 
-write : String -> String -> String -> E.Value -> (Result Failure Detail -> Msg) -> Model -> ( Model, Cmd Msg )
-write purpose method path body toMsg model =
-    let
-        ( key, remembered ) =
-            Ui.attemptKey (model.seed ++ "-" ++ purpose ++ "-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-    in
-    ( { model | attempt = remembered, counter = model.counter + 1 }
-    , Api.send method path (Just key) (Just body) Import.detailDecoder toMsg
-    )
+write : Context -> String -> String -> E.Value -> (KlarApi.Reply Detail -> Msg) -> Model -> ( Model, Cmd Msg )
+write ctx method path body toMsg model =
+    Api.write ctx.locale { method = method, url = path, body = Just body } Import.detailDecoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
 
 update : Context -> Msg -> Model -> Step
@@ -255,7 +245,7 @@ update ctx msg model =
                 still model Cmd.none
 
             else
-                still { model | hits = Remote.settle model.hits (Result.mapError Api.failureProblem result) } Cmd.none |> failing result
+                still { model | hits = Remote.settle model.hits result } Cmd.none |> failing result
 
         RetryHits ->
             still { model | hits = Remote.refresh model.hits } (search (Select.query model.shipper))
@@ -271,8 +261,11 @@ update ctx msg model =
             case List.head files of
                 Just file ->
                     let
+                        ( keys, key ) =
+                            KlarApi.newKey model.keys
+
                         next =
-                            { model | picker = UploadQueue.clear model.picker, counter = model.counter + 1, upload = Just { file = file, key = model.seed ++ "-file-" ++ String.fromInt model.counter, status = UploadQueue.pending } }
+                            { model | picker = UploadQueue.clear model.picker, keys = keys, upload = Just { file = file, key = key, status = UploadQueue.pending } }
                     in
                     send ctx next (Klar.focus "import-file-choose" NoOp)
 
@@ -302,10 +295,10 @@ update ctx msg model =
             { next | go = Just ("/orders/import/" ++ String.fromInt detail.batch.id) }
 
         Uploaded (Err f) ->
-            still { model | upload = Maybe.map (\u -> { u | status = UploadQueue.failed (uploadProblem f) }) model.upload } Cmd.none |> failing (Err f)
+            still { model | upload = Maybe.map (\u -> { u | status = UploadQueue.failed f }) model.upload } Cmd.none |> failing (Err f)
 
         GotBatches result ->
-            still { model | batches = Remote.settle model.batches (Result.mapError Api.failureProblem result) } Cmd.none |> failing result
+            still { model | batches = Remote.settle model.batches result } Cmd.none |> failing result
 
         Reload ->
             case model.id of
@@ -328,7 +321,7 @@ update ctx msg model =
                         still (land ctx detail model) Cmd.none
 
                     Err f ->
-                        still { model | detail = Remote.settle model.detail (Err (Api.failureProblem f)) } Cmd.none |> failing result
+                        still { model | detail = Remote.settle model.detail (Err f) } Cmd.none |> failing result
 
         GridMsg inner ->
             Grid.update inner model.grid |> (\( grid, cmd ) -> still { model | grid = grid } (Cmd.map GridMsg cmd))
@@ -343,7 +336,7 @@ update ctx msg model =
             else
                 withBatch
                     (\detail ->
-                        write "rows"
+                        write ctx
                             "PUT"
                             (batchUrl detail.batch.id "/rows")
                             (E.object [ version detail, ( "rows", E.list Import.encodeRow (edited ctx model) ) ])
@@ -351,18 +344,20 @@ update ctx msg model =
                             { model | saving = True, notice = Nothing }
                     )
 
-        Saved (Ok detail) ->
-            still (land ctx detail { model | notice = Just ( Theme.Success, Words.word ctx.locale "saved" ) })
-                (if List.isEmpty (problemRows detail) then
-                    -- the grid and its button are gone
-                    Klar.focus "import-notice" NoOp
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    still (land ctx detail { model | keys = keys, notice = Just ( Theme.Success, Words.word ctx.locale "saved" ) })
+                        (if List.isEmpty (problemRows detail) then
+                            -- the grid and its button are gone
+                            Klar.focus "import-notice" NoOp
 
-                 else
-                    Cmd.none
-                )
+                         else
+                            Cmd.none
+                        )
 
-        Saved (Err f) ->
-            still { model | saving = False, attempt = Ui.attemptAnswered (Just f) model.attempt, notice = Just ( Theme.Danger, Failure.text ctx.locale f ) } Cmd.none |> failing (Err f)
+                ( keys, Err f ) ->
+                    still { model | keys = keys, saving = False, notice = Just ( Theme.Danger, Failure.text ctx.locale f ) } Cmd.none |> failing (Err f)
 
         AskCommit ->
             ConfirmDialog.open "import-commit-open" model.commit |> (\( dialog, cmd ) -> still { model | commit = dialog, notice = Nothing } (Cmd.map CommitMsg cmd))
@@ -371,13 +366,15 @@ update ctx msg model =
             ConfirmDialog.update inner model.commit |> (\( dialog, cmd ) -> still { model | commit = dialog } (Cmd.map CommitMsg cmd))
 
         Commit ->
-            withBatch (\detail -> write "commit" "POST" (batchUrl detail.batch.id "/commit") (E.object [ version detail ]) Committed { model | commit = ConfirmDialog.setBusy model.commit })
+            withBatch (\detail -> write ctx "POST" (batchUrl detail.batch.id "/commit") (E.object [ version detail ]) Committed { model | commit = ConfirmDialog.setBusy model.commit })
 
-        Committed (Ok detail) ->
-            ConfirmDialog.close model.commit |> (\( dialog, cmd ) -> still (land ctx detail { model | commit = dialog }) (Cmd.batch [ Cmd.map CommitMsg cmd, Klar.focus "import-done" NoOp ]))
+        Committed reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    ConfirmDialog.close model.commit |> (\( dialog, cmd ) -> still (land ctx detail { model | keys = keys, commit = dialog }) (Cmd.batch [ Cmd.map CommitMsg cmd, Klar.focus "import-done" NoOp ]))
 
-        Committed (Err f) ->
-            still { model | commit = ConfirmDialog.setFailed (Api.failureProblem f) model.commit, attempt = Ui.attemptAnswered (Just f) model.attempt } Cmd.none |> failing (Err f)
+                ( keys, Err f ) ->
+                    still { model | keys = keys, commit = ConfirmDialog.setFailed f model.commit } Cmd.none |> failing (Err f)
 
         AskDiscard ->
             ConfirmDialog.open "import-discard-open" model.discard |> (\( dialog, cmd ) -> still { model | discard = dialog, notice = Nothing } (Cmd.map DiscardMsg cmd))
@@ -386,39 +383,41 @@ update ctx msg model =
             ConfirmDialog.update inner model.discard |> (\( dialog, cmd ) -> still { model | discard = dialog } (Cmd.map DiscardMsg cmd))
 
         Discard ->
-            withBatch (\detail -> write "discard" "POST" (batchUrl detail.batch.id "/discard") (E.object [ version detail ]) Discarded { model | discard = ConfirmDialog.setBusy model.discard })
+            withBatch (\detail -> write ctx "POST" (batchUrl detail.batch.id "/discard") (E.object [ version detail ]) Discarded { model | discard = ConfirmDialog.setBusy model.discard })
 
-        Discarded (Ok detail) ->
-            ConfirmDialog.close model.discard |> (\( dialog, cmd ) -> still (land ctx detail { model | discard = dialog }) (Cmd.batch [ Cmd.map DiscardMsg cmd, Klar.focus "import-discarded" NoOp ]))
+        Discarded reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    ConfirmDialog.close model.discard |> (\( dialog, cmd ) -> still (land ctx detail { model | keys = keys, discard = dialog }) (Cmd.batch [ Cmd.map DiscardMsg cmd, Klar.focus "import-discarded" NoOp ]))
 
-        Discarded (Err f) ->
-            still { model | discard = ConfirmDialog.setFailed (Api.failureProblem f) model.discard, attempt = Ui.attemptAnswered (Just f) model.attempt } Cmd.none |> failing (Err f)
+                ( keys, Err f ) ->
+                    still { model | keys = keys, discard = ConfirmDialog.setFailed f model.discard } Cmd.none |> failing (Err f)
 
         NoOp ->
             still model Cmd.none
 
 
-{-| A refused file says why in the field `file` (or `customerId`); that text is the row's reason.
+{-| The same file to another shipper is another request, so the shipper is a part of the key. A refused
+file says why in the field `file` (or `customerId`), and that text is the row's reason.
 -}
-uploadProblem : Failure -> Remote.Problem
-uploadProblem f =
-    Api.failureProblem
-        (case Dict.values f.fields of
-            first :: _ ->
-                { f | message = first }
-
-            [] ->
-                f
-        )
-
-
 send : Context -> Model -> Cmd Msg -> Step
 send ctx model more =
     case ( model.upload, Select.value model.shipper ) of
         ( Just upload, Just customer ) ->
             step ctx
                 { model | upload = Just { upload | status = UploadQueue.transferring { sent = 0, total = Just (File.size upload.file) } } }
-                (Cmd.batch [ more, Api.upload ("/api/imports?customer=" ++ String.fromInt customer) (upload.key ++ "-" ++ String.fromInt customer) tracker upload.file Import.detailDecoder Uploaded ])
+                (Cmd.batch
+                    [ more
+                    , Transport.upload ctx.locale
+                        { url = "/api/imports?customer=" ++ String.fromInt customer
+                        , key = upload.key ++ "-" ++ String.fromInt customer
+                        , tracker = tracker
+                        , file = upload.file
+                        }
+                        Import.detailDecoder
+                        Uploaded
+                    ]
+                )
 
         _ ->
             step ctx model more

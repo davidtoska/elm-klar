@@ -49,8 +49,8 @@ optionalId chosen =
     Maybe.map E.int chosen |> Maybe.withDefault E.null
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg )
-update ctx msg model =
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
     case msg of
         SprintMsg inner ->
             withDetail model
@@ -70,8 +70,6 @@ update ctx msg model =
                                     , text = chosen |> Maybe.andThen (\id -> List.filter (\s -> s.id == id) model.sprints |> List.head) |> Maybe.map .name |> Maybe.withDefault ""
                                     }
                         )
-                        ctx
-                        model
                 )
 
         ReleaseMsg inner ->
@@ -92,8 +90,6 @@ update ctx msg model =
                                     , text = chosen |> Maybe.andThen (\id -> List.filter (\r -> r.id == id) model.releases |> List.head) |> Maybe.map .name |> Maybe.withDefault ""
                                     }
                         )
-                        ctx
-                        model
                 )
 
         ReleasesReply project (Ok releases) ->
@@ -121,8 +117,6 @@ update ctx msg model =
                                     , text = chosen |> Maybe.andThen (\id -> List.filter (\e -> e.id == id) model.epics |> List.head) |> Maybe.map .key |> Maybe.withDefault ""
                                     }
                         )
-                        ctx
-                        model
                 )
 
         LabelsMsg inner ->
@@ -139,7 +133,7 @@ update ctx msg model =
                             MultiSelect.values next
                     in
                     if chosen /= MultiSelect.values model.labels && List.sort chosen /= List.sort d.issue.labels && Dict.get "labels" model.saves /= Just Saving then
-                        send ctx (labelsChange chosen) moved
+                        send (labelsChange chosen) moved
                             |> addCmd (Cmd.map LabelsMsg cmd)
 
                     else

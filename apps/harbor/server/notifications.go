@@ -115,6 +115,9 @@ func (s *Store) readNotifications(c *klar.Ctx[*Member]) (any, error) {
 		}
 		done++
 	}
+	if done == 0 {
+		c.NoAudit() // the same press again after a lost answer
+	}
 	return Object{"read": done}, nil
 }
 

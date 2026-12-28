@@ -453,6 +453,9 @@ func (c *Ctx) setHold(action string, in any, read func() (string, string, error)
 	if inv.Kind != "invoice" || inv.Status != "issued" {
 		return nil, fail(409, "notOpen", "Only an open invoice can be held.")
 	}
+	if inv.HoldUntil == until && inv.HoldReason == reason {
+		return c.asItIs(loadInvoice(c.db, id, c.today))
+	}
 	if _, err := c.db.Exec(`UPDATE invoices SET hold_until=?,hold_reason=?,version=version+1,updated_at=? WHERE id=?`, until, reason, c.stamp(), id); err != nil {
 		return nil, err
 	}

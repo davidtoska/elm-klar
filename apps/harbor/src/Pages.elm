@@ -4,7 +4,7 @@ module Pages exposing (Pages, PagesMsg(..), initPages, withoutToasts)
 `App` when it passed 800 lines.
 -}
 
-import Api exposing (Actor, DemoUser, Failure, User)
+import Api exposing (Actor, DemoUser, User)
 import Api.Print
 import Api.Stock
 import Api.Supply
@@ -56,23 +56,23 @@ type alias Pages =
 
 
 type PagesMsg
-    = HomeReply Int (Result Failure Page.Portal.Home)
-    | OfferReply Int (Result Failure Page.PortalOffer.Offer)
-    | OrderReply Int (Result Failure Page.PortalOrder.Order)
-    | RequestReply Int (Result Failure Page.Request.Request)
+    = HomeReply Int (Result Remote.Problem Page.Portal.Home)
+    | OfferReply Int (Result Remote.Problem Page.PortalOffer.Offer)
+    | OrderReply Int (Result Remote.Problem Page.PortalOrder.Order)
+    | RequestReply Int (Result Remote.Problem Page.Request.Request)
     | RequestsMsg Page.Requests.Msg
     | LevelsMsg Page.StockLevels.Msg
     | LedgerMsg Page.Ledger.Msg
-    | BatchReply Int (Result Failure Api.Stock.Batch)
+    | BatchReply Int (Result Remote.Problem Api.Stock.Batch)
     | ReplenishmentMsg Page.Replenishment.Msg
     | ReceivingMsg Page.Receiving.Msg
     | DeliveryBoardMsg Page.ShipmentBoard.Msg
-    | NoteReply (Result Failure Api.Print.Document)
+    | NoteReply (Result Remote.Problem Api.Print.Document)
     | PurchasesMsg Page.Purchases.Msg
     | ShipmentsMsg Page.Shipments.Msg
     | InvoicesMsg Page.Invoices.Msg
     | ShipmentMsg Page.Shipment.Msg
-    | PurchaseReply Int (Result Failure Api.Supply.Purchase)
+    | PurchaseReply Int (Result Remote.Problem Api.Supply.Purchase)
     | PurchaseLinesMsg Page.PurchaseLines.Msg
     | PurchaseTabsMsg (Tabs.Msg String)
     | DeskMsg Desk.Msg

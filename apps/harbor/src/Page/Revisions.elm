@@ -6,7 +6,7 @@ and when, and for the chosen one the fields that changed since the revision befo
 at `.../revisions/{n}`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Record)
 import Context exposing (Context)
 import Copy
@@ -43,10 +43,10 @@ type alias Model =
 
 
 type Msg
-    = Listed (Result Failure (List Entry))
+    = Listed (Result Remote.Problem (List Entry))
     | Select Int
-    | After Int (Result Failure Record)
-    | Before Int (Result Failure Record)
+    | After Int (Result Remote.Problem Record)
+    | Before Int (Result Remote.Problem Record)
 
 
 init : Model
@@ -77,7 +77,7 @@ load scope id model =
     )
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Maybe Failure )
+update : Msg -> Model -> ( Model, Cmd Msg, Maybe Remote.Problem )
 update msg model =
     case msg of
         Listed (Ok entries) ->
@@ -103,11 +103,11 @@ update msg model =
             ( next, cmd, Nothing )
 
         Listed (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, Just failure )
 
             else
-                ( { model | list = Remote.settle model.list (Err (Api.failureProblem failure)) }, Cmd.none, Nothing )
+                ( { model | list = Remote.settle model.list (Err failure) }, Cmd.none, Nothing )
 
         Select n ->
             case Remote.toMaybe model.list of
@@ -136,16 +136,16 @@ update msg model =
                 ( model, Cmd.none, Nothing )
 
 
-settled : Remote Record -> Result Failure Record -> Remote Record
+settled : Remote Record -> Result Remote.Problem Record -> Remote Record
 settled remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
+    Remote.settle remote result
 
 
-unauthorized : Result Failure a -> Maybe Failure
+unauthorized : Result Remote.Problem a -> Maybe Remote.Problem
 unauthorized result =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 Just failure
 
             else

@@ -2,12 +2,13 @@ module Page.EventEdit exposing
     ( Model, Msg, Target
     , init, giveUp, enter, setFinding, update, view, isDirty
     , toBody
+    , left
     )
 
 {-| The event editor (screen 6, N9), the pattern for forms: a routed `Klar.Form` page that
 creates (`#/event/new`) or edits (`#/event/<cal>/<id>/edit`) an event. The server's 422 lands
 on the fields through `Spec.serverKey`, a 409 shows the stored version beside the draft
-(`Page.EventEdit.Merge`), and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
+(`Page.EventEdit.Merge`), and a save sent twice keeps its Idempotency-Key (`Klar.Api`), so it makes one event.
 
 @docs Model, Msg, Target
 @docs init, giveUp, enter, setFinding, update, view, isDirty
@@ -15,17 +16,19 @@ on the fields through `Spec.serverKey`, a 409 shows the stored version beside th
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit as EventEdit exposing (Editor)
 import Context exposing (Context, Out(..))
 import Copy.FindTime
 import Copy.Schedule as Copy
+import Dict
 import Html exposing (Html)
 import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
@@ -42,7 +45,7 @@ import Klar.MultiSelect as MultiSelect
 import Klar.PageHeader as PageHeader
 import Klar.Recurrence as Recurrence
 import Klar.RecurrencePicker as RecurrencePicker
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -58,12 +61,11 @@ import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
 import Page.EventEdit.Wall exposing (dateOf, queryPairs, repeatFor, repeatOn, ruleOf, timeOf, windowOf)
+import Page.Left as Left
 import Page.People.Hours as Hours
 import Page.Status as Status
 import Route
-import Time
 import Url
-import WriteKey
 
 
 {-| Unsaved changes in the form: the leave guard and the sign-in after a lost session ask.
@@ -85,7 +87,8 @@ type alias Model =
     , base : Remote Editor
     , latest : Remote Editor
     , conflict : ConflictResolver.State
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     , zones : Remote (List String)
     , found : Remote (List (Select.Option String))
     , names : Guests.Names
@@ -109,15 +112,15 @@ type alias Model =
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure EventEdit.Saved)
-    | GotBase (Result Failure Editor)
-    | GotLatest (Result Failure Editor)
-    | GotZones (Result Failure (List String))
-    | GotGuests String (Result Failure (List (Select.Option String)))
-    | GotNames (Result Failure (List (Select.Option String)))
+    | Saved Submission.Ticket (KlarApi.Reply EventEdit.Saved)
+    | GotBase (Result Problem Editor)
+    | GotLatest (Result Problem Editor)
+    | GotZones (Result Problem (List String))
+    | GotGuests String (Result Problem (List (Select.Option String)))
+    | GotNames (Result Problem (List (Select.Option String)))
     | RetryGuests
     | LocationMsg (Autocomplete.Msg String)
-    | GotSites (Result Failure (List (Select.Option String)))
+    | GotSites (Result Problem (List (Select.Option String)))
     | RepeatMsg RecurrencePicker.Msg
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
@@ -130,14 +133,15 @@ type Msg
     | FindMsg FindTime.Msg
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { target = Nothing
     , form = Form.init form
     , base = Remote.NotAsked
     , latest = Remote.NotAsked
     , conflict = ConflictResolver.init "event-conflict"
-    , keys = WriteKey.init "event-editor"
+    , keys = KlarApi.keys (seed ++ "-event-editor")
+    , openings = KlarApi.keys (seed ++ "-event-editor-opened")
     , zones = Remote.Loading
     , found = Remote.NotAsked
     , names = Guests.none
@@ -158,13 +162,19 @@ init =
     }
 
 
-{-| The draft given up (Leave): the form starts again, but the write keys go on counting, so
-the next create, made within the same clock minute, does not send a key the server already
-holds for another request.
+{-| The draft given up (Leave): the form starts again, and what is saved from it is a new wish, with keys that
+no write has had.
 -}
 giveUp : Model -> Model
 giveUp model =
-    { init | keys = model.keys, zones = model.zones, sites = model.sites }
+    let
+        blank =
+            init ""
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+    in
+    { blank | openings = openings, keys = keys, zones = model.zones, sites = model.sites }
 
 
 {-| The page opened on an address: a new event starts at the next full hour in the person's
@@ -174,8 +184,11 @@ is the editor of the saved event, and the warnings (`told`) are shown there once
 enter : Context -> String -> Target -> Model -> ( Model, Cmd Msg )
 enter ctx query target model =
     let
+        blank =
+            giveUp model
+
         fresh =
-            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones, sites = sitesNow, at = Scope.atOf query, query = query, warnings = warnings }
+            { blank | target = target, sites = sitesNow, at = Scope.atOf query, query = query, warnings = warnings }
 
         warnings =
             case model.told of
@@ -227,6 +240,20 @@ enter ctx query target model =
 
         Just t ->
             ( { fresh | base = Remote.Loading }, Cmd.batch [ zonesCmd, EventEdit.get t.calendarId t.eventId GotBase ] )
+
+
+{-| The answer to a save of a form that was left before it came. The keys are new since (`giveUp`).
+-}
+left : Locale -> Msg -> List Out
+left l msg =
+    case msg of
+        Saved _ reply ->
+            KlarApi.settle reply (KlarApi.keys "")
+                |> Tuple.second
+                |> Left.answered l (\saved -> Copy.savedEvent l saved.event.title)
+
+        _ ->
+            []
 
 
 {-| "Find a time" is a mode of this page (`.../find`): the same draft, another view.
@@ -298,11 +325,6 @@ withChoice choice model =
                 Nothing ->
                     model.rooms
     }
-
-
-millisOf : Context -> Int
-millisOf ctx =
-    Time.posixToMillis ctx.now
 
 
 {-| The body of a save (`Page.EventEdit.Fields`).
@@ -458,7 +480,7 @@ step ctx msg model =
             ( { model | location = location, form = state }, Cmd.batch [ Cmd.map LocationMsg cmd, Cmd.map FormMsg formCmd ], [] )
 
         GotSites result ->
-            ( { model | sites = Remote.settle model.sites (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | sites = Remote.settle model.sites result }, Cmd.none, [] )
 
         RetryGuests ->
             searchGuests (Form.query fields.guests model.form) model |> (\( m, c ) -> ( m, c, [] ))
@@ -468,7 +490,7 @@ step ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) } |> Guests.learn result, Cmd.none, [] )
+                ( { model | found = Remote.settle model.found result } |> Guests.learn result, Cmd.none, [] )
 
         GotNames result ->
             Guests.learn result model |> (\m -> ( { m | form = Fields.withNames m.names m.form }, Cmd.none, [] ))
@@ -488,35 +510,40 @@ step ctx msg model =
                             body =
                                 EventEdit.encodeWith (scopeFields model) (toBody (Remote.toMaybe model.base) r.values |> withOwn model)
 
-                            ( keys, key ) =
-                                WriteKey.for (targetPath model.target) body model.keys
+                            ( keys, cmd ) =
+                                Api.write (EventEdit.save model.target body) (Saved r.ticket) model.keys
                         in
-                        ( { model | form = attempt.state, keys = keys }
-                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, EventEdit.save model.target key body (Saved r.ticket) ]
-                        , []
-                        )
+                        ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
                     Nothing ->
                         ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 said =
                     Locale.pick (Settings.locale ctx.settings) { en = "Saved.", nb = "Lagret." }
 
                 changed =
-                    \f -> f.status == 409 && f.code == "conflict" && model.target /= Nothing
+                    \f -> Remote.kind f == Remote.conflict && KlarApi.code f == "conflict" && model.target /= Nothing
 
                 refused f =
-                    if f.code == "roomBusy" then
-                        Api.toSubmission { f | status = 422 }
+                    if KlarApi.code f == "roomBusy" then
+                        -- The room is a choice of the form, so its refusal is an error in it.
+                        if Dict.isEmpty (KlarApi.fields f) then
+                            Submission.Rejected [ { field = "", message = Api.message (Settings.locale ctx.settings) f } ]
+
+                        else
+                            KlarApi.submissionError f
 
                     else if changed f then
                         -- The page says it, above the form.
                         Hours.refused True (Settings.locale ctx.settings) f
 
                     else
-                        Api.toSubmission f
+                        KlarApi.submissionError f
 
                 ( state, cmd ) =
                     Form.finish ticket (Result.map (\_ -> said) result |> Result.mapError refused) form model.form
@@ -528,7 +555,7 @@ step ctx msg model =
                             { calendarId = saved.event.calendarId, eventId = saved.event.id }
 
                         next =
-                            { model | form = Form.markClean state, repeatEdited = False, keys = WriteKey.confirm model.keys }
+                            { model | form = Form.markClean state, repeatEdited = False, keys = keys }
                     in
                     if List.isEmpty saved.warnings then
                         ( next, Cmd.map FormMsg cmd, [ Notify Theme.Success said, Go (Route.href (Route.EventDetail { calendarId = id.calendarId, eventId = id.eventId, at = Nothing })) ] )
@@ -546,19 +573,19 @@ step ctx msg model =
                             ( told, Cmd.map FormMsg cmd, [ Notify Theme.Success said, Go (Route.href (Route.EventEdit (Just id))) ] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         -- The session ended with the draft open: the shell asks for a sign-in and keeps this page.
-                        ( { model | form = state }, Cmd.map FormMsg cmd, [ SessionLost ] )
+                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, [ SessionLost ] )
 
-                    else if failure.code == "roomBusy" then
-                        ( { model | form = state, rooms = Rooms.withClash failure model.rooms }, Cmd.map FormMsg cmd, [] )
+                    else if KlarApi.code failure == "roomBusy" then
+                        ( { model | form = state, keys = keys, rooms = Rooms.withClash failure model.rooms }, Cmd.map FormMsg cmd, [] )
 
                     else if changed failure then
-                        readLatest { model | form = state }
+                        readLatest { model | form = state, keys = keys }
                             |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map FormMsg cmd, c, Klar.focus "event-elsewhere" Told ], [] ))
 
                     else
-                        ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, [] )
 
         GotBase result ->
             case result of
@@ -566,7 +593,7 @@ step ctx msg model =
                     ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fillAt model stored, repeat = repeatFor stored, repeatEdited = False, rooms = Rooms.setChosen stored.rooms model.rooms } |> Guests.learn (Ok stored.named), Cmd.none, [] )
 
                 Err failure ->
-                    ( { model | base = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                    ( { model | base = Remote.Failed failure }, Cmd.none, [] )
 
         SetScope scope ->
             ( { model | scope = scope }, Cmd.none, [] )
@@ -605,10 +632,10 @@ step ctx msg model =
                     ( { model | rooms = rooms }, Cmd.map RoomsMsg cmd, [] )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) } |> Guests.learn (Result.map .named result), Cmd.none, [] )
+            ( { model | latest = Remote.settle model.latest result } |> Guests.learn (Result.map .named result), Cmd.none, [] )
 
         GotZones result ->
-            ( { model | zones = Remote.settle model.zones (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | zones = Remote.settle model.zones result }, Cmd.none, [] )
 
         ConflictMsg inner ->
             let
@@ -692,16 +719,6 @@ searchGuests text model =
 
     else
         ( { model | found = Remote.refresh model.found }, EventEdit.people text (GotGuests text) )
-
-
-targetPath : Target -> String
-targetPath target =
-    case target of
-        Nothing ->
-            "api/events"
-
-        Just t ->
-            EventEdit.editPath t.calendarId t.eventId
 
 
 view : Context -> Model -> Html Msg

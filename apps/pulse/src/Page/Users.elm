@@ -11,7 +11,9 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Copy
 import Html exposing (Html)
+import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -19,6 +21,7 @@ import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -36,22 +39,22 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , asking : Maybe UserRow
     , duties : Remote (List Admin.Duty)
-    , counter : Int
+    , keys : KlarApi.Keys
     , changed : Maybe Int
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg UserRow)
-    | GotUsers ServerList.Request (Result Api.Failure (ServerList.Answer UserRow))
+    | GotUsers ServerList.Request (Result Remote.Problem (ServerList.Answer UserRow))
     | Open UserRow
     | Ask UserRow
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
-    | Deactivated (Result Api.Failure UserRow)
-    | GotDuties Int (Result Api.Failure (List Admin.Duty))
+    | Deactivated (KlarApi.Reply UserRow)
+    | GotDuties Int (Result Remote.Problem (List Admin.Duty))
     | Activate UserRow
-    | Activated (Result Api.Failure UserRow)
+    | Activated (KlarApi.Reply UserRow)
     | Focused
 
 
@@ -71,7 +74,7 @@ init ctx query =
             else
                 asked
     in
-    follow ctx { list = base, confirm = ConfirmDialog.init "deactivate-dialog", asking = Nothing, duties = Remote.NotAsked, counter = 0, changed = Nothing } step
+    follow ctx { list = base, confirm = ConfirmDialog.init "deactivate-dialog", asking = Nothing, duties = Remote.NotAsked, keys = KlarApi.keys ctx.keySeed, changed = Nothing } step
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -93,7 +96,7 @@ follow ctx model step =
 
 fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
-    Api.get (Settings.locale ctx.settings) (Api.listUrl "/users" request) (Admin.answerDecoder Admin.userDecoder) (GotUsers request)
+    Api.get (Settings.locale ctx.settings) (Api.listUrl "/users" request) (KlarApi.pageDecoder Admin.userDecoder) (GotUsers request)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -107,11 +110,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotUsers request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotUsers request (Ok answer) ->
             let
@@ -138,30 +141,20 @@ update ctx msg model =
 
         GotDuties id result ->
             if Maybe.map .id model.asking == Just id then
-                ( { model | duties = Remote.settle model.duties (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+                ( { model | duties = Remote.settle model.duties result }, Cmd.none, [] )
 
             else
                 ( model, Cmd.none, [] )
 
         Activate row ->
-            ( { model | counter = model.counter + 1 }
-            , Api.send l "POST" ("/users/" ++ String.fromInt row.id ++ "/activate") (ctx.keySeed ++ "-activate-" ++ String.fromInt model.counter) Nothing Admin.userDecoder Activated
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    switch l "activate" row Activated model.keys
+            in
+            ( { model | keys = keys }, cmd, [] )
 
-        Activated (Ok done) ->
-            follow ctx { model | changed = Just done.id } (ServerList.refresh model.list) |> (\( next, cmd, outs ) -> ( next, cmd, Notify Theme.Success (Copy.activatedToast l done.name) :: outs ))
-
-        Activated (Err failure) ->
-            ( model
-            , Cmd.none
-            , [ if Api.endsSession failure then
-                    SessionEnded
-
-                else
-                    Notify Theme.Danger failure.message
-              ]
-            )
+        Activated reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> activated ctx l result { model | keys = keys })
 
         ConfirmMsg inner ->
             let
@@ -173,15 +166,23 @@ update ctx msg model =
         Confirmed ->
             case model.asking of
                 Just row ->
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-                    , Api.send l "POST" ("/users/" ++ String.fromInt row.id ++ "/deactivate") (ctx.keySeed ++ "-deactivate-" ++ String.fromInt model.counter) Nothing Admin.userDecoder Deactivated
-                    , []
-                    )
+                    let
+                        ( keys, cmd ) =
+                            switch l "deactivate" row Deactivated model.keys
+                    in
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Deactivated (Ok done) ->
+        Deactivated reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> deactivated ctx l result { model | keys = keys })
+
+
+deactivated : Context -> Locale -> Result Remote.Problem UserRow -> Model -> ( Model, Cmd Msg, List Out )
+deactivated ctx l result model =
+    case result of
+        Ok done ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -191,12 +192,38 @@ update ctx msg model =
             in
             ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd ], Notify Theme.Success (Copy.deactivatedToast l done.name) :: outs )
 
-        Deactivated (Err failure) ->
-            if Api.endsSession failure then
+        Err failure ->
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+                ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, [] )
+
+
+{-| `activate` or `deactivate`. The server does not read the version, but it makes a second deactivation, after somebody has
+activated the person again, another request than the first.
+-}
+switch : Locale -> String -> UserRow -> (KlarApi.Reply UserRow -> Msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd Msg )
+switch l action row toMsg =
+    Api.send l "POST" ("/users/" ++ String.fromInt row.id ++ "/" ++ action) (Just (E.object [ ( "version", E.int row.version ) ])) Admin.userDecoder toMsg
+
+
+activated : Context -> Locale -> Result Remote.Problem UserRow -> Model -> ( Model, Cmd Msg, List Out )
+activated ctx l result model =
+    case result of
+        Ok done ->
+            follow ctx { model | changed = Just done.id } (ServerList.refresh model.list) |> (\( next, cmd, outs ) -> ( next, cmd, Notify Theme.Success (Copy.activatedToast l done.name) :: outs ))
+
+        Err failure ->
+            ( model
+            , Cmd.none
+            , [ if KlarApi.sessionEnded failure then
+                    SessionEnded
+
+                else
+                    Notify Theme.Danger (Api.explain l failure)
+              ]
+            )
 
 
 fields : Context -> List (Rule.Field UserRow)

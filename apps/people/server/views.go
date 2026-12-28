@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -126,6 +127,51 @@ func (s *Server) listViews(q *req, db DB) (any, error) {
 	return map[string]any{"items": views}, nil
 }
 
+// ownViews are the names of the views the person has in a list, by id.
+func ownViews(db DB, user int64, list string) (map[int64]string, error) {
+	rows, err := db.Query(`SELECT id,name FROM saved_views WHERE list=? AND user_id=?`, list, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
+// ownView is a view of the person as the table keeps it.
+type ownView struct {
+	id     int64
+	name   string
+	shared bool
+	raw    string
+}
+
+// storedViews are the person's own views of a list, in their order.
+func storedViews(db DB, user int64, list string) ([]ownView, error) {
+	rows, err := db.Query(`SELECT id,name,is_shared,json FROM saved_views WHERE list=? AND user_id=? ORDER BY position, id`, list, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ownView
+	for rows.Next() {
+		var v ownView
+		if err := rows.Scan(&v.id, &v.name, &v.shared, &v.raw); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 // saveViews replaces the person's own views of a list with the ones sent. A locked view is
 // not theirs and is skipped; a shared one needs org.manage.
 func (s *Server) saveViews(q *req, db DB) (any, error) {
@@ -140,12 +186,8 @@ func (s *Server) saveViews(q *req, db DB) (any, error) {
 	if len(in) > 100 {
 		return nil, fieldErrors(map[string]string{"views": q.say("At most 100 views.", "Høyst 100 visninger.")})
 	}
-	type own struct {
-		name   string
-		shared bool
-		raw    []byte
-	}
-	var mine []own
+	var mine []ownView
+	keys := []string{}
 	var lockedDefault int64
 	ownDefault := false
 	seen := map[string]bool{}
@@ -185,28 +227,72 @@ func (s *Server) saveViews(q *req, db DB) (any, error) {
 			return nil, forbidden()
 		}
 		v["name"] = name
+		key, _ := v["key"].(string)
+		keys = append(keys, key)
 		delete(v, "key")
 		delete(v, "locked")
 		b, _ := json.Marshal(v)
-		mine = append(mine, own{name, shared, b})
+		mine = append(mine, ownView{0, name, shared, string(b)})
+	}
+	before, err := ownViews(db, q.user.ID, list)
+	if err != nil {
+		return nil, err
+	}
+	// A view keeps its id, for the default of another person points at it: the row its key names,
+	// else the row that had its name.
+	for i := range mine {
+		if id, err := strconv.ParseInt(keys[i], 10, 64); err == nil {
+			if _, there := before[id]; there {
+				mine[i].id = id
+				delete(before, id)
+			}
+		}
+	}
+	for i := range mine {
+		for id, name := range before {
+			if mine[i].id == 0 && strings.EqualFold(name, mine[i].name) {
+				mine[i].id = id
+				delete(before, id)
+			}
+		}
+	}
+	if ownDefault {
+		lockedDefault = 0
+	}
+	stored, err := storedViews(db, q.user.ID, list)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Equal(mine, stored) && lockedDefault == s.sharedDefault(db, q.user.ID, list) {
+		views, err := s.viewsOf(db, q.user.ID, list)
+		return q.asItIs(map[string]any{"items": views}, err)
 	}
 	if _, err := db.Exec(`DELETE FROM saved_views WHERE list=? AND user_id=?`, list, q.user.ID); err != nil {
 		return nil, err
+	}
+	for id := range before {
+		// SQLite may give the number of a view that is gone to the next one, which nobody chose.
+		if _, err := db.Exec(`DELETE FROM meta WHERE key LIKE 'viewdefault:%' AND value=?`, strconv.FormatInt(id, 10)); err != nil {
+			return nil, err
+		}
 	}
 	for i, m := range mine {
 		shared := 0
 		if m.shared {
 			shared = 1
 		}
-		if _, err := db.Exec(`INSERT INTO saved_views(user_id,list,name,json,is_shared,position) VALUES(?,?,?,?,?,?)`, q.user.ID, list, m.name, string(m.raw), shared, i); err != nil {
+		if _, err := db.Exec(`INSERT INTO saved_views(id,user_id,list,name,json,is_shared,position) VALUES(NULLIF(?,0),?,?,?,?,?,?)`, m.id, q.user.ID, list, m.name, m.raw, shared, i); err != nil {
 			return nil, err
 		}
 	}
-	if lockedDefault != 0 && !ownDefault {
+	if lockedDefault != 0 {
 		if _, err := db.Exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, defaultKey(q.user.ID, list), strconv.FormatInt(lockedDefault, 10)); err != nil {
 			return nil, err
 		}
 	} else if _, err := db.Exec(`DELETE FROM meta WHERE key=?`, defaultKey(q.user.ID, list)); err != nil {
+		return nil, err
+	}
+	if err := q.audit(db, "savedViews.update", "savedViews", 0, "Saved views changed: "+list); err != nil {
 		return nil, err
 	}
 	views, err := s.viewsOf(db, q.user.ID, list)

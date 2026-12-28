@@ -322,6 +322,9 @@ func (s *Server) customerDeactivate(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !cur.Active {
+		return c.asItIs(cur, nil)
+	}
 	if in.Version != cur.Version {
 		return nil, conflictWith("Someone else changed customer "+cur.Number+". Load the latest and try again.",
 			"Noen andre har endret kunde "+cur.Number+". Last inn siste versjon og prøv igjen.", cur)

@@ -64,7 +64,7 @@ changed entities model =
                         Dashboard.quietly ctx model.dashboard |> Tuple.mapBoth (\s -> { model | dashboard = s }) (Cmd.map DashboardMsg)
 
                     PersonPage ->
-                        PersonPage.quietly ctx model.person |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg)
+                        PersonPage.quietly ctx model.personPage |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg)
 
                     BookingPagePage ->
                         BookingPage.quietly ctx model.bookingPage |> Tuple.mapBoth (\s -> { model | bookingPage = s }) (Cmd.map BookingPageMsg)
@@ -113,7 +113,7 @@ route alreadyThere model =
                 )
 
         ( PersonPage, Route.Person email ) ->
-            withContext model (\ctx -> PersonPage.enter ctx email model.person |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg))
+            withContext model (\ctx -> PersonPage.enter ctx email model.personPage |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg))
 
         ( SettingsPage, _ ) ->
             withContext model (\ctx -> SettingsPage.enter ctx model.settingsPage |> Tuple.mapBoth (\s -> withSettings s model) (Cmd.map SettingsMsg))
@@ -323,7 +323,7 @@ everything model =
         |> andThen
             (\next ->
                 if next.page == PersonPage then
-                    withContext next (\ctx -> PersonPage.quietly ctx next.person |> Tuple.mapBoth (\s -> withPerson s next) (Cmd.map PersonMsg))
+                    withContext next (\ctx -> PersonPage.quietly ctx next.personPage |> Tuple.mapBoth (\s -> withPerson s next) (Cmd.map PersonMsg))
 
                 else if next.page == CalendarsPage then
                     CalendarsPage.quietly next.calendarsPage |> Tuple.mapBoth (\s -> { next | calendarsPage = s }) (Cmd.map CalendarsMsg)
@@ -342,7 +342,7 @@ inbox model =
 -}
 withPerson : PersonPage.Model -> Model -> Model
 withPerson person model =
-    { model | person = person, guard = LeaveGuard.setDirty HoursSource (PersonPage.isDirty person) model.guard }
+    { model | personPage = person, guard = LeaveGuard.setDirty HoursSource (PersonPage.isDirty person) model.guard }
 
 
 {-| The settings, and whether leaving them loses something typed.

@@ -1,17 +1,23 @@
 module UploadsTest exposing (suite)
 
-import Api exposing (Failure)
 import Copy.Exceptions as Words
-import Dict
 import Expect
+import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
+import Klar.Remote as Remote
 import Page.MyStop.Uploads as Uploads exposing (Phase(..))
 import Test exposing (Test, describe, test)
 
 
-failure : String -> Failure
-failure code =
-    { status = 0, code = code, message = "", fields = Dict.empty }
+failure : KlarApi.Answer -> Remote.Problem
+failure answer =
+    case KlarApi.read (D.succeed ()) answer of
+        Err problem ->
+            problem
+
+        Ok () ->
+            Remote.problem Remote.unknown
 
 
 suite : Test
@@ -22,9 +28,9 @@ suite =
                 Uploads.unstored
                     [ { name = "waiting", phase = Waiting }
                     , { name = "sending", phase = Sending 7 }
-                    , { name = "failed", phase = Broken (failure "network") }
+                    , { name = "failed", phase = Broken (failure KlarApi.NoAnswer) }
                     , { name = "cancelled", phase = Dropped }
-                    , { name = "there already", phase = Broken (failure "duplicateFile") }
+                    , { name = "there already", phase = Broken (failure (KlarApi.Answered 409 """{"code":"duplicateFile","message":"The stop has this file."}""")) }
                     ]
                     |> List.map .name
                     |> Expect.equal [ "waiting", "sending", "failed" ]

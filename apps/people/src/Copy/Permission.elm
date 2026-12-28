@@ -1,4 +1,4 @@
-module Copy.Permission exposing (inWords, name)
+module Copy.Permission exposing (name)
 
 {-| What a permission is called: the names of the page Roles and permissions, which the
 server holds in `permissionTable` (`server/roles.go`, a test there compares the two). Every
@@ -18,20 +18,6 @@ name locale key =
 
         [] ->
             key
-
-
-{-| A refusal of the server that ends with the key of the permission ("It needs
-leave.approve."), with the name in its place.
--}
-inWords : Locale -> String -> String
-inWords locale message =
-    let
-        put ( key, en, nb ) text =
-            text
-                |> String.replace ("It needs " ++ key ++ ".") ("It needs the permission \"" ++ en ++ "\".")
-                |> String.replace ("Det krever " ++ key ++ ".") ("Det krever tillatelsen \"" ++ nb ++ "\".")
-    in
-    List.foldl put message all
 
 
 all : List ( String, String, String )

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -36,58 +35,16 @@ func (s *Server) loadUser(db DB, id int64) (*User, error) {
 	return &u, nil
 }
 
-// ---- session and preferences ----
-
-// preferences are the person's choices as Klar's Settings.encodePreferences
-// writes them: locale, mode (light, dark, system) and density. They are stored as
-// one JSON text per user.
-type preferences struct {
-	Locale  string `json:"locale"`
-	Mode    string `json:"mode"`
-	Density string `json:"density"`
-}
+// ---- session ----
 
 // sessionBody is what the client gets about the signed-in user: the answer of
-// GET /api/session, and of sign-in.
+// GET /api/session, and of sign-in. preferences is null for somebody who never chose.
 func (s *Server) sessionBody(c *klar.Ctx[*User]) (any, error) {
-	p := preferences{"en", "system", "normal"}
-	var raw string
-	err := c.DB.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, c.User.ID).Scan(&raw)
-	if err == nil {
-		_ = json.Unmarshal([]byte(raw), &p)
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	preferences, err := c.Preferences()
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": c.User, "preferences": p, "permissions": permissionsFrom(c.User.grants), "mustChangePassword": c.User.mustChange, "demo": s.demo, "now": millis(s.now())}, nil
-}
-
-func (s *Server) savePreferences(q *req, db DB) (any, error) {
-	var p preferences
-	if err := q.decode(&p); err != nil {
-		return nil, err
-	}
-	fields := map[string]string{}
-	if p.Locale != "en" && p.Locale != "nb" {
-		fields["locale"] = q.say("Choose English (en) or Norwegian (nb).", "Velg engelsk (en) eller norsk (nb).")
-	}
-	if p.Mode != "light" && p.Mode != "dark" && p.Mode != "system" {
-		fields["mode"] = q.say("Choose light, dark or system.", "Velg lys, mørk eller system.")
-	}
-	if p.Density != "comfortable" && p.Density != "normal" && p.Density != "compact" {
-		fields["density"] = q.say("Choose compact, normal or comfortable.", "Velg kompakt, normal eller romslig.")
-	}
-	if len(fields) > 0 {
-		return nil, fieldErrors(fields)
-	}
-	raw, _ := json.Marshal(p)
-	if _, err := db.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?)
-		ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, q.user.ID, string(raw)); err != nil {
-		return nil, err
-	}
-	if err := q.audit(db, "update", "preferences", q.user.ID, "Changed preferences"); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return map[string]any{"user": c.User, "preferences": preferences, "permissions": permissionsFrom(c.User.grants), "mustChangePassword": c.User.mustChange, "demo": s.demo, "now": millis(s.now())}, nil
 }
 
 // ---- demo users (registered only with --demo) ----

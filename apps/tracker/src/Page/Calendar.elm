@@ -11,12 +11,13 @@ module Page.Calendar exposing
 releases and the issues that wait for the person, for all projects or for the chosen ones.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Roadmap as Roads
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Roadmap as T
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.MultiSelect as MultiSelect
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -35,7 +36,7 @@ type alias Model =
 
 
 type Msg
-    = ProjectsGot (Result Failure (List Api.Project))
+    = ProjectsGot (Result Remote.Problem (List Api.Project))
     | ProjectsAgain
     | ChosenMsg (MultiSelect.Msg String)
     | MonthMsg Month.Msg
@@ -61,11 +62,11 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         ProjectsGot result ->
-            ( { model | projects = Remote.settle model.projects (Result.mapError Api.failureProblem result) }
+            ( { model | projects = Remote.settle model.projects result }
             , Cmd.none
             , case result of
-                Err failure ->
-                    expired failure
+                Err problem ->
+                    expired problem
 
                 Ok _ ->
                     []
@@ -91,15 +92,15 @@ update ctx msg model =
 
         MonthMsg inner ->
             let
-                ( month, cmd, failure ) =
+                ( month, cmd, problem ) =
                     Month.update ctx (Roads.calendar (MultiSelect.values model.chosen)) inner model.month
             in
-            ( { model | month = month }, Cmd.map MonthMsg cmd, Maybe.map expired failure |> Maybe.withDefault [] )
+            ( { model | month = month }, Cmd.map MonthMsg cmd, Maybe.map expired problem |> Maybe.withDefault [] )
 
 
-expired : Failure -> List Out
-expired failure =
-    if failure.status == 401 then
+expired : Remote.Problem -> List Out
+expired problem =
+    if KlarApi.sessionEnded problem then
         [ SessionEnded ]
 
     else

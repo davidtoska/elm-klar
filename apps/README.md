@@ -11,7 +11,7 @@ The servers are built on [`klar-go`](../klar-go/doc.go), the Go package in this 
 with an `Idempotency-Key`, lists, errors, the audit log and the built client. Start with its `doc.go`; the lines for
 `go.mod` and the Elm side of the protocol are in [HTTP.md, "A klar-go server"](../website/HTTP.md#a-klar-go-server).
 
-There are four maintained applications:
+The first four start with the website (`npm run dev`); the others run by themselves, as their READMEs say:
 
 - [Northstar / Calendar](calendar/README.md): a company workspace with 5,006
   employees, 30,000 tasks, projects, roles, two-stage approvals, shared calendars,
@@ -26,13 +26,39 @@ There are four maintained applications:
   quality, reviewed AI suggestions and versioned processes.
   [Implementation coverage](harbor/COVERAGE.md) distinguishes working paths from
   the larger specification's outstanding requirements and evaluation gates.
+- [Ledger](ledger/README.md): the accounts of a trading company, from invoices and bills to the journal. **The one to
+  copy from** for a new application on klar-go and `Klar.Api`.
+- [Fleet](fleet/README.md): delivery dispatch with depots, vehicles, drivers, orders, routes and exceptions.
+- [Pulse](pulse/README.md): an operations console with metrics, logs, alert rules, incidents, on-call and a status page.
+- [Console](console/README.md): the admin console of a company that sells a hosted API, for its staff and its tenants.
+- [Campus](campus/README.md): a school office with students, staff, courses, attendance and grades.
+- [People](people/README.md): an HR system for about 3,000 employees, where the role decides which fields a person sees.
+- [Tracker](tracker/README.md): projects and issues, with sprints, a Kanban board and a roadmap.
+- [Helpdesk](helpdesk/README.md): customer support tickets with SLA timers.
+
+## What klar-go serves for each
+
+klar-go can serve each person's preferences, saved views and notifications (`App.ServePreferences`, `App.ServeViews`,
+`App.ServeNotifications`), and `Klar.Api` reads them. An application whose own are something more keeps its own:
+
+| Application | Preferences | Saved views | Notifications |
+| --- | --- | --- | --- |
+| Ledger, Fleet, Pulse, Console, Campus | klar-go | klar-go | klar-go |
+| People | klar-go | its own: HR publishes a view to everybody | klar-go |
+| Tracker | klar-go | its own: with revisions, shared in a project | its own: one per issue, and a guest sees fewer |
+| Helpdesk | klar-go | its own: with revisions, shared with a team | its own: a ticket the person may no longer see is hidden |
+| Harbor | its own: a member of an organization, not a user with a number, owns them | its own, with a permission per list | its own: records with a revision |
+| Northstar | its own: the owner is an e-mail address | its own, for the same reason | its own, for the same reason |
+| Conduit | none: its API is given by RealWorld | none | none |
+| Kitchen Sink | none: it shows components, with documents of its own | none for a person: one shared document | none |
+
+All but Conduit and Kitchen Sink make their requests with `Klar.Api` and send them from `src/Transport.elm`.
 
 From the repository root, install the root tools and each app's test tools,
-then run `npm run dev` (`npm start` is an alias). The website at `http://localhost:8000` starts all four Go
-processes. Calendar is proxied under `/calendar-app/`; `/kitchen-sink-app/` opens
+then run `npm run dev` (`npm start` is an alias). The website at `http://localhost:8000` starts the Go processes of the first four. Calendar is proxied under `/calendar-app/`; `/kitchen-sink-app/` opens
 Kitchen Sink on its own loopback origin, preserving its standalone URL contract.
 `/realworld-app/` opens Conduit and `/harbor-app/` opens Harbor on their own loopback
-origins. All apps use automatically assigned ports. Ctrl+C stops the website and all four Go processes.
+origins. The four use automatically assigned ports. Ctrl+C stops the website and their Go processes.
 Use `npm run dev -- 8001` for a different website port. Calendar, the company
 workspace, invitations/notifications and Google connections are views in the same
 Northstar application, sharing its session and database. The startup output and

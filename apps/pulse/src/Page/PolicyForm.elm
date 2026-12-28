@@ -10,7 +10,7 @@ import Api.OnCallEdit as Edit exposing (PolicyDetail)
 import Context exposing (Context, Out(..))
 import Copy.OnCall as Copy
 import Html exposing (Html)
-import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -19,6 +19,7 @@ import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -148,21 +149,21 @@ type alias Model =
     , loaded : Remote (Maybe PolicyDetail)
     , people : Remote (List Person)
     , schedules : Remote (List OnCall.ScheduleSummary)
-    , counter : Int
+    , keys : KlarApi.Keys
     , theirs : Maybe PolicyDetail
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | GotPolicy (Result Api.Failure PolicyDetail)
-    | GotPeople (Result Api.Failure (List Person))
-    | GotSchedules (Result Api.Failure (List OnCall.ScheduleSummary))
+    | GotPolicy (Result Remote.Problem PolicyDetail)
+    | GotPeople (Result Remote.Problem (List Person))
+    | GotSchedules (Result Remote.Problem (List OnCall.ScheduleSummary))
     | RetryPeople
     | RetrySchedules
     | Retry
     | Save
-    | Replied Submission.Ticket (Result Api.Failure PolicyDetail)
+    | Replied Submission.Ticket (KlarApi.Reply PolicyDetail)
     | UseTheirs
     | Focused
     | Cancel
@@ -184,7 +185,7 @@ init ctx editing =
                 Remote.Loading
       , people = Remote.Loading
       , schedules = Remote.Loading
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       , theirs = Nothing
       }
     , Cmd.batch
@@ -233,7 +234,7 @@ update ctx msg model =
             ( put d model, Cmd.none, [] )
 
         GotPolicy (Err failure) ->
-            ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, Teams.ended failure )
+            ( { model | loaded = Remote.Failed failure }, Cmd.none, Teams.ended failure )
 
         GotPeople result ->
             let
@@ -265,7 +266,6 @@ update ctx msg model =
 
                 send request =
                     Edit.savePolicy l
-                        (ctx.keySeed ++ "-policy-" ++ String.fromInt model.counter)
                         model.editing
                         { name = request.values.name
                         , teamId = request.values.team
@@ -274,34 +274,14 @@ update ctx msg model =
                         , version = detail model |> Maybe.map .version |> Maybe.withDefault 0
                         }
                         (Replied request.ticket)
-            in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-            , []
-            )
 
-        Replied ticket (Ok saved) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Ok (Copy.saved l)) form model.form
+                ( keys, cmd ) =
+                    attempt.request |> Maybe.map (\request -> send request model.keys) |> Maybe.withDefault ( model.keys, Cmd.none )
             in
-            ( { model | form = state, theirs = Nothing }
-            , Cmd.map FormMsg cmd
-            , [ Notify Theme.Success (Copy.savedNamed l saved.name), Go Route.OnCall ]
-            )
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
-        Replied ticket (Err failure) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
-
-                theirs =
-                    Maybe.andThen (D.decodeValue Edit.policyDecoder >> Result.toMaybe) failure.current
-            in
-            ( { model | form = state, theirs = theirs }
-            , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict Teams.conflictId Focused theirs ]
-            , Teams.ended failure
-            )
+        Replied ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> replied l ticket result { model | keys = keys })
 
         UseTheirs ->
             ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.name |> Cmd.map FormMsg, [] )
@@ -311,6 +291,33 @@ update ctx msg model =
 
         Cancel ->
             ( model, Cmd.none, [ Go Route.OnCall ] )
+
+
+replied : Locale -> Submission.Ticket -> Result Remote.Problem PolicyDetail -> Model -> ( Model, Cmd Msg, List Out )
+replied l ticket result model =
+    case result of
+        Ok saved ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Ok (Copy.saved l)) form model.form
+            in
+            ( { model | form = state, theirs = Nothing }
+            , Cmd.map FormMsg cmd
+            , [ Notify Theme.Success (Copy.savedNamed l saved.name), Go Route.OnCall ]
+            )
+
+        Err failure ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
+
+                theirs =
+                    Remote.extension "current" Edit.policyDecoder failure
+            in
+            ( { model | form = state, theirs = theirs }
+            , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict Teams.conflictId Focused theirs ]
+            , Teams.ended failure
+            )
 
 
 detail : Model -> Maybe PolicyDetail

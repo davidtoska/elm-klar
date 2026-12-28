@@ -7,7 +7,7 @@ of that record, one column per user. The unsaved cells of the matrix are part of
 preview (`?viewAs=&grants=`), so the effect shows before Save.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Api.Admin as Admin exposing (Account, Roles)
 import Api.Employee as Employee exposing (Detail, EmployeeOption)
 import Context exposing (Context)
@@ -17,6 +17,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Compare as Compare
@@ -54,7 +55,7 @@ type alias Model =
     , saving : Bool
     , problem : Maybe String
     , message : Maybe String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , picker : Select.State Int
     , options : Remote (List (Select.Option Int))
     , chosen : Maybe Int
@@ -68,16 +69,16 @@ type alias Model =
 type Msg
     = MatrixMsg PermissionMatrix.Msg
     | CellsChanged (List (PermissionMatrix.Change String String))
-    | GotRoles (Result Failure Roles)
-    | GotViewers (Result Failure (Page Account))
+    | GotRoles (Result Remote.Problem Roles)
+    | GotViewers (Result Remote.Problem (Page Account))
     | Reload
     | Save
     | Discard
-    | Saved (Result Failure Roles)
+    | Saved (KlarApi.Reply Roles)
     | PickerMsg (Select.Msg Int)
-    | GotOptions String (Result Failure (List EmployeeOption))
-    | GotChosen Int (Result Failure Detail)
-    | GotPreview Int Int (Result Failure Detail)
+    | GotOptions String (Result Remote.Problem (List EmployeeOption))
+    | GotChosen Int (Result Remote.Problem Detail)
+    | GotPreview Int Int (Result Remote.Problem Detail)
     | OnlyDifferences Bool
     | NoOp
 
@@ -90,7 +91,7 @@ init ctx employee =
       , saving = False
       , problem = Nothing
       , message = Nothing
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "roles"
       , picker = Select.init "preview-employee"
       , options = Remote.NotAsked
       , chosen = Nothing
@@ -288,7 +289,7 @@ update ctx msg model =
                     )
 
                 Err _ ->
-                    ( { model | roles = Ui.settle model.roles result }, Cmd.none, Ui.expired result )
+                    ( { model | roles = Remote.settle model.roles result }, Cmd.none, Ui.expired result )
 
         GotViewers result ->
             case result of
@@ -316,33 +317,32 @@ update ctx msg model =
 
                     else
                         let
-                            payload =
-                                Admin.grantBody cells
-
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed "grants" payload model.writes
+                            -- each cell is set to what it is to be, so a second press really runs
+                            ( keys, cmd ) =
+                                Api.writeAnew (Ui.lang ctx)
+                                    { method = "PUT", url = "/api/roles/grants", body = Just (Admin.grantBody cells) }
+                                    Admin.rolesDecoder
+                                    Saved
+                                    model.keys
                         in
-                        ( { model | saving = True, writes = writes, problem = Nothing, message = Nothing }
-                        , Api.send (Ui.lang ctx) "PUT" "/api/roles/grants" key payload Admin.rolesDecoder Saved
-                        , False
-                        )
+                        ( { model | saving = True, keys = keys, problem = Nothing, message = Nothing }, cmd, False )
 
-        Saved result ->
+        Saved reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok roles ->
                     let
                         ( next, cmd ) =
-                            refreshPreviews ctx { model | roles = Remote.Loaded roles, saved = Just roles, saving = False, writes = writes, message = Just (Ui.t ctx A.saved) }
+                            refreshPreviews ctx { model | roles = Remote.Loaded roles, saved = Just roles, saving = False, keys = keys, message = Just (Ui.t ctx A.saved) }
                     in
                     -- nothing is left to save, so the button is disabled
                     ( next, Cmd.batch [ cmd, Klar.focus "roles-said" NoOp ], False )
 
                 Err failure ->
-                    ( { model | saving = False, writes = writes, problem = Just (Ui.t ctx A.saveFailed ++ " " ++ failure.message) }, Cmd.none, Ui.expired result )
+                    ( { model | saving = False, keys = keys, problem = Just (Ui.t ctx A.saveFailed ++ " " ++ Ui.explain (Ui.lang ctx) failure) }, Cmd.none, Ui.expired result )
 
         Discard ->
             let
@@ -386,7 +386,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | options = Ui.settle model.options (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number))) result) }, Cmd.none, Ui.expired result )
+                ( { model | options = Remote.settle model.options (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number))) result) }, Cmd.none, Ui.expired result )
 
         GotChosen id result ->
             case result of
@@ -408,7 +408,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | previews = Dict.update userId (\old -> Just (Ui.settle (Maybe.withDefault Remote.Loading old) result)) model.previews }
+                ( { model | previews = Dict.update userId (\old -> Just (Remote.settle (Maybe.withDefault Remote.Loading old) result)) model.previews }
                 , Cmd.none
                 , Ui.expired result
                 )

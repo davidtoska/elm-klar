@@ -84,7 +84,7 @@ saved : Editor -> Maybe EventEditApi.Body
 saved editor =
     let
         ( model, _ ) =
-            EventEdit.enter context (Carried.query editor) Nothing EventEdit.init
+            EventEdit.enter context (Carried.query editor) Nothing (EventEdit.init "seed")
     in
     (Form.submit Locale.en Fields.form model.form).request
         |> Maybe.map
@@ -130,13 +130,13 @@ suite =
                     |> Expect.equal (Just { expected | allDay = True, start = "", end = "", from = "2026-12-22", to = "2026-12-23" })
         , test "all day turned off again has the hours of a new event" <|
             \_ ->
-                EventEdit.enter context (Carried.query allDay) Nothing EventEdit.init
+                EventEdit.enter context (Carried.query allDay) Nothing (EventEdit.init "seed")
                     |> Tuple.first
                     |> (\model -> ( Form.get Fields.fields.startTime model.form, Form.get Fields.fields.endTime model.form ))
                     |> Expect.equal ( Just { hour = 9, minute = 0 }, Just { hour = 9, minute = 30 } )
         , test "a repetition alone is unsaved work" <|
             \_ ->
-                EventEdit.enter context "rrule=FREQ%3DDAILY" Nothing EventEdit.init
+                EventEdit.enter context "rrule=FREQ%3DDAILY" Nothing (EventEdit.init "seed")
                     |> Tuple.first
                     |> EventEdit.isDirty
                     |> Expect.equal True

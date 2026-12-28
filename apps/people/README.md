@@ -11,6 +11,10 @@ over a budget.
 
 ## Run
 
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`data/people.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 19 moves what klar-go keeps now into its tables and drops the
+application's own; an older build cannot open the file afterwards.
+
 From the repository root run `npm install` once, then from `apps/people`:
 
 ```sh
@@ -39,7 +43,7 @@ delete the file for the new company. The seed version is now 16.
 
 All data is fictional. A new account gets a one-time password, which opens nothing but the page
 where the person chooses their own; it is changed later in Settings, and an administrator can
-make a new one-time password under Users. Passwords are stored as salted PBKDF2-SHA256 hashes.
+make a new one-time password under Users. It is shown once: the server does not store the answer it is in. Passwords are stored as salted PBKDF2-SHA256 hashes.
 
 | Role | Email (`@people.example`) | Password | Person (employee number) |
 | --- | --- | --- | --- |
@@ -129,7 +133,7 @@ pruned.
 ```sh
 npm test             # go test ./server: rules, permissions per role, routes, seed, plans, budgets
 npm run test:elm     # elm-test --offline
-npm run test:browser # 25 files, one server and one browser each, one after the other
+npm run test:browser # 27 files, one server and one browser each, one after the other
 npm run verify       # build, Go, Elm, browser
 node scripts/perf.mjs --no-fail   # the speeds below, on a full seed of its own
 ```
@@ -143,13 +147,15 @@ server on port 0 with the small seed, a database in a temporary folder and
 JSON under `/api`, session in the `people_session` cookie (HttpOnly, SameSite=Strict). `GET /api/health`
 needs no session. Moments are Unix milliseconds, days `YYYY-MM-DD`. Lists answer
 `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200), `sort`, `dir`, `q` and filters.
-Errors are `{code,message,fields}`, in the language of the request. Every write except sign-in needs an
-`Idempotency-Key`. Six roles and their permissions are in `server/roles.go`; an administrator
+Errors are `{code,message,fields}`, in the language the person has stored, else in the one of `Accept-Language`. Every write except sign-in needs an
+`Idempotency-Key`. klar-go serves two parts itself: `PUT /api/preferences`, and the bell (`GET /api/notifications`,
+`POST /api/notifications/read` and `/dismiss` with `{ids}`, own rows only). Six roles and their permissions are in `server/roles.go`; an administrator
 edits the grants. SPEC.md has the routes.
 
 ## Layout
 
-- `server/`: Go on `klar-go` (sessions, passwords, idempotency, audit writes, paging, static files).
+- `server/`: Go on `klar-go` (sessions, passwords, idempotency, preferences, notices, audit writes, paging,
+  static files).
   `main.go` (flags), `store.go` and `migration*.go` (the schema), `routes.go` (one line per route),
   `roles.go` (permissions), `access.go` (what a person may see of another), one file per subject
   (`changes.go`, `leave_rules.go`, `ledger.go`, `approvals_decide.go`, `reviews.go`, `checklists.go`, `pay.go`,
@@ -157,8 +163,10 @@ edits the grants. SPEC.md has the routes.
   `audit_nb.go` (Norwegian), `ticker.go` (`--simulate`), `seed*.go`.
 - `src/`: `Main.elm` (session, shell, palette, notices), `Pages.elm` (which screen, which messages),
   `Route.elm`, `Navigation.elm`, `Palette.elm`, `Live.elm` (polling and the bell), `Context.elm` (what a page
-  gets and answers), `Api.elm` and `Api/` (decoders), `Copy.elm` and `Copy/` (texts), `Ui.elm` and `Ui/`
-  (views that screens share), `Page/` (one module per screen with its own model, update and view).
+  gets and answers), `Transport.elm` (the one module that sends; the library's `Klar.Api` makes the requests,
+  reads the answers and keeps the `Idempotency-Key`s), `Api.elm` and `Api/` (uploads, lists, decoders), `Copy.elm` and `Copy/` (texts), `Ui.elm` and `Ui/`
+  (views that screens share), `Page/` (one module per screen with its own model, update and view;
+  `Page/ListViews.elm` is the saved views of the two lists that have them).
 - `public/`: `boot.js` (preferences before the first frame), `print.css`. `scripts/`: tests and tools.
 
 How some of it works:
@@ -168,6 +176,15 @@ How some of it works:
   use the same `checkLeave` and `availableFor`.
 - **Live updates**: the client asks `GET /api/changes?since=` every 10 s while the tab is visible and Live
   is on, and only the lists that changed are read again; a form with a draft never is.
+- **A write and its key.** A write that must not run twice keeps its key until it is answered (`Api.write`), so trying
+  again is safe. What can be done, undone and done again says what the person saw: the `version` of the record, the
+  `event` (the newest audit row of the request, `server/events.go`), or the phase or step it was asked at. Without
+  that the second approval after an undo could be answered as the first, and nothing would happen. A dialog that is
+  opened again is a new wish (`Klar.Api.newKeys`). A press that sets a state takes a new key each time (`Api.writeAnew`):
+  the grants of the roles, moving a department, acknowledging a review, the saved views. After a failure the page
+  reads the record again, for the write may have gone through.
+- **Who the page belongs to.** A session that ends keeps the page and its draft for the same person. Anybody else, and
+  a sign-out or a demo switch, starts with empty pages, and what was asked for before is dropped (`Main.elm`).
 - **The ticker** (`--simulate`) sends the requests a person would send through the real routes.
 
 - **What a page offers is what the server allows.** `GET /api/employees/{id}` has `can`: what the reader may open
@@ -248,10 +265,10 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | Full seed | 15 s, 80 MB | 57 MB; 5 to 17 s depending on the load, see "Open" |
 | Small seed | 600 rows, 1 s | at most 600; about 0.3 s |
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
-| Go tests | 60 functions, 70 % coverage | 238 functions, 81.0 % with `-short` |
+| Go tests | 60 functions, 70 % coverage | 253 functions, 81.0 % with `-short` |
 | `go test -short` | 60 s with other work running | 47 to 113 s depending on the load, see "Open" |
-| elm-test | 15 | 179 |
-| Browser cases | 22 | 157 tests in 26 files, 9 to 17 minutes in all depending on the load, see "Open" |
+| elm-test | 15 | 193 |
+| Browser cases | 22 | 164 tests in 27 files, 9 to 17 minutes in all depending on the load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
 | Largest Elm module / Go file | 800 / 600 lines | 800 / 594 |

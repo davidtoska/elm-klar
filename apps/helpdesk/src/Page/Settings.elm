@@ -10,15 +10,14 @@ import Api.Session as Session
 import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Switch as Switch
@@ -50,7 +49,7 @@ type alias State =
     , errors : Dict String String
     , saving : Bool
     , saved : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
     , password : Password.State
     }
 
@@ -61,12 +60,16 @@ type Msg
     | SetSignature String
     | SetAvailability String
     | Save
-    | GotSaved (Result Api.Failure ())
+    | GotSaved (KlarApi.Reply ())
     | PasswordMsg Password.Msg
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init before =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { tabs = Tabs.init "settings-tabs" ProfileTab
     , name = ""
     , signature = ""
@@ -74,8 +77,8 @@ init =
     , errors = Dict.empty
     , saving = False
     , saved = False
-    , writes = 0
-    , password = Password.init
+    , keys = keys
+    , password = Password.init (part "password")
     }
 
 
@@ -86,8 +89,8 @@ open user state =
     { state | name = user.name, signature = user.signature, availability = user.availability, errors = Dict.empty, saved = False, password = Password.reopened state.password }
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         TabsMsg inner ->
             let
@@ -107,24 +110,18 @@ update l seed msg state =
 
         Save ->
             let
-                writes =
-                    state.writes + 1
+                body =
+                    E.object [ ( "name", E.string (String.trim state.name) ), ( "signature", E.string state.signature ), ( "availability", E.string state.availability ) ]
+
+                ( next, cmd ) =
+                    Api.writeAnew l { method = "PUT", url = "/api/me", body = Just body } Api.empty GotSaved state
             in
-            ( { state | saving = True, saved = False, writes = writes }
-            , Api.write l
-                "PUT"
-                (seed ++ "-profile" ++ String.fromInt writes)
-                "/api/me"
-                (E.object [ ( "name", E.string (String.trim state.name) ), ( "signature", E.string state.signature ), ( "availability", E.string state.availability ) ])
-                (D.succeed ())
-                GotSaved
-            , Stay
-            )
+            ( { next | saving = True, saved = False }, cmd, Stay )
 
         PasswordMsg inner ->
             let
                 ( password, cmd, expired ) =
-                    Password.update l seed Password.Own inner state.password
+                    Password.update l Password.Own inner state.password
             in
             ( { state | password = password }
             , Cmd.map PasswordMsg cmd
@@ -135,18 +132,20 @@ update l seed msg state =
                 Stay
             )
 
-        GotSaved (Ok ()) ->
-            ( { state | saving = False, saved = True, errors = Dict.empty }
-            , Cmd.none
-            , Saved { name = String.trim state.name, signature = state.signature, availability = state.availability }
-            )
+        GotSaved reply ->
+            case Api.settle reply state of
+                ( next, Ok () ) ->
+                    ( { next | saving = False, saved = True, errors = Dict.empty }
+                    , Cmd.none
+                    , Saved { name = String.trim next.name, signature = next.signature, availability = next.availability }
+                    )
 
-        GotSaved (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
-                ( { state | saving = False }, Cmd.none, Expired )
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( { next | saving = False }, Cmd.none, Expired )
 
-            else
-                ( { state | saving = False, errors = Dict.insert "form" error.message error.fields }, Cmd.none, Stay )
+                    else
+                        ( { next | saving = False, errors = Dict.insert "form" (Api.message l error) (KlarApi.fields error) }, Cmd.none, Stay )
 
 
 view :

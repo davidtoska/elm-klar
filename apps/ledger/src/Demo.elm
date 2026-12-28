@@ -5,14 +5,16 @@ the switch to one of them without a password (`POST /api/demo-session`). Both ro
 when the server runs with `--demo`; the session says so.
 -}
 
-import Api
 import Api.Session
 import Copy
 import Copy.Shell as Shell
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Remote as Remote
+import Transport
 
 
 type alias User =
@@ -38,10 +40,10 @@ decoder =
 
 {-| The demo users, when the session says the server runs with `--demo`.
 -}
-fetchIf : Bool -> (Result Api.Failure (List User) -> msg) -> Cmd msg
+fetchIf : Bool -> (Result Remote.Problem (List User) -> msg) -> Cmd msg
 fetchIf demo toMsg =
     if demo then
-        Api.request { method = "GET", path = "/api/demo-users", key = "", body = Nothing, decoder = decoder, toMsg = toMsg }
+        Transport.sendPlain (KlarApi.get "/api/demo-users" decoder) toMsg
 
     else
         Cmd.none
@@ -49,16 +51,10 @@ fetchIf demo toMsg =
 
 {-| Sign in as another demo user. It takes no Idempotency-Key, like sign-in.
 -}
-switch : String -> (Result Api.Failure Api.Session.Session -> msg) -> Cmd msg
-switch email toMsg =
-    Api.request
-        { method = "POST"
-        , path = "/api/demo-session"
-        , key = ""
-        , body = Just (Encode.object [ ( "email", Encode.string email ) ])
-        , decoder = Api.Session.sessionDecoder
-        , toMsg = toMsg
-        }
+switch : Locale -> String -> (Result Remote.Problem Api.Session.Session -> msg) -> Cmd msg
+switch locale email =
+    KlarApi.query "/api/demo-session" (Encode.object [ ( "email", Encode.string email ) ]) Api.Session.sessionDecoder
+        |> Transport.send locale
 
 
 {-| The user menu's "Switch demo user": a submenu of the active demo users, the signed-in one

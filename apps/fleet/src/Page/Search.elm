@@ -4,7 +4,6 @@ module Page.Search exposing (Model, Msg, enter, failure, init, retry, update, vi
 in the address, so a reload and the Back button keep it.
 -}
 
-import Api exposing (Failure)
 import Api.Search as Search exposing (Hit)
 import Context exposing (Context)
 import Copy.Palette as Words
@@ -26,7 +25,7 @@ type alias Model =
 
 type Msg
     = InputMsg SearchInput.Msg
-    | Got String (Result Failure (List Hit))
+    | Got String (Result Remote.Problem (List Hit))
     | Retry
 
 
@@ -67,7 +66,7 @@ retry =
     Retry
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got _ (Err f) ->
@@ -101,7 +100,7 @@ update msg model =
 
         Got asked result ->
             if asked == model.asked then
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+                ( { model | hits = Remote.settle model.hits result }, Cmd.none, Nothing )
 
             else
                 ( model, Cmd.none, Nothing )

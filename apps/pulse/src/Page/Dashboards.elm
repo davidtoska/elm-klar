@@ -9,6 +9,7 @@ import Api.Dashboards as Dashboards exposing (Dashboard, Row)
 import Context exposing (Context, Out(..))
 import Copy.Dashboards as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CardList as CardList
 import Klar.EmptyState as EmptyState
@@ -20,6 +21,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -54,25 +56,25 @@ fields =
 
 
 type alias Model =
-    { rows : Remote (List Row), dialog : Modal.State, form : Form.State (), counter : Int }
+    { rows : Remote (List Row), dialog : Modal.State, form : Form.State (), keys : KlarApi.Keys }
 
 
 type Msg
-    = Got (Result Api.Failure (List Row))
+    = Got (Result Remote.Problem (List Row))
     | Reload
     | Star Row
-    | GotStar Int (Result Api.Failure Bool)
+    | GotStar Int (KlarApi.Reply Bool)
     | New
     | DialogMsg Modal.Msg
     | Close
     | FormMsg Form.Msg
     | Create
-    | Created Submission.Ticket (Result Api.Failure Dashboard)
+    | Created Submission.Ticket (KlarApi.Reply Dashboard)
 
 
 init : Context -> ( Model, Cmd Msg, List Out )
 init ctx =
-    ( { rows = Remote.Loading, dialog = Modal.init "dashboard-dialog", form = Form.init form, counter = 0 }
+    ( { rows = Remote.Loading, dialog = Modal.init "dashboard-dialog", form = Form.init form, keys = KlarApi.keys ctx.keySeed }
     , Dashboards.list (Settings.locale ctx.settings) Got
     , []
     )
@@ -101,23 +103,21 @@ update ctx msg model =
 
         Star row ->
             -- the card stays where it is until the page is opened again, so it does not move away under the pointer
-            ( { model | rows = Remote.map (setStar row.id (not row.starred)) model.rows, counter = model.counter + 1 }
-            , Dashboards.star l (ctx.keySeed ++ "-star-" ++ String.fromInt model.counter) row.id (not row.starred) (GotStar row.id)
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Dashboards.star l row.id (not row.starred) (GotStar row.id) model.keys
+            in
+            ( { model | rows = Remote.map (setStar row.id (not row.starred)) model.rows, keys = keys }, cmd, [] )
 
-        GotStar id (Ok on) ->
-            ( { model | rows = Remote.map (setStar id on) model.rows }, Cmd.none, [] )
-
-        GotStar _ (Err failure) ->
-            ( model, Dashboards.list l Got, Teams.ended failure ++ [ Notify Theme.Danger failure.message ] )
+        GotStar id reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> gotStar l id result { model | keys = keys })
 
         New ->
             let
                 ( dialog, cmd ) =
                     Modal.open "new-dashboard" model.dialog
             in
-            ( { model | dialog = dialog, form = Form.init form |> Form.set fields.team (Teams.first ctx) |> Form.markClean }, Cmd.map DialogMsg cmd, [] )
+            ( { model | dialog = dialog, keys = KlarApi.keys ctx.keySeed, form = Form.init form |> Form.set fields.team (Teams.first ctx) |> Form.markClean }, Cmd.map DialogMsg cmd, [] )
 
         DialogMsg inner ->
             Modal.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, [] ))
@@ -132,24 +132,28 @@ update ctx msg model =
             let
                 attempt =
                     Form.submit l form model.form
+
+                ( keys, cmd ) =
+                    case attempt.request of
+                        Just request ->
+                            Dashboards.create l
+                                { title = request.values.title, description = Maybe.withDefault "" request.values.description, teamId = request.values.team }
+                                (Created request.ticket)
+                                model.keys
+
+                        Nothing ->
+                            ( model.keys, Cmd.none )
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , case attempt.request of
-                    Just request ->
-                        Dashboards.create l
-                            (ctx.keySeed ++ "-dashboard-new-" ++ String.fromInt model.counter)
-                            { title = request.values.title, description = Maybe.withDefault "" request.values.description, teamId = request.values.team }
-                            (Created request.ticket)
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
-                    Nothing ->
-                        Cmd.none
-                ]
-            , []
-            )
+        Created ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> created l ticket result { model | keys = keys })
 
-        Created ticket (Ok dashboard) ->
+
+created : Locale -> Submission.Ticket -> Result Remote.Problem Dashboard -> Model -> ( Model, Cmd Msg, List Out )
+created l ticket result model =
+    case result of
+        Ok dashboard ->
             Form.finish ticket (Ok (Copy.created l dashboard.row.title)) form model.form
                 |> (\( state, cmd ) ->
                         ( { model | form = state }
@@ -158,9 +162,19 @@ update ctx msg model =
                         )
                    )
 
-        Created ticket (Err failure) ->
-            Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+        Err failure ->
+            Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
                 |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, Teams.ended failure ))
+
+
+gotStar : Locale -> Int -> Result Remote.Problem Bool -> Model -> ( Model, Cmd Msg, List Out )
+gotStar l id result model =
+    case result of
+        Ok on ->
+            ( { model | rows = Remote.map (setStar id on) model.rows }, Cmd.none, [] )
+
+        Err failure ->
+            ( model, Dashboards.list l Got, Teams.ended failure ++ [ Notify Theme.Danger (Api.explain l failure) ] )
 
 
 setStar : Int -> Bool -> List Row -> List Row

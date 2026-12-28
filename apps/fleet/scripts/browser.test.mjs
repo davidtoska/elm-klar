@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, gone, goto, signIn, checkPage, problems, dayAt, tagAt } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, gone, goto, signIn, checkPage, problems, dayAt, tagAt, loseAnswer } from './server.mjs';
 
 let server;
 let page;
@@ -802,8 +802,11 @@ test('F12 J16 move stops: the dialog shows both routes before and after, Move pu
   await signIn(page, server.url, people.dana, `/routes/${from.id}`);
   await goto(page, server.url + `/routes/${from.id}`);
   await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(from.code)}))`, 'the route heading');
+  await loseAnswer(page, '/api/plan/');
   await page.click('#route-move-open');
   await see(page, 'Move stops to another route');
+  // the first question for the other routes got no answer: "Try again" asks once more
+  await pressMatching('[role=dialog] button', /^Try again$/);
   await chooseIn('route-move-target', to.code);
   await page.wait(`Array.from(document.querySelectorAll('[role=dialog] [role=option]')).length >= 3`, 'the stops to choose from');
   await pressMatching('[role=dialog] [role=option]', /./);

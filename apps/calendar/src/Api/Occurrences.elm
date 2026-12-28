@@ -23,10 +23,11 @@ calendar. Times are Unix milliseconds; an all-day occurrence carries its dates
 language. Not used by the page yet (N8a switches the grid to it).
 -}
 
-import Api exposing (Failure)
+import Api
 import Dict exposing (Dict)
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -221,27 +222,27 @@ daysUrl r =
         (query { from = r.from, to = r.to, zone = r.zone, calendars = r.calendars, holidays = False })
 
 
-range : { from : Date, to : Date, zone : String, calendars : List String, holidays : Bool } -> (Result Failure Answer -> msg) -> Cmd msg
+range : { from : Date, to : Date, zone : String, calendars : List String, holidays : Bool } -> (Result Problem Answer -> msg) -> Cmd msg
 range r =
-    Api.call { method = "GET", path = rangeUrl r, key = Nothing, body = Nothing } decoder
+    Api.get
+        (rangeUrl r)
+        decoder
 
 
 {-| The day of a person the caller is a delegate of: their own calendar and what they are invited to.
 -}
-rangeFor : String -> { from : Date, to : Date, zone : String } -> (Result Failure Answer -> msg) -> Cmd msg
+rangeFor : String -> { from : Date, to : Date, zone : String } -> (Result Problem Answer -> msg) -> Cmd msg
 rangeFor person r =
-    Api.call
-        { method = "GET"
-        , path = Builder.relative [ "api", "occurrences" ] (Builder.string "for" person :: query { from = r.from, to = r.to, zone = r.zone, calendars = [], holidays = False })
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "occurrences" ] (Builder.string "for" person :: query { from = r.from, to = r.to, zone = r.zone, calendars = [], holidays = False }))
         decoder
 
 
-days : { from : Date, to : Date, zone : String, calendars : List String } -> (Result Failure (Dict String Int) -> msg) -> Cmd msg
+days : { from : Date, to : Date, zone : String, calendars : List String } -> (Result Problem (Dict String Int) -> msg) -> Cmd msg
 days r =
-    Api.call { method = "GET", path = daysUrl r, key = Nothing, body = Nothing } daysDecoder
+    Api.get
+        (daysUrl r)
+        daysDecoder
 
 
 

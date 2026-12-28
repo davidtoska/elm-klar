@@ -15,11 +15,13 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -29,6 +31,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Task
+import Transport
 import Url.Builder
 
 
@@ -47,22 +50,22 @@ type alias Model =
     , busy : Bool
     , showProblems : Bool
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List Override))
+    = Got (Result Remote.Problem (List Override))
     | TableMsg Table.Msg
     | TenantMsg (Select.Msg Int)
-    | GotOptions String (Result Api.Failure (List Flags.TenantOption))
+    | GotOptions String (Result Remote.Problem (List Flags.TenantOption))
     | VariationMsg (Select.Msg String)
     | NoteChanged String
     | CommentChanged String
     | Add
-    | Added String (Result Api.Failure ())
+    | Added String (KlarApi.Reply ())
     | Remove Int
-    | Removed (Result Api.Failure ())
+    | Removed (KlarApi.Reply ())
     | Retry
     | Focused
 
@@ -90,7 +93,7 @@ init config =
     , busy = False
     , showProblems = False
     , failure = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -110,28 +113,14 @@ enter context model =
 
 fetch : Context -> Model -> Cmd Msg
 fetch context model =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path model []
-        , key = ""
-        , body = Nothing
-        , decoder = Extras.overridesDecoder
-        , toMsg = Got
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path model []) Extras.overridesDecoder) Got
 
 
 fetchOptions : Context -> String -> Cmd Msg
 fetchOptions context query =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Url.Builder.absolute [ "api", "tenants", "options" ] [ Url.Builder.string "q" query ]
-        , key = ""
-        , body = Nothing
-        , decoder = Flags.optionsDecoder
-        , toMsg = GotOptions query
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get (Url.Builder.absolute [ "api", "tenants", "options" ] [ Url.Builder.string "q" query ]) Flags.optionsDecoder)
+        (GotOptions query)
 
 
 needsComment : Model -> Bool
@@ -149,13 +138,13 @@ focus id =
     Task.attempt (\_ -> Focused) (Browser.Dom.focus id)
 
 
-fail : Api.Failure -> ( Maybe String, List Event )
-fail failure =
-    if failure.status == 401 then
+fail : Locale -> Remote.Problem -> ( Maybe String, List Event )
+fail locale failure =
+    if KlarApi.sessionEnded failure then
         ( Nothing, [ Tell SessionEnded ] )
 
     else
-        ( Just failure.message, [] )
+        ( Just (Api.message locale failure), [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Event )
@@ -171,9 +160,9 @@ update context msg model =
         Got (Err failure) ->
             let
                 ( _, events ) =
-                    fail failure
+                    fail locale failure
             in
-            ( { model | items = Remote.settle model.items (Err (Api.toProblem failure)) }, Cmd.none, events )
+            ( { model | items = Remote.settle model.items (Err failure) }, Cmd.none, events )
 
         Focused ->
             ( model, Cmd.none, [] )
@@ -230,9 +219,9 @@ update context msg model =
             else
                 let
                     ( _, events ) =
-                        fail failure
+                        fail locale failure
                 in
-                ( { model | options = Remote.settle model.options (Err (Api.toProblem failure)) }, Cmd.none, events )
+                ( { model | options = Remote.settle model.options (Err failure) }, Cmd.none, events )
 
         VariationMsg inner ->
             let
@@ -258,32 +247,30 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                Context.writeAnew context
+                                    { method = "PUT"
+                                    , url = path model [ String.fromInt tenantId ]
+                                    , body = Just (Encode.object [ ( "variation", Encode.string variation ), ( "note", Encode.string model.note ), ( "comment", Encode.string (String.trim model.comment) ) ])
+                                    }
+                                    (Decode.succeed ())
+                                    model.keys
 
                             name =
                                 Dict.get tenantId model.names |> Maybe.withDefault ""
                         in
                         ( { model | busy = True, keys = keys, failure = Nothing }
-                        , Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = path model [ String.fromInt tenantId ]
-                            , key = key
-                            , body = Just (Encode.object [ ( "variation", Encode.string variation ), ( "note", Encode.string model.note ), ( "comment", Encode.string (String.trim model.comment) ) ])
-                            , decoder = Decode.succeed ()
-                            , toMsg = Added name
-                            }
+                        , Transport.send locale request (Added name)
                         , []
                         )
 
                 _ ->
                     ( { model | showProblems = True }, focus ("flag-" ++ model.env ++ "-override-tenant"), [] )
 
-        Added name result ->
+        Added name reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
@@ -295,7 +282,7 @@ update context msg model =
                 Err failure ->
                     let
                         ( message, events ) =
-                            fail failure
+                            fail locale failure
                     in
                     ( { model | busy = False, keys = keys, failure = message }, Cmd.none, events )
 
@@ -305,26 +292,18 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.writeAnew context { method = "DELETE", url = path model [ String.fromInt tenantId ], body = Nothing } (Decode.succeed ()) model.keys
                 in
                 ( { model | busy = True, keys = keys, failure = Nothing }
-                , Api.request
-                    { locale = locale
-                    , method = "DELETE"
-                    , path = path model [ String.fromInt tenantId ]
-                    , key = key
-                    , body = Nothing
-                    , decoder = Decode.succeed ()
-                    , toMsg = Removed
-                    }
+                , Transport.send locale request Removed
                 , []
                 )
 
-        Removed result ->
+        Removed reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
@@ -337,7 +316,7 @@ update context msg model =
                 Err failure ->
                     let
                         ( message, events ) =
-                            fail failure
+                            fail locale failure
                     in
                     ( { model | busy = False, keys = keys, failure = message }, Cmd.none, events )
 

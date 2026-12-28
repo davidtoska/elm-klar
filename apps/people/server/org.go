@@ -205,6 +205,9 @@ func (s *Server) moveDepartment(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if d.ParentID == in.ParentID {
+		return q.asItIs(d, nil)
+	}
 	if msg := checkParent(db, in.ParentID, id); msg != "" {
 		return nil, fieldErrors(map[string]string{"parentId": msg})
 	}

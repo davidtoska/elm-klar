@@ -12,19 +12,19 @@ and the length of a slot. The choices are on screen at once and kept with the pe
 
 -}
 
-import Api exposing (Failure)
-import Api.Write as Write
+import Api
 import Context exposing (Context, Out(..))
 import Copy.Search as Copy
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Menu as Menu
 import Klar.Remote as Remote
 import Klar.Theme as Theme
-import WriteKey
+import Page.People.Hours as Hours
 
 
 type alias Choices =
@@ -39,7 +39,7 @@ type alias Choices =
 type alias Model =
     { value : Choices
     , menu : Menu.State
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     , saving : Bool
     , waiting : Bool
     }
@@ -48,14 +48,14 @@ type alias Model =
 type Msg
     = MenuMsg Menu.Msg
     | Choose Choices
-    | Saved (Result Failure Choices)
+    | Saved (KlarApi.Reply Choices)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { value = { weekends = True, declined = False, workingHoursOnly = False, slotMinutes = 30, version = 0 }
     , menu = Menu.init "calendar-view"
-    , keys = WriteKey.init "calendar-view"
+    , keys = KlarApi.keys (seed ++ "-calendar-view")
     , saving = False
     , waiting = False
     }
@@ -93,21 +93,28 @@ update ctx msg model =
                 |> (\( menu, cmd ) -> ( { model | menu = menu }, Cmd.map MenuMsg cmd, [] ))
 
         Choose choices ->
-            save ctx { model | value = { choices | version = model.value.version } }
+            save { model | value = { choices | version = model.value.version } }
 
-        Saved (Ok stored) ->
-            next ctx (withVersion stored.version model)
+        Saved reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        Saved (Err failure) ->
-            case ( failure.status, Decode.decodeString decoder failure.current ) of
-                ( 409, Ok stored ) ->
+                settled =
+                    { model | keys = keys }
+            in
+            case ( result, Hours.stored decoder result ) of
+                ( Ok stored, _ ) ->
+                    next (withVersion stored.version settled)
+
+                ( _, Just stored ) ->
                     -- Another tab saved: these choices are the newest, so they are sent on its version.
-                    save ctx (withVersion stored.version model)
+                    save (withVersion stored.version settled)
 
-                _ ->
-                    ( { model | saving = False, waiting = False }
+                ( Err failure, Nothing ) ->
+                    ( { settled | saving = False, waiting = False }
                     , Cmd.none
-                    , [ Notify Theme.Danger (Copy.viewNotSaved (Context.locale ctx) (Remote.title (Context.locale ctx) (Api.toProblem failure))) ]
+                    , [ Notify Theme.Danger (Copy.viewNotSaved (Context.locale ctx) (Remote.title (Context.locale ctx) failure)) ]
                     )
 
 
@@ -117,27 +124,27 @@ withVersion version model =
         value =
             model.value
     in
-    { model | value = { value | version = version }, keys = WriteKey.confirm model.keys, saving = False }
+    { model | value = { value | version = version }, saving = False }
 
 
-next : Context -> Model -> ( Model, Cmd Msg, List Out )
-next ctx model =
+next : Model -> ( Model, Cmd Msg, List Out )
+next model =
     if model.waiting then
-        save ctx model
+        save model
 
     else
         ( model, Cmd.none, [] )
 
 
-save : Context -> Model -> ( Model, Cmd Msg, List Out )
-save ctx model =
+save : Model -> ( Model, Cmd Msg, List Out )
+save model =
     if model.saving then
         ( { model | waiting = True }, Cmd.none, [] )
 
     else
         let
             ( keys, cmd ) =
-                Write.send ctx.now Saved { method = "PUT", path = "api/settings", body = encode model.value, decoder = decoder } model.keys
+                Api.write { method = "PUT", path = "api/settings", body = encode model.value, decoder = decoder } Saved model.keys
         in
         ( { model | keys = keys, saving = True, waiting = False }, cmd, [] )
 

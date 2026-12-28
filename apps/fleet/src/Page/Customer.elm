@@ -8,7 +8,7 @@ Each part asks the server on its own and fails alone, with its own retry.
 
 -}
 
-import Api exposing (Failure, Order, Paged)
+import Api exposing (Order, Paged)
 import Api.Customers as Customers exposing (Detail, Site, Stats)
 import Context exposing (Context)
 import Copy
@@ -16,6 +16,7 @@ import Copy.Customers as Words
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Chart as Chart
@@ -51,19 +52,17 @@ type alias Model =
     , recipientTable : Table.State Int
     , orderTable : Table.State Int
     , dialog : ConfirmDialog.State
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     , flash : Maybe String
     , standing : Standing.Model
     }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
-    | GotStats (Result Failure Stats)
-    | GotOrders Int (Result Failure (Paged Order))
-    | GotRecipients (Result Failure (List Customers.AddressRow))
+    = GotDetail (Result Remote.Problem Detail)
+    | GotStats (Result Remote.Problem Stats)
+    | GotOrders Int (Result Remote.Problem (Paged Order))
+    | GotRecipients (Result Remote.Problem (List Customers.AddressRow))
     | RetryDetail
     | RetryStats
     | RetryOrders
@@ -73,7 +72,7 @@ type Msg
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | Confirm
-    | Deactivated (Result Failure Detail)
+    | Deactivated (KlarApi.Reply Detail)
     | TableMsg Which Table.Msg
     | WeekSelected Int
     | Reload
@@ -109,9 +108,7 @@ open seed flash id =
       , recipientTable = Table.init "customer-recipients"
       , orderTable = Table.init "customer-orders"
       , dialog = ConfirmDialog.init "customer-dialog"
-      , attempt = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       , flash = flash
       , standing = standing
       }
@@ -173,7 +170,7 @@ goTo msg model =
             Nothing
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotDetail (Err f) ->
@@ -191,12 +188,8 @@ failure msg =
         StandingMsg inner ->
             Standing.failure inner
 
-        Deactivated (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+        Deactivated reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -204,26 +197,22 @@ failure msg =
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
-    let
-        problem result =
-            Result.mapError Api.failureProblem result
-    in
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (problem result) }, Cmd.none )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none )
 
         GotStats result ->
-            ( { model | stats = Remote.settle model.stats (problem result) }, Cmd.none )
+            ( { model | stats = Remote.settle model.stats result }, Cmd.none )
 
         GotOrders page result ->
             if page /= model.ordersPage then
                 ( model, Cmd.none )
 
             else
-                ( { model | orders = Remote.settle model.orders (problem result) }, Cmd.none )
+                ( { model | orders = Remote.settle model.orders result }, Cmd.none )
 
         GotRecipients result ->
-            ( { model | recipients = Remote.settle model.recipients (problem result) }, Cmd.none )
+            ( { model | recipients = Remote.settle model.recipients result }, Cmd.none )
 
         RetryDetail ->
             ( { model | detail = Remote.refresh model.detail }, loadDetail model.id )
@@ -257,23 +246,28 @@ update ctx msg model =
             case Remote.toMaybe model.detail of
                 Just detail ->
                     let
-                        body =
-                            E.object [ ( "version", E.int detail.row.version ) ]
-
-                        ( key, attempt ) =
-                            Ui.attemptKey (model.seed ++ "-deactivate-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
+                        ( keys, cmd ) =
+                            Api.write ctx.locale
+                                { method = "POST"
+                                , url = "/api/customers/" ++ String.fromInt model.id ++ "/deactivate"
+                                , body = Just (E.object [ ( "version", E.int detail.row.version ) ])
+                                }
+                                Customers.detailDecoder
+                                Deactivated
+                                model.keys
                     in
-                    ( { model | counter = model.counter + 1, attempt = attempt, dialog = ConfirmDialog.setBusy model.dialog }
-                    , Api.send "POST" ("/api/customers/" ++ String.fromInt model.id ++ "/deactivate") (Just key) (Just body) Customers.detailDecoder Deactivated
-                    )
+                    ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd )
 
                 Nothing ->
                     ( model, Cmd.none )
 
-        Deactivated result ->
+        Deactivated reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 answered =
-                    { model | attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | keys = keys }
             in
             case result of
                 Ok detail ->
@@ -284,7 +278,7 @@ update ctx msg model =
                     ( { answered | detail = Remote.Loaded detail, dialog = dialog, flash = Just (Words.word ctx.locale "deactivated") }, Cmd.map DialogMsg cmd )
 
                 Err f ->
-                    ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem f) answered.dialog }, Cmd.none )
+                    ( { answered | dialog = ConfirmDialog.setFailed f answered.dialog }, Cmd.none )
 
         WeekSelected _ ->
             ( model, Cmd.none )
@@ -320,16 +314,6 @@ update ctx msg model =
 
                 OrdersTable ->
                     Table.update inner model.orderTable |> Tuple.mapBoth (\s -> { model | orderTable = s }) (Cmd.map (TableMsg OrdersTable))
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)

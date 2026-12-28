@@ -2,30 +2,20 @@ package main
 
 import (
 	"errors"
-	"net/http"
 	"regexp"
 	"strings"
 )
 
-func norwegian(r *http.Request) bool {
-	if r == nil {
-		return false
-	}
-	tag := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language")))
-	for _, prefix := range []string{"nb", "no", "nn"} {
-		if strings.HasPrefix(tag, prefix) {
-			return true
-		}
-	}
-	return false
-}
+// norwegian tells whether the reader of the answer gets Norwegian: klar settles it from what the
+// person has stored, else from the request (Ctx.Say).
+func norwegian(c interface{ Say(en, nb string) string }) bool { return c.Say("en", "nb") == "nb" }
 
-// localized returns the problem with its texts in Norwegian when the request
-// asks for it. The texts of the first three slices are kept in one table; new
+// localized returns the problem with its texts in Norwegian when the reader
+// wants that. The texts of the first three slices are kept in one table; new
 // messages are written with q.say where they are made. Any other error is left to klar.
-func localized(r *http.Request, err error) error {
+func localized(norwegian bool, err error) error {
 	var e *apiErr
-	if !errors.As(err, &e) || !norwegian(r) {
+	if !errors.As(err, &e) || !norwegian {
 		return err
 	}
 	out := *e

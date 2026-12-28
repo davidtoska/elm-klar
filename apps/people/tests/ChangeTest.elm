@@ -19,7 +19,7 @@ suite =
                     |> Expect.equal (Ok ( "inside", [ "" ] ))
         , test "an Inbox line of a proposal is decided at the proposal" <|
             \_ ->
-                D.decodeString Inbox.decoder ("""{"kind":"change","id":3,"change":""" ++ request ++ "}")
+                D.decodeString Inbox.decoder ("""{"kind":"change","id":3,"event":9,"change":""" ++ request ++ "}")
                     |> Result.map (\i -> ( i.key, Inbox.decisionPath i, Inbox.revokePath i ))
                     |> Expect.equal (Ok ( "change-3", "/api/change-requests/3/decision", Nothing ))
         , test "the change form opens for whoever may change or propose" <|

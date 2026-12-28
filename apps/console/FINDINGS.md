@@ -84,11 +84,11 @@ klar-go gaps kept as small pieces of the app, each marked `// KLAR-GO GAP` in th
 - No hook in `DELETE /api/session`: the end of a support view on sign-out runs in `Config.Tenant`. klar-go's answer (a sign-out route of the application's own with `Ctx.SignOut`) does not fit: `Config.SessionPolicy` and `Config.Tenant` can refuse that route, and the package's own route would leave the view open.
 - FIXED (25 Dec: `Config.Wrap` and `App.Serve`; `Server.inFront` answers /v1 and `--fault`, the copied listener loop is gone). `App.Serve` took no wrapping handler.
 
-Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a POST to a client path answers the page; `pageSize` above 200 is a 422 (was capped); marking notifications read now writes the `request.write` audit row klar writes for every change; messages of sign-in, 403 and 404 are klar's.
+Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a POST to a client path answers the page; `pageSize` above 200 is a 422 (was capped); messages of sign-in, 403 and 404 are klar's.
 
 ## S11 API keys (B20)
 
-- FIXED (25 Dec: `Ctx.NoReplay` on the four answers with a secret; migration 18 drops both triggers; a repeat is klar-go's 409 `alreadyDone`, which the pages explain: revoke the new key, or roll the secret). KLAR-GO GAP: no way to keep one answer out of the idempotency store. A trigger on
+- FIXED (25 Dec: `Ctx.NoReplay` on the four answers with a secret, and since 27 Dec also on those with an invitation link or an authenticator secret; migration 18 drops both triggers; a repeat is klar-go's 409 `alreadyDone`, which the pages explain: revoke the new key, or roll the secret). KLAR-GO GAP: no way to keep one answer out of the idempotency store. A trigger on
   `klar_idempotency` (migration 5) cuts a stored answer that holds `"secret":"ck_` down to a 409
   `secretAlreadyShown` with the key id, in the transaction that stores it.
 - KLAR-GO GAP: a JSON route has no body limit of its own (1 MiB for all of them; only `App.Upload` takes one), so
@@ -254,7 +254,8 @@ was out of sight), and `App.Run` for the ticker's rounds. The cut `SegmentedCont
 43 findings (console-1-1 to 1-20, console-2-1 to 2-23). All were real; what follows is what was decided, not what was mended.
 
 - **Idempotency keys.** A page used to start its counter again at every load. `Api.initKeys` now keeps the last key with the request it was for, and
-  `Api.takeKey context.keySeed` gives a new one for every deliberate action; the same key goes out again only while the answer to the same request is unknown.
+  `Api.takeKey context.keySeed` gives a new one for every deliberate action; the same key goes out again only while the answer to the same request is unknown. (Since 27 Dec `Context.write` and
+  `Context.writeAnew`, see the last section.)
 - **Questions.** `src/Ask.elm` asks before a void, an end of the subscription, a rotation without overlap, the removal of a domain, and leaving a started
   endpoint form. `src/SecretDialog.elm` holds a new secret and does not close before "I have stored the secret" is ticked. The small dialogs with one or two
   fields (add staff, plan a rollout) still close on Escape without a question.
@@ -374,3 +375,68 @@ Three more (console-g2-1 to g2-3), found when the six were checked, all real and
   switch, and the second asks first.
 - **The amounts in the outbox** are written as English writes them, "USD 2,917.00", like the messages. A message is stored as it was sent, so the demo database must be made again to
   change the old ones. A template that is rewritten in Norwegian in the platform settings still gets the English amount: the product has one text per message, not one per language.
+
+## The shared core of the server and the client (27 Dec)
+
+The preferences, the saved views, the inbox, the `Idempotency-Key`s and the reading of answers moved to klar-go and `Klar.Api`. What the application did wrong before, and does
+right now:
+
+- **A corrected form after a lost answer** went out with the old key and was refused (`idempotencyKeyReused`). A key belongs to a body and an address now.
+- **A save of the views could be overtaken by a read**, and a save that failed was not told. `Page.ListViews` keeps the two apart, says when a save failed and can try it again.
+- **"Make default" on a fixed view** (Trials, Failed) was gone at the next visit, since those are not stored. The key of the view is stored beside the person's own, the same in both
+  languages.
+- **Somebody else in the same tab** got the pages of the one before, saved views among them. Another person starts from empty pages, and an answer that was asked for in another session is
+  dropped (`Main.From`).
+- **Taken slug**: the wizard's question to the server put the slug in the address as it was typed. It is encoded now.
+
+A trap of the port, mended: `Klar.Api.settle` keeps the key of a write whose answer was lost until that very write is answered, one key per address. "Off" (lost), "on", "off" then sent the first
+key again, the server gave its first answer, and the page said "off" while the person was still active. A press that sets a state takes a
+new key each time now (`Context.writeAnew`): staff, members, invitations, endpoints, the subscription, overrides, features, single sign-on, plans, and the bulk changes. It also holds when somebody else pressed "on".
+For it to be harmless the server had to take the second press well: turning off what is off, or revoking what is revoked, was a 409 and is 200 with nothing changed and nothing in the log (`Ctx.asItIs`,
+`switch_test.go`). Before that, one success ended the key of every write of the page that was still open, so an invoice whose answer was lost could be made twice after something else had
+succeeded. What adds something keeps its key until the server has answered it, and a dialog that is opened again starts with new ones.
+
+**A save that was on its way when the session ended locked the form.** The draft is kept for the same person, but the answer to the save is dropped, so "Save" waited for ever. The draft stops waiting when
+the session ends (`TenantEdit.kept`, `TenantNew.kept`), and the next press is the same write with the same key.
+
+What is different, on purpose:
+
+- The names of the fixed views were in the server's answer; they are the client's now, and follow a change of language at once (`Pages.reworded`).
+- A notice can be dismissed. "Mark as read" sends the ids that are shown, so a notice that comes meanwhile stays unread, and it is marked when the server has said so.
+- The inbox is ordered by id. Migration 20 gives the notices new ids in the order of their times. A row that held no JSON object is left behind (preferences, views) or keeps the notice
+  and loses its values.
+- The language a person has stored wins over the browser's on the server. In a support view the server keeps no preference, so a language chosen there would stand on the screen while every
+  message from the server stayed in the stored one. The Appearance page says that nothing can be changed there, and the palette leaves the language and the dark mode out.
+- In a support view the whole inbox is closed, also for reading, and the bell is not shown: it is the member's, not the organisation's.
+- klar-go writes the audit rows `preferences.update` and `savedViews.update`. The log tells both in both languages. They have the kind of actor, which is computed, but no address and no
+  device: those are in `audit_context`, which only the application's own handlers write.
+
+Left as it is:
+
+- Asking again for the resend of many deliveries, or for a new secret, is the same write until the server has answered: the dialog closes before the answer, so a second dialog is the retry.
+- The preferences and the saved views go through `Klar.Api.savePreferences` and `saveViews`, which take a new key at each press; klar-go writes nothing when they are as before.
+- The text of a 422 that is told outside a form is what the fields say, not the server's summary.
+
+## Pressed twice, links and the bell (27 Dec 2026)
+
+- **A press repeated after a lost answer wrote a second row in the log**, though nothing changed: an override and overrides in bulk, the payment
+  demo, bulk changes of organisations and members, the end of a member's sessions, the billing run, the move of subscriptions, a settled note, a profile,
+  support access, and a check of a domain or of single sign-on with the same outcome. Each looks first and answers as the first time (`Ctx.asItIs` or
+  `NoAudit`, `server/pressed_twice_test.go`). "24 hours" or "7 days" of support access asked for again within a minute is the same press.
+- **Four more answers held a secret that klar-go kept for a repeat**: the links of new and resent invitations, the owner's link of a new organisation, and the
+  secret of an authenticator. They call `Ctx.NoReplay`. The page says that it was done, that the link is gone, and how to get a new one.
+  Browser case in `browser-invitations`. Two identical requests at once now give 201 and 409, where they gave the same 201 twice.
+- **A mark of the bell that failed looked like a failed read of the inbox.** The inbox stays as it was now, and a toast says that the
+  notifications were not changed. Browser case in `browser-shell`.
+- **Somebody who never chose a language got that of the person before them on the page**, while the server answered in the browser's. The page
+  takes the browser's too, for the language, the mode and the density. Browser case in `browser-shell`.
+
+## What did not reach the server (27 Dec 2026)
+
+- **A sign-out that did not reach the server showed the sign-in page**, while the session lived on for whoever reloaded the page. The person stays
+  signed in now and is told so; only an answer of the server, or a 401, signs out. Browser case in `browser-shell`.
+- A demo switch that fails says so.
+- A mark of the bell without an answer may have been carried out, so its text says that it is not certain. Only a refusal says that nothing was changed.
+- Open: about twenty answers do not say which organisation or record they are about (`Page.Security`, `Page.Sso`, `Page.Role`, `Page.PlanEdit` and others). When
+  the person opens another one before the answer has come, it is told there. A page keeps what it holds per record, and Undo must reach a page that is no
+  longer open, so the answers need the id one by one.

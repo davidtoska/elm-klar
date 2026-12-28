@@ -16,10 +16,12 @@ functions go between the two.
 
 -}
 
-import Http
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Date as Date
+import Klar.Remote exposing (Problem)
 import Time
+import Transport
 
 
 {-| The answer of `api/zones/<name>`: the offset before the first era and the
@@ -44,12 +46,9 @@ decoder =
 {-| The zone of a name such as "Europe/Oslo". The URL is relative: the app is
 also mounted under a prefix.
 -}
-fetch : String -> (Result Http.Error Time.Zone -> msg) -> Cmd msg
-fetch name toMsg =
-    Http.get
-        { url = "api/zones/" ++ String.join "/" (List.map percent (String.split "/" name))
-        , expect = Http.expectJson toMsg decoder
-        }
+fetch : String -> (Result Problem Time.Zone -> msg) -> Cmd msg
+fetch name =
+    Transport.send (KlarApi.get ("api/zones/" ++ String.join "/" (List.map percent (String.split "/" name))) decoder)
 
 
 percent : String -> String

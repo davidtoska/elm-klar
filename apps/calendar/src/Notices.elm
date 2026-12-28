@@ -10,34 +10,34 @@ is still to be shown. A reminder that is closed here is marked read, so it does 
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Changes as Changes exposing (Changes)
 import Api.Notifications as Notifications exposing (Notification)
-import Api.Write as Write
 import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy.Notice as Copy
 import Html exposing (Html)
 import Html.Attributes
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Indicator as Indicator
+import Klar.Locale exposing (Locale)
 import Klar.NotificationCenter as Center
 import Klar.Popover as Popover
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Route
 import Set exposing (Set)
 import Time
-import WriteKey
 
 
 type alias Model =
     { reminded : Set String
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     , since : Maybe Int
     , visible : Bool
     , paused : Bool
@@ -52,18 +52,18 @@ type alias Model =
 
 
 type Msg
-    = GotReminders (Result Failure Notifications.Answer)
+    = GotReminders (Result Problem Notifications.Answer)
     | OpenReminder Notification
     | Tick
     | Visible Bool
     | TogglePaused
-    | GotChanges (Result Failure Changes)
-    | GotItems (Result Failure Notifications.Answer)
+    | GotChanges (Result Problem Changes)
+    | GotItems (Result Problem Notifications.Answer)
     | BellMsg Popover.Msg
     | UnreadOnly Bool
     | Open String
     | Read (List String)
-    | MarkedRead (Result Failure Int)
+    | MarkedRead (KlarApi.Reply Int)
     | LoadMore
     | Retry
 
@@ -75,12 +75,12 @@ type alias Step msg =
     { model : Model, toasts : Toast.State msg, cmd : Cmd Msg, toastCmd : Cmd Toast.Msg, outs : List Out, changed : List String }
 
 
-{-| `session` counts the sign-ins on this page, so two people never use one write key.
+{-| The seed of the keys of its writes: no two people who sign in here have the same.
 -}
-init : Int -> Model
-init session =
+init : String -> Model
+init seed =
     { reminded = Set.empty
-    , keys = WriteKey.init ("notices" ++ String.fromInt session)
+    , keys = KlarApi.keys (seed ++ "-notices")
     , since = Nothing
     , visible = True
     , paused = False
@@ -207,7 +207,7 @@ update ctx toMsg msg model toasts =
             { same
                 | model = { model | asking = False }
                 , outs =
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         [ SessionLost ]
 
                     else
@@ -218,7 +218,7 @@ update ctx toMsg msg model toasts =
             with ( { model | items = Remote.settle model.items (Ok answer.items), unread = answer.unread, total = answer.total }, Cmd.none )
 
         GotItems (Err failure) ->
-            with ( { model | items = Remote.settle model.items (Err (Api.toProblem failure)) }, Cmd.none )
+            with ( { model | items = Remote.settle model.items (Err failure) }, Cmd.none )
 
         BellMsg inner ->
             Popover.update inner model.bell
@@ -241,13 +241,33 @@ update ctx toMsg msg model toasts =
                     same
 
         Read ids ->
-            with (markRead ctx ids model)
+            with (markRead ids model)
 
-        MarkedRead result ->
-            with
-                ( { model | keys = WriteKey.confirm model.keys, unread = Result.withDefault model.unread result }
-                , Notifications.latest model.shown GotItems
-                )
+        MarkedRead reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                step =
+                    with
+                        ( { model | keys = keys, unread = Result.withDefault model.unread result }
+                        , Notifications.latest model.shown GotItems
+                        )
+            in
+            case result of
+                Ok _ ->
+                    step
+
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        { step | outs = [ SessionLost ] }
+
+                    else
+                        let
+                            ( shown, toastCmd ) =
+                                Toast.push (notMarked (Context.locale ctx) failure) toasts
+                        in
+                        { step | toasts = shown, toastCmd = toastCmd }
 
         LoadMore ->
             with ( { model | shown = model.shown + pageSize }, Notifications.latest (model.shown + pageSize) GotItems )
@@ -264,7 +284,7 @@ openOne ctx n step =
     let
         ( model, cmd ) =
             if n.unread then
-                markRead ctx [ n.id ] step.model
+                markRead [ n.id ] step.model
 
             else
                 ( step.model, Cmd.none )
@@ -300,13 +320,13 @@ openOne ctx n step =
     }
 
 
-markRead : Context -> List String -> Model -> ( Model, Cmd Msg )
-markRead ctx ids model =
+markRead : List String -> Model -> ( Model, Cmd Msg )
+markRead ids model =
     if List.isEmpty ids then
         ( model, Cmd.none )
 
     else
-        Write.send ctx.now MarkedRead (Notifications.markRead (List.take 200 ids)) model.keys
+        Api.writeAnew (Notifications.markRead (List.take 200 ids)) MarkedRead model.keys
             |> Tuple.mapFirst
                 (\keys ->
                     { model
@@ -314,6 +334,17 @@ markRead ctx ids model =
                         , items = Remote.map (List.map (\n -> { n | unread = n.unread && not (List.member n.id ids) })) model.items
                     }
                 )
+
+
+{-| What is not sure and what was refused, with the reason. The inbox is read again, so it shows what the server has.
+-}
+notMarked : Locale -> Problem -> List (Toast.Attribute msg)
+notMarked l failure =
+    [ Toast.key "notices-not-changed"
+    , Toast.tone Theme.Danger
+    , Toast.title (Copy.notChanged l (List.member (Remote.kind failure) [ Remote.network, Remote.timeout ]))
+    , Toast.message (Api.message l failure)
+    ]
 
 
 reminder : Context -> (Msg -> msg) -> Notification -> List (Toast.Attribute msg)

@@ -28,6 +28,8 @@ module Copy.Invitations exposing
     , inviteSend
     , invitedOk
     , linkLabel
+    , linkLost
+    , linksLost
     , listIntro
     , nameLabel
     , passwordHint
@@ -179,6 +181,26 @@ resend locale =
 resendLimit : Locale -> String
 resendLimit locale =
     Locale.pick locale { nb = "Sendt 5 ganger allerede", en = "Already sent 5 times" }
+
+
+{-| The first press sent the mail, but its answer, the only one with the link, never arrived.
+-}
+linkLost : Locale -> String
+linkLost locale =
+    Locale.pick locale
+        { nb = "Invitasjonen ble sendt på nytt, men svaret med lenken kom aldri frem, og den vises bare én gang. Send den på nytt hvis du trenger lenken."
+        , en = "The invitation was sent again, but the answer with its link never arrived, and it is shown only once. Send it again if you need the link."
+        }
+
+
+{-| The same for new invitations.
+-}
+linksLost : Locale -> String
+linksLost locale =
+    Locale.pick locale
+        { nb = "Invitasjonene ble sendt, men svaret med lenkene kom aldri frem, og de vises bare én gang. Send en invitasjon på nytt fra listen hvis du trenger lenken."
+        , en = "The invitations were sent, but the answer with their links never arrived, and they are shown only once. Send an invitation again from the list if you need its link."
+        }
 
 
 resendDone : Locale -> String -> String

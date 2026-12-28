@@ -10,10 +10,12 @@ module Copy.Live exposing
     , itemTitle
     , kindHint
     , kindLabel
+    , kindNotSaved
     , liveFailing
     , liveLabel
     , liveNot
     , livePaused
+    , notChanged
     , notificationsHint
     , openInbox
     , pause
@@ -46,6 +48,17 @@ import Klar.Locale exposing (Locale)
 inbox : Locale -> String
 inbox l =
     pick l "Inbox" "Innboks"
+
+
+{-| The title of a mark that failed. When its answer was `lost`, it may have gone through.
+-}
+notChanged : Locale -> Bool -> String
+notChanged l lost =
+    if lost then
+        pick l "It is not certain that the notifications were changed" "Det er ikke sikkert at varslene ble endret"
+
+    else
+        pick l "The notifications were not changed" "Varslene ble ikke endret"
 
 
 inboxHint : Locale -> String
@@ -248,6 +261,11 @@ profileConflict l =
 notificationsHint : Locale -> String
 notificationsHint l =
     pick l "Choose what you are notified about. A switched-off kind is never written for you." "Velg hva du får varsel om. En type du har slått av blir aldri skrevet til deg."
+
+
+kindNotSaved : Locale -> String -> String -> String
+kindNotSaved l kind reason =
+    pick l ("“" ++ kind ++ "” was not changed. " ++ reason) ("«" ++ kind ++ "» ble ikke endret. " ++ reason)
 
 
 kindLabel : Locale -> String -> String

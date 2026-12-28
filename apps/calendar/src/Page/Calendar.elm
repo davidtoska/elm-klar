@@ -1,5 +1,5 @@
 module Page.Calendar exposing
-    ( Model, Msg(..), update, overlays, measure, subscriptions
+    ( Model, Msg(..), update, overlays, measure, isOfScreen, subscriptions
     , enter, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, setSecondZone
     , gone, returnFocus, scrollToMorning
     )
@@ -11,7 +11,7 @@ for the period on screen.
 The dialogs that start here (the event editor, the details, the confirmation) are other
 modules; this one asks for them through `Out`.
 
-@docs Model, Msg, update, overlays, measure, subscriptions
+@docs Model, Msg, update, overlays, measure, isOfScreen, subscriptions
 @docs enter, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, setSecondZone
 @docs gone, returnFocus, scrollToMorning
 
@@ -26,7 +26,6 @@ import Copy.Calendar
 import Dict exposing (Dict)
 import Editor exposing (newEditor)
 import Gcal exposing (CalendarEntry, Event, EventTime(..), ResponseStatus)
-import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
@@ -59,10 +58,10 @@ type alias Model =
 
 type Msg
     = GotCalendars (Result Problem (List CalendarEntry))
-    | GotItems Int (Result Api.Failure Served.Answer)
-    | GotDays ( Date, Date ) (Result Api.Failure (Dict String Int))
+    | GotItems Int (Result Problem Served.Answer)
+    | GotDays ( Date, Date ) (Result Problem (Dict String Int))
     | GotFull Occurrence String (Result Problem Event)
-    | GotSecondZone String (Result Http.Error Time.Zone)
+    | GotSecondZone String (Result Problem Time.Zone)
     | SyncNow
     | Synced (Result Problem ())
     | GoDay Date
@@ -80,7 +79,7 @@ type Msg
     | OpenNew
     | OpenNewOn Date
     | LoadMore
-    | GotMore Int (Result Api.Failure Served.Answer)
+    | GotMore Int (Result Problem Served.Answer)
     | ContextMsg (ContextMenu.Msg String)
     | Reply Occurrence ResponseStatus
     | DeleteOccurrence Occurrence
@@ -100,6 +99,18 @@ type Msg
 measure : Cmd Msg
 measure =
     Cmd.map NarrowMsg Narrow.measure
+
+
+{-| Whether a message tells of the window, whoever is signed in.
+-}
+isOfScreen : Msg -> Bool
+isOfScreen msg =
+    case msg of
+        NarrowMsg _ ->
+            True
+
+        _ ->
+            False
 
 
 subscriptions : Sub Msg
@@ -295,7 +306,7 @@ handle ctx msg model =
                         ( { model | items = answer.items, stale = answer.stale, truncated = answer.truncated, eventsProblem = Nothing, more = 0, held = Just (fetchRange model) }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | eventsProblem = Just (Api.toProblem failure) }, Cmd.none, [] )
+                        ( { model | eventsProblem = Just failure }, Cmd.none, [] )
 
         GotMore ticket result ->
             case result of
@@ -311,7 +322,7 @@ handle ctx msg model =
                         ( { model | items = model.items ++ List.filter (not << known) answer.items, more = model.more + 1 }, Cmd.none, [] )
 
                 Err failure ->
-                    ( model, Cmd.none, [ Notify Theme.Danger (Copy.Calendar.moreFailed (Context.locale ctx) (Api.message (Context.locale ctx) (Api.toProblem failure))) ] )
+                    ( model, Cmd.none, [ Notify Theme.Danger (Copy.Calendar.moreFailed (Context.locale ctx) (Api.message (Context.locale ctx) failure)) ] )
 
         GotDays range result ->
             if range == Load.miniRange model then
@@ -516,7 +527,7 @@ handle ctx msg model =
             ( model, Cmd.none, [ Notify Theme.Danger (Api.message (Context.locale ctx) problem) ] )
 
         Undo undoable ->
-            Move.undo (Time.posixToMillis ctx.now) undoable model.move
+            Move.undo undoable model.move
                 |> (\( move, cmd ) -> ( { model | move = move }, Cmd.map MoveMsg cmd, [] ))
 
         ChoicesMsg inner ->
@@ -748,7 +759,7 @@ applyChange ctx change model =
                         ( model, Cmd.none, [] )
 
                     else
-                        Move.start (Time.posixToMillis ctx.now) (Move.askFor ctx occ when) model.move
+                        Move.start (Move.askFor ctx occ when) model.move
                             |> (\( move, cmd ) -> ( { model | moving = Just { occurrence = occ, when = when }, move = move }, Cmd.map MoveMsg cmd, [] ))
 
                 _ ->

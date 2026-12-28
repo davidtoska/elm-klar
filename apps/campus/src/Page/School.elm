@@ -18,6 +18,7 @@ import Json.Encode as Encode
 import Klar
 import Klar.Accordion as Accordion
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -53,12 +54,12 @@ type alias Model =
     , grading : Maybe Term
     , problem : Maybe String
     , fields : Dict String String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure School)
+    = Got (Result Remote.Problem School)
     | Reload
     | AccordionMsg (Accordion.Msg String)
     | Lock String
@@ -69,14 +70,14 @@ type Msg
     | Band String String
     | Dates Int Bool String
     | SaveSchool
-    | SavedSchool (Result Api.Failure School)
+    | SavedSchool (KlarApi.Reply School)
     | SaveDates Term
-    | SavedDates Int (Result Api.Failure ( Int, String, String ))
+    | SavedDates Int (KlarApi.Reply ( Int, String, String ))
     | Step Term String
     | StartGrading
     | KeepTerm
     | ConfirmMsg ConfirmDialog.Msg
-    | Stepped Term String (Result Api.Failure ())
+    | Stepped Term String (KlarApi.Reply ())
     | Focused
 
 
@@ -97,7 +98,7 @@ init context nonce =
       , grading = Nothing
       , problem = Nothing
       , fields = Dict.empty
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , load context
     )
@@ -241,27 +242,21 @@ update context msg model =
             Settings.locale context.settings
 
         send method path body toMsg decoder =
-            let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-            in
-            ( keys
-            , Api.request
+            Api.write
                 { language = Context.language context.settings
                 , method = method
                 , path = path
-                , key = key
                 , body = Just body
                 , decoder = decoder
                 , toMsg = toMsg
                 }
-            )
+                model.keys
 
         -- the refused fields say why themselves: their sections open and the first one gets the focus
-        failed prefix failure =
+        failed keys prefix failure =
             let
                 fields =
-                    failure.fields |> Dict.toList |> List.map (\( name, message ) -> ( prefix ++ name, message )) |> Dict.fromList
+                    KlarApi.fields failure |> Dict.toList |> List.map (\( name, message ) -> ( prefix ++ name, message )) |> Dict.fromList
 
                 places =
                     Dict.keys fields |> List.map placeOf
@@ -272,15 +267,12 @@ update context msg model =
                         (if isConflict failure then
                             Copy.changedByOther locale
 
-                         else if failure.status == 422 then
-                            failure.message
-
                          else
                             Api.reason locale failure
                         )
                 , fields = fields
                 , accordion = List.foldl (Tuple.first >> Accordion.expand) model.accordion places
-                , keys = Api.settleKey (Err failure) model.keys
+                , keys = keys
               }
             , if isConflict failure then
                 -- the version on the page is old: without the new one every save would be refused
@@ -288,11 +280,7 @@ update context msg model =
 
               else
                 places |> List.head |> Maybe.map (\( _, id ) -> Klar.focus id Focused) |> Maybe.withDefault Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
+            , Ui.ended (Err failure)
             )
 
         stepTo term status =
@@ -411,19 +399,21 @@ update context msg model =
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        SavedSchool (Ok school) ->
-            let
-                -- the dates of a term have their own save, so what is typed there stays
-                saved =
-                    draft locale school model
-            in
-            ( { saved | dates = model.dates, school = Remote.Loaded school, problem = Nothing, fields = Dict.empty, keys = Api.settleKey (Ok school) model.keys }
-            , Cmd.none
-            , Notice (Copy.settingsSaved locale) ""
-            )
+        SavedSchool reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok school ) ->
+                    let
+                        -- the dates of a term have their own save, so what is typed there stays
+                        saved =
+                            draft locale school model
+                    in
+                    ( { saved | dates = model.dates, school = Remote.Loaded school, problem = Nothing, fields = Dict.empty, keys = keys }
+                    , Cmd.none
+                    , Notice (Copy.settingsSaved locale) ""
+                    )
 
-        SavedSchool (Err failure) ->
-            failed "" failure
+                ( keys, Err failure ) ->
+                    failed keys "" failure
 
         SaveDates term ->
             let
@@ -438,14 +428,16 @@ update context msg model =
             in
             ( { model | keys = keys, problem = Nothing }, cmd, NoEffect )
 
-        SavedDates _ (Ok _) ->
-            ( { model | problem = Nothing, fields = Dict.empty, school = Remote.refresh model.school }
-            , load context
-            , Notice (Copy.datesSaved locale) ""
-            )
+        SavedDates id reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    ( { model | problem = Nothing, fields = Dict.empty, school = Remote.refresh model.school, keys = keys }
+                    , load context
+                    , Notice (Copy.datesSaved locale) ""
+                    )
 
-        SavedDates id (Err failure) ->
-            failed (String.fromInt id ++ ".") failure
+                ( keys, Err failure ) ->
+                    failed keys (String.fromInt id ++ ".") failure
 
         Step term event ->
             case event of
@@ -491,22 +483,24 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Stepped term status (Ok ()) ->
-            ( { model | problem = Nothing, school = Remote.refresh model.school }
-            , Cmd.batch [ load context, Klar.focus (machineId term) Focused ]
-            , Notice (Copy.stepped locale status) term.name
-            )
+        Stepped term status reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( { model | problem = Nothing, school = Remote.refresh model.school, keys = keys }
+                    , Cmd.batch [ load context, Klar.focus (machineId term) Focused ]
+                    , Notice (Copy.stepped locale status) term.name
+                    )
 
-        Stepped _ _ (Err failure) ->
-            failed "" failure
+                ( keys, Err failure ) ->
+                    failed keys "" failure
 
         Focused ->
             ( model, Cmd.none, NoEffect )
 
 
-isConflict : Api.Failure -> Bool
+isConflict : Remote.Problem -> Bool
 isConflict failure =
-    failure.status == 409 && failure.code == "conflict"
+    KlarApi.code failure == "conflict"
 
 
 {-| The person is correcting a refused field: what was wrong with it no longer holds.

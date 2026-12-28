@@ -14,13 +14,13 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
 import Klar.Kbd as Kbd
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -50,19 +50,19 @@ type alias Model =
     , busy : Bool
     , sent : List RegisterRow
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotRegister (Result Api.Failure Register)
+    = GotRegister (Result Remote.Problem Register)
     | GridMsg Grid.Msg
     | Retry
     | AllPresent
     | Save
-    | Saved (Result Api.Failure Attendance.Saved)
+    | Saved (KlarApi.Reply Attendance.Saved)
     | Dismiss
-    | GotTheirs (Result Api.Failure Register)
+    | GotTheirs (Result Remote.Problem Register)
     | ResolverMsg ConflictResolver.Msg
     | ApplyConflict (List ( Int, Maybe String ))
     | TakeTheirs
@@ -84,13 +84,13 @@ init context nonce id =
       , busy = False
       , sent = []
       , failure = Nothing
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , load context id GotRegister
     )
 
 
-load : Context -> Int -> (Result Api.Failure Register -> Msg) -> Cmd Msg
+load : Context -> Int -> (Result Remote.Problem Register -> Msg) -> Cmd Msg
 load context id toMsg =
     Ui.get context.settings ("/api/lessons/" ++ String.fromInt id ++ "/register") Attendance.registerDecoder toMsg
 
@@ -326,7 +326,7 @@ step context msg model =
                 ( open, Cmd.none, NoEffect )
 
         GotTheirs (Err failure) ->
-            ( { model | busy = False, failure = Just (failureText locale failure) }, Cmd.none, unauthorized failure )
+            ( { model | busy = False, failure = Just (Api.reason locale failure) }, Cmd.none, Ui.ended (Err failure) )
 
         ResolverMsg inner ->
             let
@@ -353,10 +353,24 @@ step context msg model =
         TakeTheirs ->
             ( model.conflict |> Maybe.map (\theirs -> takeTheirs theirs model) |> Maybe.withDefault model, Cmd.none, NoEffect )
 
-        Saved (Ok saved) ->
+        Saved reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> taken context result { model | keys = keys })
+
+
+taken : Context -> Result Remote.Problem Attendance.Saved -> Model -> ( Model, Cmd Msg, Effect )
+taken context result model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+    in
+    case result of
+        Ok saved ->
             let
                 done =
-                    { model | rows = model.sent, base = model.sent, busy = False, dirty = False, taken = True, version = saved.version, keys = Api.settleKey (Ok saved) model.keys }
+                    { model | rows = model.sent, base = model.sent, busy = False, dirty = False, taken = True, version = saved.version }
             in
             ( { done | grid = Grid.accept (attributes settings done) done.grid }
             , Cmd.none
@@ -372,17 +386,13 @@ step context msg model =
                 )
             )
 
-        Saved (Err failure) ->
-            let
-                settled =
-                    { model | busy = False, keys = Api.settleKey (Err failure) model.keys }
-            in
-            if failure.status == 409 && failure.code == "conflict" then
+        Err failure ->
+            if KlarApi.code failure == "conflict" then
                 -- someone else saved the list first: read theirs, and let the person choose
-                ( { settled | busy = True }, load context model.id GotTheirs, NoEffect )
+                ( model, load context model.id GotTheirs, NoEffect )
 
             else
-                ( { settled | failure = Just (failureText locale failure) }, Cmd.none, unauthorized failure )
+                ( { model | busy = False, failure = Just (Api.reason locale failure) }, Cmd.none, Ui.ended result )
 
 
 startSave : Context -> Model -> ( Model, Cmd Msg, Effect )
@@ -392,21 +402,18 @@ startSave context model =
             rows =
                 merged context.settings model
 
-            ( key, keys ) =
-                Api.takeKey model.keys
+            ( keys, sending ) =
+                Api.write
+                    { language = Context.language context.settings
+                    , method = "PUT"
+                    , path = "/api/lessons/" ++ String.fromInt model.id ++ "/register"
+                    , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "marks", Encode.list Register.encodeRow rows ) ])
+                    , decoder = Attendance.savedDecoder
+                    , toMsg = Saved
+                    }
+                    model.keys
         in
-        ( { model | busy = True, sent = rows, failure = Nothing, keys = keys }
-        , Api.request
-            { language = Context.language context.settings
-            , method = "PUT"
-            , path = "/api/lessons/" ++ String.fromInt model.id ++ "/register"
-            , key = key
-            , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "marks", Encode.list Register.encodeRow rows ) ])
-            , decoder = Attendance.savedDecoder
-            , toMsg = Saved
-            }
-        , NoEffect
-        )
+        ( { model | busy = True, sent = rows, failure = Nothing, keys = keys }, sending, NoEffect )
 
     else
         ( model, Cmd.none, NoEffect )
@@ -432,24 +439,6 @@ takeTheirs theirs model =
 conflictEntries : Settings.Settings -> Model -> Register -> List Conflict.Entry
 conflictEntries settings model theirs =
     Conflict.entries (Settings.locale settings) { base = model.base, yours = merged settings model, theirs = theirs.rows }
-
-
-failureText : Locale -> Api.Failure -> String
-failureText locale failure =
-    if String.isEmpty failure.message then
-        text locale "Kunne ikke lagre." "Could not save."
-
-    else
-        Api.reason locale failure
-
-
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
 
 
 

@@ -6,7 +6,7 @@ the file when the columns are chosen (`imports.create`); the plan stays there as
 another person can finish it from its own page.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Import as Import exposing (Plan, Row)
 import Api.Records exposing (Outcome)
 import Api.Sourcing exposing (money)
@@ -17,6 +17,7 @@ import File
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.FileDrop as FileDrop
@@ -37,6 +38,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Route
 import Task
+import Wish exposing (Wish)
 
 
 type Step
@@ -89,7 +91,7 @@ fields =
 -}
 type Check
     = Waiting
-    | Refused Failure
+    | Refused Remote.Problem
     | Ready Plan
 
 
@@ -99,9 +101,9 @@ type alias Model =
     , rows : Table.State Int
     , wrong : Table.State Int
     , busy : Bool
-    , failure : Maybe Failure
+    , failure : Maybe Remote.Problem
     , key : String
-    , sequence : Int
+    , wish : Wish
     }
 
 
@@ -111,10 +113,10 @@ type Msg
     | Next
     | Back
     | Retry
-    | Prepared (Result Failure Outcome)
-    | GotPlan Bool (Result Failure Plan)
-    | Excluded (Result Failure Outcome)
-    | Committed (Result Failure Outcome)
+    | Prepared (Result Remote.Problem Outcome)
+    | GotPlan Bool (Result Remote.Problem Plan)
+    | Excluded (Result Remote.Problem Outcome)
+    | Committed (Result Remote.Problem Outcome)
     | Dropped
     | RowsMsg Table.Msg
     | WrongMsg Table.Msg
@@ -122,7 +124,7 @@ type Msg
 
 type Exit
     = Done String
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 init : String -> Model
@@ -134,7 +136,7 @@ init key =
     , busy = False
     , failure = Nothing
     , key = key
-    , sequence = 0
+    , wish = Wish.first
     }
 
 
@@ -195,7 +197,7 @@ update ctx scope msg model =
             prepare scope model
 
         Prepared (Ok outcome) ->
-            ( { model | sequence = model.sequence + 1 }, Import.get scope outcome.record (GotPlan False), Nothing )
+            ( { model | wish = Wish.next model.wish }, Import.get scope outcome.record (GotPlan False), Nothing )
 
         Prepared (Err failure) ->
             ( refused failure model, Cmd.none, unauthenticated failure )
@@ -215,7 +217,7 @@ update ctx scope msg model =
             ( refused failure model, Cmd.none, unauthenticated failure )
 
         Excluded (Ok outcome) ->
-            ( { model | sequence = model.sequence + 1 }, Import.get scope outcome.record (GotPlan True), Nothing )
+            ( { model | wish = Wish.next model.wish }, Import.get scope outcome.record (GotPlan True), Nothing )
 
         Excluded (Err failure) ->
             ( failed failure model, Cmd.none, unauthenticated failure )
@@ -313,7 +315,7 @@ step ctx model =
     Form.advance form model.form |> (\moved -> ( { model | form = moved.state, failure = Nothing }, Cmd.map FormMsg moved.cmd, Nothing ))
 
 
-command : (String -> String) -> Model -> Plan -> String -> List ( String, String ) -> (Result Failure Outcome -> Msg) -> ( Model, Cmd Msg, Maybe Exit )
+command : (String -> String) -> Model -> Plan -> String -> List ( String, String ) -> (Result Remote.Problem Outcome -> Msg) -> ( Model, Cmd Msg, Maybe Exit )
 command scope model plan action values toMsg =
     ( { model | busy = True, failure = Nothing }
     , Import.send scope { key = keyOf model, id = plan.id, revision = plan.revision, action = action, fields = values } toMsg
@@ -360,32 +362,17 @@ dropOld scope model =
 
 keyOf : Model -> String
 keyOf model =
-    model.key ++ "-" ++ String.fromInt model.sequence
+    model.key ++ "-" ++ Wish.number model.wish
 
 
-{-| A lost answer keeps the command id, so the next try sends the same command; every answer takes a new one.
--}
-after : Failure -> Model -> Model
-after failure model =
-    { model
-        | busy = False
-        , sequence =
-            if failure.status == 0 then
-                model.sequence
-
-            else
-                model.sequence + 1
-    }
-
-
-refused : Failure -> Model -> Model
+refused : Remote.Problem -> Model -> Model
 refused failure model =
-    after failure { model | check = Refused failure }
+    { model | busy = False, check = Refused failure }
 
 
-failed : Failure -> Model -> Model
+failed : Remote.Problem -> Model -> Model
 failed failure model =
-    after failure { model | failure = Just failure }
+    { model | busy = False, failure = Just failure }
 
 
 leftOut : Model -> Plan -> List Int
@@ -393,9 +380,9 @@ leftOut model plan =
     plan.rows |> List.filter (\r -> not (Table.isSelected Ids.int r.row model.rows)) |> List.map .row
 
 
-unauthenticated : Failure -> Maybe Exit
+unauthenticated : Remote.Problem -> Maybe Exit
 unauthenticated failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         Just (Unauthenticated failure)
 
     else
@@ -539,7 +526,7 @@ checkStep ctx toMsg model =
         Refused failure ->
             let
                 rows =
-                    Import.rowProblems failure.fields
+                    Import.rowProblems (KlarApi.fields failure)
             in
             if List.isEmpty rows then
                 Alert.view
@@ -547,14 +534,14 @@ checkStep ctx toMsg model =
                     , Alert.id "import-refused"
                     , Alert.settings settings
                     , Alert.actions
-                        (if failure.status == 422 then
+                        (if Remote.kind failure == Remote.validation then
                             []
 
                          else
                             [ Button.view [ Button.secondary, Button.id "import-retry", Button.onClick (toMsg Retry), Button.settings settings ] (T.tryAgain locale) ]
                         )
                     ]
-                    (Dict.values failure.fields |> (\texts -> String.join " " (Api.message locale failure :: List.filter ((/=) (Api.message locale failure)) texts)))
+                    (Dict.values (KlarApi.fields failure) |> (\texts -> String.join " " (Api.message locale failure :: List.filter ((/=) (Api.message locale failure)) texts)))
 
             else
                 Layout.stack [ Layout.gap 4 ]

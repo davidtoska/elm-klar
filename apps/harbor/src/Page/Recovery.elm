@@ -4,7 +4,7 @@ module Page.Recovery exposing (Env, Model, Msg, Out(..), enter, init, isDirty, l
 suggestions to reject, and the approvals of a proposed later day. Everything is worked out by the server.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Allocation
 import Api.Records exposing (Outcome)
 import Api.Recovery as Recovery exposing (Line, Option, Plan)
@@ -40,6 +40,7 @@ import Klar.Theme as Theme
 import Page.Approval as Approval
 import Route
 import Url.Builder
+import Wish exposing (Wish)
 
 
 type alias Env =
@@ -52,25 +53,26 @@ type alias Model =
     , review : Review.State
     , saving : Maybe String
     , problem : Maybe String
-    , sequence : Int
+    , wish : Wish
     , change : Dialog.Model
+    , proposed : String
     }
 
 
 type Msg
-    = Reply String (Result Failure Plan)
+    = Reply String (Result Remote.Problem Plan)
     | Again
     | LineMsg (Select.Msg String)
     | ReviewMsg Review.Msg
     | Decide (List (Review.Decision String))
-    | Decided String (Result Failure Outcome)
+    | Decided String (Result Remote.Problem Outcome)
     | Propose Line Option
     | ChangeMsg Dialog.Msg
 
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 
@@ -119,12 +121,12 @@ changeView v =
 
 
 changeSend : Env -> Plan -> Dialog.Command Values
-changeSend env plan key values =
+changeSend env plan sent values =
     Api.Allocation.send env.scope
-        { key = key
+        { key = sent.key
         , kind = "orders"
         , id = plan.id
-        , revision = plan.revision
+        , revision = sent.revision
         , action = "change"
         , fields = [ ( "line", plan.line ), ( "quantity", String.fromInt (round values.quantity) ), ( "due", Date.toIso values.due ), ( "reason", values.reason ) ]
         }
@@ -141,8 +143,9 @@ init =
     , review = Review.init "recovery-review"
     , saving = Nothing
     , problem = Nothing
-    , sequence = 0
+    , wish = Wish.first
     , change = Dialog.init "change-dialog" changeForm
+    , proposed = ""
     }
 
 
@@ -155,7 +158,7 @@ isDirty model =
 -}
 leave : Model -> Model
 leave model =
-    { model | review = Review.reset model.review, problem = Nothing, change = Dialog.reset model.change }
+    { model | review = Review.reset model.review, problem = Nothing, change = Dialog.reset model.change, wish = Wish.next model.wish }
 
 
 enter : Env -> Model -> ( Model, Cmd Msg, Out )
@@ -222,7 +225,7 @@ update env msg model =
                             )
 
                     Err failure ->
-                        ( { model | plan = Remote.settle model.plan (Err (Api.failureProblem failure)) }, Cmd.none, signedOut failure )
+                        ( { model | plan = Remote.settle model.plan (Err failure) }, Cmd.none, signedOut failure )
 
         Again ->
             ( { model | plan = Remote.refresh model.plan }, load env (chosen model), Stay )
@@ -239,7 +242,7 @@ update env msg model =
                 ( next, Cmd.map LineMsg cmd, Stay )
 
             else
-                ( { next | plan = Remote.refresh model.plan, review = Review.reset model.review, problem = Nothing }
+                ( { next | plan = Remote.refresh model.plan, review = Review.reset model.review, problem = Nothing, wish = Wish.next model.wish }
                 , Cmd.batch [ Cmd.map LineMsg cmd, load env (chosen next) ]
                 , Stay
                 )
@@ -251,12 +254,15 @@ update env msg model =
             case Remote.toMaybe model.plan of
                 Just plan ->
                     let
+                        ( wish, press ) =
+                            Wish.begin plan.id plan.revision model.wish
+
                         key =
-                            String.join "-" [ env.seed, "recovery", String.fromInt model.sequence ]
+                            String.join "-" [ env.seed, "recovery", press.number ]
                     in
-                    ( { model | saving = Just key, problem = Nothing }
+                    ( { model | wish = wish, saving = Just key, problem = Nothing }
                     , Api.Allocation.send env.scope
-                        { key = key, kind = "orders", id = plan.id, revision = plan.revision, action = "review-recovery", fields = [ ( "decisions", E.encode 0 (E.list decision decisions) ) ] }
+                        { key = key, kind = "orders", id = plan.id, revision = press.revision, action = "review-recovery", fields = [ ( "decisions", E.encode 0 (E.list decision decisions) ) ] }
                         (Decided key)
                     , Stay
                     )
@@ -271,34 +277,28 @@ update env msg model =
             else
                 case result of
                     Ok _ ->
-                        ( { model | saving = Nothing, sequence = model.sequence + 1, review = Review.reset model.review, plan = Remote.refresh model.plan }, load env (chosen model), Stay )
+                        ( { model | saving = Nothing, wish = Wish.next model.wish, review = Review.reset model.review, plan = Remote.refresh model.plan }, load env (chosen model), Stay )
 
                     Err failure ->
                         ( { model
                             | saving = Nothing
                             , problem = Just (Api.message env.locale failure)
-                            , sequence =
-                                -- A lost answer keeps the command id.
-                                if failure.status == 0 then
-                                    model.sequence
-
-                                else
-                                    model.sequence + 1
+                            , wish = Wish.settle (Err failure) model.wish
                           }
                         , Cmd.none
                         , signedOut failure
                         )
 
-        Propose _ option ->
+        Propose line option ->
             Dialog.open ("propose-" ++ option.id) (changeStart env.locale option) model.change
-                |> (\( change, cmd ) -> ( { model | change = change }, Cmd.map ChangeMsg cmd, Stay ))
+                |> (\( change, cmd ) -> ( { model | change = change, proposed = line.id }, Cmd.map ChangeMsg cmd, Stay ))
 
         ChangeMsg inner ->
             case Remote.toMaybe model.plan of
                 Just plan ->
                     let
                         ( change, cmd, out ) =
-                            Dialog.update { locale = env.locale, form = changeForm, seed = env.seed, done = T.sent env.locale, send = changeSend env plan } inner model.change
+                            Dialog.update { locale = env.locale, form = changeForm, seed = env.seed, done = T.sent env.locale, record = plan.id, revision = plan.revision, send = changeSend env { plan | line = model.proposed } } inner model.change
 
                         next =
                             { model | change = change }
@@ -317,9 +317,9 @@ update env msg model =
                     ( model, Cmd.none, Stay )
 
 
-signedOut : Failure -> Out
+signedOut : Remote.Problem -> Out
 signedOut failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         SignedOut failure
 
     else

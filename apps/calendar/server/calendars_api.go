@@ -81,6 +81,10 @@ func subscribeRoute(listed bool) handler {
 		if !listed && cal.ID == me.Email {
 			return nil, newProblem(409, "ownCalendar", c.say("ownCalendarStays"))
 		}
+		if entry := d.prefsOf(me)[cal.ID]; entry != nil && (entry["hidden"] == true) != listed {
+			c.unchanged()
+			return object{"item": calendarItem(c, d, cal, me)}, nil
+		}
 		d.listEntry(cal, me)
 		d.prefsOf(me)[cal.ID]["hidden"] = !listed
 		if err = saveState(c.tx, d); err != nil {

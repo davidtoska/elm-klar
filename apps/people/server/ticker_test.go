@@ -50,7 +50,7 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 	if n := count(s.db, `SELECT COUNT(*) FROM klar_sessions`); n != 0 {
 		t.Errorf("%d short sessions of the ticker were left behind", n)
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM notifications`); n == 0 {
+	if n := count(s.db, `SELECT COUNT(*) FROM `+allNotices); n == 0 {
 		t.Error("the ticker made no notification")
 	}
 }
@@ -114,6 +114,9 @@ func TestNotificationsReadAndDismiss(t *testing.T) {
 	s, r := setup(t)
 	me := myEmployeeID(t, r.employee)
 	now := s.stamp()
+	if _, err := s.db.Exec(`DELETE FROM klar_notifications`); err != nil { // those of the seed
+		t.Fatal(err)
+	}
 	for i := 0; i < 3; i++ {
 		if err := notify(s.db, me, "leave.approved", map[string]any{"type": "vacation", "startDate": "2027-01-11", "endDate": "2027-01-15", "by": "Henrik Solberg"}, "leave", int64(i+1), now); err != nil {
 			t.Fatal(err)
@@ -127,7 +130,7 @@ func TestNotificationsReadAndDismiss(t *testing.T) {
 	if got.status != 200 || len(list) != 3 || got.body["unread"].(float64) != 3 {
 		t.Fatalf("list: %d %s", got.status, got.raw)
 	}
-	if list[0]["entityId"].(float64) != 3 || list[0]["read"] != false {
+	if list[0]["entityId"].(float64) != 3 || list[0]["unread"] != true {
 		t.Fatalf("newest first and unread: %v", list[0])
 	}
 	if list[0]["params"].(map[string]any)["by"] != "Henrik Solberg" {
@@ -141,28 +144,31 @@ func TestNotificationsReadAndDismiss(t *testing.T) {
 		t.Fatalf("the read state is not kept: %s", again.raw)
 	}
 	// somebody else's number does nothing
-	other := int64(count(s.db, `SELECT MAX(id) FROM notifications WHERE employee_id=?`, me+1))
+	other := int64(count(s.db, `SELECT MAX(n.id) FROM klar_notifications n JOIN users u ON u.id=n.user_id WHERE u.employee_id=?`, me+1))
 	if rd := r.employee.write("POST", "/api/notifications/read", map[string]any{"ids": []int64{other}}); rd.status != 200 {
 		t.Fatalf("read a stranger's: %d", rd.status)
 	}
-	if count(s.db, `SELECT COUNT(*) FROM notifications WHERE id=? AND read_at IS NOT NULL`, other) != 0 {
-		t.Error("a person marked another person's notification read")
+	if d := r.employee.write("POST", "/api/notifications/dismiss", map[string]any{"ids": []int64{other}}); d.status != 200 || len(items(d)) != 3 {
+		t.Errorf("dismiss a stranger's: %d %s", d.status, d.raw)
 	}
-	if d := r.employee.write("POST", fmt.Sprintf("/api/notifications/%d/dismiss", other), map[string]any{}); d.status != 404 {
-		t.Errorf("dismiss a stranger's: %d", d.status)
+	if other == 0 || count(s.db, `SELECT COUNT(*) FROM klar_notifications WHERE id=? AND read_at IS NULL AND dismissed_at IS NULL`, other) != 1 {
+		t.Error("a person marked another person's notification")
 	}
 	newest := int64(list[0]["id"].(float64))
-	if d := r.employee.write("POST", fmt.Sprintf("/api/notifications/%d/dismiss", newest), map[string]any{}); d.status != 200 || d.body["unread"].(float64) != 1 {
+	if d := r.employee.write("POST", "/api/notifications/dismiss", map[string]any{"ids": []int64{newest}}); d.status != 200 || d.body["unread"].(float64) != 1 {
 		t.Fatalf("dismiss: %d %s", d.status, d.raw)
 	}
 	if after := items(r.employee.get("/api/notifications")); len(after) != 2 {
 		t.Errorf("a dismissed notification is still listed: %d", len(after))
 	}
-	if rd := r.employee.write("POST", "/api/notifications/read", map[string]any{"all": true}); rd.body["unread"].(float64) != 0 {
+	if rd := r.employee.write("POST", "/api/notifications/read", map[string]any{"ids": []any{list[1]["id"], list[2]["id"]}}); rd.body["unread"].(float64) != 0 {
 		t.Errorf("read all: %s", rd.raw)
 	}
 	if feed := r.employee.get("/api/changes"); feed.body["unread"].(float64) != 0 {
 		t.Errorf("the feed's unread count: %s", feed.raw)
+	}
+	if n := count(s.db, `SELECT COUNT(*) FROM klar_audit WHERE action='request.write'`); n != 0 {
+		t.Errorf("%d audit rows for the bell", n)
 	}
 }
 
@@ -178,37 +184,40 @@ func TestRollForwardNotifications(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT manager_id FROM employees WHERE id=31`).Scan(&boss); err != nil || boss == 0 {
 		t.Skip("person 31 has no manager in this seed")
 	}
-	before := count(s.db, `SELECT COUNT(*) FROM notifications`)
+	before := count(s.db, `SELECT COUNT(*) FROM `+allNotices)
 	if err := rollForward(s.db, "2026-12-04", "2026-12-04T08:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=30 AND kind='work.anniversary' AND params LIKE '%"years":6%'`); got != 1 {
+	if got := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=30 AND kind='work.anniversary' AND params LIKE '%"years":6%'`); got != 1 {
 		t.Errorf("anniversary notices for person 30: %d", got)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='probation.ends' AND entity_id=31`, boss); got != 1 {
+	if got := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='probation.ends' AND entity_id=31`, boss); got != 1 {
 		t.Errorf("probation notices for the manager: %d", got)
 	}
 	// a second roll to the same day writes nothing more
-	mid := count(s.db, `SELECT COUNT(*) FROM notifications`)
+	mid := count(s.db, `SELECT COUNT(*) FROM `+allNotices)
 	if mid <= before {
 		t.Fatalf("no notification was written")
 	}
 	if err := rollForward(s.db, "2026-12-04", "2026-12-04T09:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM notifications`); got != mid {
+	if got := count(s.db, `SELECT COUNT(*) FROM `+allNotices); got != mid {
 		t.Errorf("a second roll wrote %d more", got-mid)
 	}
 }
 
 func TestSeedHasNotifications(t *testing.T) {
 	s, _ := newTestServer(t, smallSeed.employees)
-	total := count(s.db, `SELECT COUNT(*) FROM notifications`)
-	unread := count(s.db, `SELECT COUNT(*) FROM notifications WHERE read_at IS NULL`)
+	total := count(s.db, `SELECT COUNT(*) FROM `+allNotices)
+	unread := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE read_at IS NULL`)
 	if total < 10 || unread == 0 || unread == total {
 		t.Fatalf("the small seed has %d notifications, %d unread", total, unread)
 	}
-	if bad := count(s.db, `SELECT COUNT(*) FROM notifications WHERE kind='leave.waiting' AND employee_id NOT IN (SELECT manager_id FROM employees WHERE manager_id IS NOT NULL)`); bad != 0 {
+	if late := count(s.db, `SELECT COUNT(*) FROM klar_notifications a JOIN klar_notifications b ON b.user_id=a.user_id AND b.id>a.id WHERE b.at<a.at`); late != 0 {
+		t.Errorf("%d notices are older than the one before", late)
+	}
+	if bad := count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE kind='leave.waiting' AND employee_id NOT IN (SELECT manager_id FROM employees WHERE manager_id IS NOT NULL)`); bad != 0 {
 		t.Errorf("%d waiting notices go to someone who manages nobody", bad)
 	}
 }

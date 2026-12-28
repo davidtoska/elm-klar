@@ -17,10 +17,9 @@ import Html.Attributes as Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
-import Klar.Badge as Badge
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -29,7 +28,6 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
-import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -38,7 +36,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.RolloutParts as Parts
-import Time
+import Transport
 import Ui
 
 
@@ -67,22 +65,22 @@ type alias Model =
     , variation : String
     , errors : Dict String String
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List Rollout))
+    = Got (Result Remote.Problem (List Rollout))
     | Retry
     | BoardMsg Kanban.Msg
-    | Moved Int (Result Api.Failure Rollout)
+    | Moved Int (KlarApi.Reply Rollout)
     | RetryMove Int
     | Open Int
-    | GotDetail Int (Result Api.Failure Detail)
+    | GotDetail Int (Result Remote.Problem Detail)
     | DrawerMsg Drawer.Msg
     | CloseDrawer
     | Act String
-    | Acted String (Result Api.Failure Rollout)
+    | Acted String (KlarApi.Reply Rollout)
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmRollback
@@ -94,7 +92,7 @@ type Msg
     | EnvMsg (Select.Msg String)
     | VariationInput String
     | Create
-    | Created (Result Api.Failure Rollout)
+    | Created (KlarApi.Reply Rollout)
 
 
 cardIds : Ids.Ids Int
@@ -129,7 +127,7 @@ init =
     , variation = "on"
     , errors = Dict.empty
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -153,29 +151,21 @@ labelled locale columns =
 
 fetch : Context -> Cmd Msg
 fetch context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/rollouts"
-        , key = ""
-        , body = Nothing
-        , decoder = Rollouts.listDecoder
-        , toMsg = Got
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/rollouts" Rollouts.listDecoder) Got
 
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
 enter context model =
-    ( { model | data = Remote.refresh model.data, keys = Api.initKeys }, fetch context, [] )
+    ( { model | data = Remote.refresh model.data, keys = KlarApi.keys "" }, fetch context, [] )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 replace : Rollout -> List Rollout -> List Rollout
@@ -190,23 +180,13 @@ replace next =
         )
 
 
-write : Context -> Model -> String -> Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> ( Model, Cmd Msg )
+write : Context -> Model -> String -> Encode.Value -> Decode.Decoder a -> (KlarApi.Reply a -> Msg) -> ( Model, Cmd Msg )
 write context model path body decoder toMsg =
     let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.write context { method = "POST", url = path, body = Just body } decoder model.keys
     in
-    ( { model | keys = keys }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = path
-        , key = key
-        , body = Just body
-        , decoder = decoder
-        , toMsg = toMsg
-        }
-    )
+    ( { model | keys = keys }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 answer : Decode.Decoder Rollout
@@ -226,15 +206,7 @@ versionBody rollout =
 
 fetchDetail : Context -> Int -> Cmd Msg
 fetchDetail context id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/rollouts/" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = Rollouts.detailDecoder
-        , toMsg = GotDetail id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/rollouts/" ++ String.fromInt id) Rollouts.detailDecoder) (GotDetail id)
 
 
 {-| Someone else moved the rollout first: the board and the drawer show it as it is now, and the next step carries its version.
@@ -298,7 +270,7 @@ update context msg model =
                     ( { model | data = Remote.settle model.data (Ok ()), items = items, columns = columnsOf items, pending = Nothing, moveSave = Remote.NotAsked }, Cmd.none, [] )
 
                 Err failure ->
-                    ( { model | data = Remote.settle model.data (Err (Api.toProblem failure)) }, Cmd.none, failed failure )
+                    ( { model | data = Remote.settle model.data (Err failure) }, Cmd.none, failed locale failure )
 
         Retry ->
             ( { model | data = Remote.refresh model.data }, fetch context, [] )
@@ -346,14 +318,17 @@ update context msg model =
                                         , []
                                         )
 
-        Moved round answered ->
+        Moved round reply ->
             if round /= model.round then
                 ( model, Cmd.none, [] )
 
             else
                 let
+                    ( keys, answered ) =
+                        KlarApi.settle reply model.keys
+
                     settled =
-                        { model | keys = Api.settleKey answered model.keys }
+                        { model | keys = keys }
                 in
                 case Parts.inLocalTime context answered of
                     Ok rollout ->
@@ -369,17 +344,17 @@ update context msg model =
                     Err failure ->
                         ( case Api.changedMeanwhile Rollouts.rolloutDecoder failure of
                             Just latest ->
-                                changedFirst latest { settled | notice = Just failure.message }
+                                changedFirst latest { settled | notice = Just (Api.message locale failure) }
 
                             Nothing ->
-                                { settled | columns = model.before, moveSave = Remote.settle model.moveSave (Err (Api.toProblem failure)) }
+                                { settled | columns = model.before, moveSave = Remote.settle model.moveSave (Err failure) }
                         , case model.pending of
                             Just change ->
                                 Cmd.map BoardMsg (Kanban.focusCard cardIds (Kanban.cardId change) model.board)
 
                             Nothing ->
                                 Cmd.none
-                        , if failure.status == 401 then
+                        , if KlarApi.sessionEnded failure then
                             [ SessionEnded ]
 
                           else
@@ -424,7 +399,7 @@ update context msg model =
                         ( { model | detail = Remote.settle model.detail (Ok detail), open = Just detail.rollout }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, failed failure )
+                        ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, failed locale failure )
 
         DrawerMsg inner ->
             let
@@ -453,10 +428,13 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Acted action answered ->
+        Acted action reply ->
             let
+                ( keys, answered ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey answered model.keys, acting = False }
+                    { model | keys = keys, acting = False }
             in
             case Parts.inLocalTime context answered of
                 Ok rollout ->
@@ -490,7 +468,7 @@ update context msg model =
                             in
                             ( changedFirst latest { asked | confirm = confirm }
                             , Cmd.batch [ fetchDetail context latest.id, Cmd.map ConfirmMsg confirmCmd ]
-                            , failed failure
+                            , failed locale failure
                                 ++ (if ConfirmDialog.isOpen confirm then
                                         []
 
@@ -501,12 +479,12 @@ update context msg model =
 
                         Nothing ->
                             ( asked
-                            , if failure.status == 409 then
+                            , if Remote.kind failure == Remote.conflict then
                                 fetch context
 
                               else
                                 Cmd.none
-                            , failed failure
+                            , failed locale failure
                             )
 
         AskRollback ->
@@ -533,7 +511,7 @@ update context msg model =
         OpenCreate ->
             Modal.open "rollout-new" model.dialog
                 |> (\( dialog, cmd ) ->
-                        ( { model | dialog = dialog, flagKey = "", variation = "on", errors = Dict.empty, busy = False }, Cmd.map DialogMsg cmd, [] )
+                        ( { model | dialog = dialog, flagKey = "", variation = "on", errors = Dict.empty, busy = False, keys = KlarApi.keys "" }, Cmd.map DialogMsg cmd, [] )
                    )
 
         DialogMsg inner ->
@@ -575,10 +553,13 @@ update context msg model =
                     Created
                     |> (\( next, cmd ) -> ( next, cmd, [] ))
 
-        Created result ->
+        Created reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Ok rollout ->
@@ -592,14 +573,14 @@ update context msg model =
                     ( { settled | dialog = dialog, items = items, columns = columnsOf items }, Cmd.map DialogMsg cmd, [] )
 
                 Err failure ->
-                    if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, Context.refused [ ( "flagKey", "rollout-flag" ), ( "variation", "rollout-variation" ) ] failure )
+                    if Remote.kind failure == Remote.validation then
+                        ( { settled | errors = KlarApi.fields failure }, Cmd.none, Context.refused locale [ ( "flagKey", "rollout-flag" ), ( "variation", "rollout-variation" ) ] failure )
 
-                    else if failure.status == 409 then
-                        ( { settled | errors = Dict.singleton "flagKey" failure.message }, Cmd.none, [ FocusOn "rollout-flag" ] )
+                    else if Remote.kind failure == Remote.conflict then
+                        ( { settled | errors = Dict.singleton "flagKey" (Api.message locale failure) }, Cmd.none, [ FocusOn "rollout-flag" ] )
 
                     else
-                        ( settled, Cmd.none, failed failure )
+                        ( settled, Cmd.none, failed locale failure )
 
 
 canWrite : Context -> Bool

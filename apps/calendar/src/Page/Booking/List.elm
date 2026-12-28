@@ -4,15 +4,15 @@ module Page.Booking.List exposing (Model, Msg, addressChanged, enter, init, upda
 closes its page at once; when the server says no, the switch goes back and says why where it stands.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Booking as Booking exposing (Page)
-import Api.Write as Write
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy.Booking as Copy
 import Copy.Events
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -31,7 +31,6 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Links
 import Route
-import WriteKey
 
 
 {-| A switch that is on its way, or was refused.
@@ -44,7 +43,7 @@ type Turning
 type alias Model =
     { list : ServerList.State String Page
     , turning : Dict String Turning
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
@@ -53,12 +52,12 @@ type Msg
     | GotRows ServerList.Request (Result Problem (ServerList.Answer Page))
     | Refresh
     | Turn Page Bool
-    | Turned String (Result Failure Page)
+    | Turned String (KlarApi.Reply Page)
 
 
-init : Model
-init =
-    { list = (ServerList.init "booking-pages" []).state, turning = Dict.empty, keys = WriteKey.init "booking-switch" }
+init : String -> Model
+init seed =
+    { list = (ServerList.init "booking-pages" []).state, turning = Dict.empty, keys = KlarApi.keys (seed ++ "-booking-switch") }
 
 
 seesAll : Context -> Bool
@@ -172,31 +171,33 @@ update ctx key msg model =
         Turn page on ->
             let
                 ( keys, cmd ) =
-                    Write.send ctx.now (Turned page.id) (Booking.setActive on page) model.keys
+                    Api.write (Booking.setActive on page) (Turned page.id) model.keys
             in
             ( { model | keys = keys, turning = Dict.insert page.id (Turning on) model.turning }, cmd, [] )
 
-        Turned id (Ok page) ->
-            ( { model
-                | keys = WriteKey.confirm model.keys
-                , turning = Dict.remove id model.turning
-                , list = ServerList.mapRows (replace page) model.list
-              }
-            , Cmd.none
-            , [ Notify Theme.Success (Copy.turned l page.active page.title) ]
-            )
+        Turned id reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok page ) ->
+                    ( { model
+                        | keys = keys
+                        , turning = Dict.remove id model.turning
+                        , list = ServerList.mapRows (replace page) model.list
+                      }
+                    , Cmd.none
+                    , [ Notify Theme.Success (Copy.turned l page.active page.title) ]
+                    )
 
-        Turned id (Err failure) ->
-            if failure.status == 401 then
-                ( { model | turning = Dict.remove id model.turning }, Cmd.none, [ SessionLost ] )
+                ( keys, Err failure ) ->
+                    if KlarApi.sessionEnded failure then
+                        ( { model | turning = Dict.remove id model.turning }, Cmd.none, [ SessionLost ] )
 
-            else
-                -- The rows are read again: another window may have changed the page (409).
-                follow ctx
-                    key
-                    { model | keys = WriteKey.confirm model.keys, turning = Dict.insert id (Refused (Api.message l (Api.toProblem failure))) model.turning }
-                    (ServerList.refresh model.list)
-                    |> quiet
+                    else
+                        -- The rows are read again: another window may have changed the page (409).
+                        follow ctx
+                            key
+                            { model | keys = keys, turning = Dict.insert id (Refused (Api.message l failure)) model.turning }
+                            (ServerList.refresh model.list)
+                            |> quiet
 
 
 replace : Page -> Page -> Page

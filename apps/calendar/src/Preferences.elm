@@ -3,44 +3,42 @@ module Preferences exposing (Config, Model, adopt, choose, init, initialSettings
 {-| Keeping the person's choice of language, mode and density: on screen (`Settings`), in
 `localStorage` through the port of `Main` (so the sign-in page already has it) and on the
 server (so a new sign-in has it). One save at a time: the server may handle two requests
-in either order, so the newest choice goes out when the one in flight is answered. Each
-save has a key that is kept until the server answers.
+in either order, so the newest choice goes out when the one in flight is answered. A save
+says the whole choice, so each goes out as a new write.
 -}
 
 import Api
 import Copy.Search as Copy
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
-import Time
-import WriteKey
 
 
 type alias Model =
-    { key : WriteKey.State
+    { keys : KlarApi.Keys
     , saving : Bool
     , dirty : Bool
     , touched : Bool
     }
 
 
-{-| What the shell gives: the port that keeps a copy, the clock, whether anyone is
+{-| What the shell gives: the port that keeps a copy, whether anyone is
 signed in, and how the answer of a save is told.
 -}
 type alias Config msg =
     { save : String -> Cmd msg
-    , now : Time.Posix
     , signedIn : Bool
-    , toMsg : Result Api.Failure () -> msg
+    , toMsg : KlarApi.Reply () -> msg
     }
 
 
 init : String -> Model
 init seed =
-    { key = WriteKey.init ("prefs-" ++ seed), saving = False, dirty = False, touched = False }
+    { keys = KlarApi.keys (seed ++ "-preferences"), saving = False, dirty = False, touched = False }
 
 
 {-| The kept choices win over the browser's language; text that is not JSON keeps the base.
@@ -98,15 +96,10 @@ send : Config msg -> Settings -> Model -> ( Model, Cmd msg )
 send config settings model =
     if config.signedIn then
         let
-            preferences =
-                Settings.encodePreferences settings
-
-            ( key, writeKey ) =
-                WriteKey.for "api/preferences" preferences (WriteKey.start (Time.posixToMillis config.now) model.key)
+            ( keys, cmd ) =
+                Api.writeAnew (Api.putPreferences (Settings.encodePreferences settings)) config.toMsg model.keys
         in
-        ( { model | key = key, saving = True, dirty = False }
-        , Api.putPreferences writeKey preferences config.toMsg
-        )
+        ( { model | keys = keys, saving = True, dirty = False }, cmd )
 
     else
         ( model, Cmd.none )
@@ -114,21 +107,11 @@ send config settings model =
 
 {-| The server answered; a newer choice that waited goes out now.
 -}
-saved : Config msg -> Settings -> Result Api.Failure () -> Model -> ( Model, Cmd msg )
-saved config settings result model =
+saved : Config msg -> Settings -> KlarApi.Reply () -> Model -> ( Model, Cmd msg )
+saved config settings reply model =
     let
         next =
-            case result of
-                Err failure ->
-                    -- A refused value is not sent again; a lost answer keeps its key for the next try.
-                    if failure.status == 0 || failure.status == -1 then
-                        { model | saving = False }
-
-                    else
-                        { model | saving = False, key = WriteKey.confirm model.key }
-
-                Ok () ->
-                    { model | saving = False, key = WriteKey.confirm model.key }
+            { model | saving = False, keys = Tuple.first (KlarApi.settle reply model.keys) }
     in
     if next.dirty then
         send config settings next

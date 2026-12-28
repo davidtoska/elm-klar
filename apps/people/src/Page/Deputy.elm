@@ -7,7 +7,7 @@ checks the person (they must lead a team or work in HR) and the dates; what it r
 lands on the field.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Calendar as Calendar exposing (Delegation)
 import Api.Employee exposing (EmployeeOption)
 import Context exposing (Context, Out(..))
@@ -17,6 +17,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -31,6 +32,10 @@ import Ui
 import Url.Builder
 
 
+{-| `saveKeys` are the keys of the form. They are new when a deputy that was on the list is gone from it
+(`deputiesRead`): the same person and period is then a new wish, and no longer the save that got no answer.
+`keys` are the ones of the other writes, and what those are taken from.
+-}
 type alias Model =
     { deputies : Remote (List Delegation)
     , person : Select.State String
@@ -38,19 +43,20 @@ type alias Model =
     , range : DateRangePicker.State
     , saving : Bool
     , errors : Dict String String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , saveKeys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDeputies (Result Failure (List Delegation))
-    | GotOptions String (Result Failure (List EmployeeOption))
+    = GotDeputies (Result Remote.Problem (List Delegation))
+    | GotOptions String (Result Remote.Problem (List EmployeeOption))
     | PersonMsg (Select.Msg String)
     | RangeMsg DateRangePicker.Msg
     | Save
-    | Saved (Result Failure Delegation)
+    | Saved (KlarApi.Reply Delegation)
     | End Int
-    | Ended (Result Failure ())
+    | Ended (KlarApi.Reply ())
     | NoOp
 
 
@@ -69,7 +75,8 @@ init ctx =
       , range = DateRangePicker.init "deputy-range"
       , saving = False
       , errors = Dict.empty
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "deputy"
+      , saveKeys = Context.keys ctx "deputy-new"
       }
     , Cmd.batch [ loadDeputies ctx, searchOptions ctx "" ]
     )
@@ -92,11 +99,11 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         GotDeputies result ->
-            ( { model | deputies = Ui.settle model.deputies result }, Cmd.none, ended result )
+            ( deputiesRead result model, Cmd.none, ended result )
 
         GotOptions text result ->
             if text == Select.query model.person then
-                ( { model | options = Ui.settle model.options (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }, Cmd.none, ended result )
+                ( { model | options = Remote.settle model.options (Result.map (List.map (\o -> Select.option (String.fromInt o.id) (o.name ++ " · " ++ o.number))) result) }, Cmd.none, ended result )
 
             else
                 ( model, Cmd.none, [] )
@@ -133,13 +140,14 @@ update ctx msg model =
                             body =
                                 E.object [ ( "delegateId", E.int person ), ( "fromDate", E.string (Date.toIso from) ), ( "toDate", E.string (Date.toIso to) ) ]
 
-                            ( key, writes ) =
-                                Api.keyFor ctx.keySeed "deputy" body model.writes
+                            ( saveKeys, cmd ) =
+                                Api.write (Ui.lang ctx)
+                                    { method = "POST", url = "/api/delegations", body = Just body }
+                                    Calendar.delegationDecoder
+                                    Saved
+                                    model.saveKeys
                         in
-                        ( { model | saving = True, writes = writes, errors = Dict.empty }
-                        , Api.send (Ui.lang ctx) "POST" "/api/delegations" key body Calendar.delegationDecoder Saved
-                        , []
-                        )
+                        ( { model | saving = True, saveKeys = saveKeys, errors = Dict.empty }, cmd, [] )
 
                 _ ->
                     let
@@ -157,47 +165,97 @@ update ctx msg model =
                     in
                     ( { model | errors = errors }, toField errors, [] )
 
-        Saved (Ok _) ->
-            ( { model | saving = False, writes = Api.settleWrite (Ok ()) model.writes, person = Select.clear model.person, range = DateRangePicker.clear model.range, deputies = Remote.refresh model.deputies }
-            , loadDeputies ctx
-            , [ Notify Theme.Success (Ui.pick ctx "Stedfortrederen er lagret." "The deputy is saved.") ]
-            )
+        Saved reply ->
+            case KlarApi.settle reply model.saveKeys of
+                ( saveKeys, Ok _ ) ->
+                    ( { model | saving = False, saveKeys = saveKeys, person = Select.clear model.person, range = DateRangePicker.clear model.range, deputies = Remote.refresh model.deputies }
+                    , loadDeputies ctx
+                    , [ Notify Theme.Success (Ui.pick ctx "Stedfortrederen er lagret." "The deputy is saved.") ]
+                    )
 
-        Saved (Err failure) ->
-            ( { model | saving = False, writes = Api.settleWrite (Err failure) model.writes, errors = failure.fields }
-            , toField failure.fields
-            , if failure.status == 401 then
-                [ SessionEnded ]
+                ( saveKeys, Err problem ) ->
+                    let
+                        fields =
+                            KlarApi.fields problem
+                    in
+                    ( { model | saving = False, saveKeys = saveKeys, errors = fields }
+                    , if KlarApi.sessionEnded problem || not (Dict.isEmpty fields) then
+                        toField fields
 
-              else if Dict.isEmpty failure.fields then
-                [ Notify Theme.Danger failure.message ]
+                      else
+                        -- it may be saved all the same
+                        loadDeputies ctx
+                    , if KlarApi.sessionEnded problem then
+                        [ SessionEnded ]
 
-              else
-                []
-            )
+                      else if Dict.isEmpty fields then
+                        [ Notify Theme.Danger (Ui.explain (Ui.lang ctx) problem) ]
+
+                      else
+                        []
+                    )
 
         End id ->
             let
-                body =
-                    E.null
-
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed ("deputy-end-" ++ String.fromInt id) body model.writes
+                -- one that is ended never comes back; a new one has another id
+                ( keys, cmd ) =
+                    Api.write (Ui.lang ctx)
+                        { method = "DELETE", url = "/api/delegations/" ++ String.fromInt id, body = Nothing }
+                        (D.succeed ())
+                        Ended
+                        model.keys
             in
-            ( { model | writes = writes }, Api.send (Ui.lang ctx) "DELETE" ("/api/delegations/" ++ String.fromInt id) key body (D.succeed ()) Ended, [] )
+            ( { model | keys = keys }, cmd, [] )
 
-        Ended (Ok _) ->
-            -- the row goes, and the button in it
-            ( model
-            , Cmd.batch [ loadDeputies ctx, Klar.focus "deputy-person" NoOp ]
-            , [ Notify Theme.Success (Ui.pick ctx "Stedfortrederen er avsluttet." "The deputy is ended.") ]
-            )
+        Ended reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    -- the row goes, and the button in it
+                    ( { model | keys = keys }
+                    , Cmd.batch [ loadDeputies ctx, Klar.focus "deputy-person" NoOp ]
+                    , [ Notify Theme.Success (Ui.pick ctx "Stedfortrederen er avsluttet." "The deputy is ended.") ]
+                    )
 
-        Ended (Err failure) ->
-            ( model, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                ( keys, Err problem ) ->
+                    ( { model | keys = keys }
+                    , if KlarApi.sessionEnded problem then
+                        Cmd.none
+
+                      else
+                        -- it may be ended all the same
+                        loadDeputies ctx
+                    , if KlarApi.sessionEnded problem then
+                        [ SessionEnded ]
+
+                      else
+                        [ Notify Theme.Danger (Ui.explain (Ui.lang ctx) problem) ]
+                    )
 
         NoOp ->
             ( model, Cmd.none, [] )
+
+
+deputiesRead : Result Remote.Problem (List Delegation) -> Model -> Model
+deputiesRead result model =
+    let
+        ids =
+            Remote.toMaybe >> Maybe.withDefault [] >> List.map .id
+
+        settled =
+            { model | deputies = Remote.settle model.deputies result }
+
+        gone id =
+            not (List.member id (ids settled.deputies))
+    in
+    if List.any gone (ids model.deputies) then
+        let
+            ( keys, saveKeys ) =
+                KlarApi.newKeys model.keys
+        in
+        { settled | keys = keys, saveKeys = saveKeys }
+
+    else
+        settled
 
 
 toField : Dict String String -> Cmd Msg
@@ -205,7 +263,7 @@ toField =
     Ui.focusFirst NoOp [ ( "delegateId", "deputy-person" ), ( "fromDate", "deputy-range-from" ), ( "toDate", "deputy-range-from" ) ]
 
 
-ended : Result Failure a -> List Out
+ended : Result Remote.Problem a -> List Out
 ended result =
     if Ui.expired result then
         [ SessionEnded ]

@@ -4,6 +4,7 @@ module Page.Settings exposing (Msg(..), update, view)
 and in `localStorage` (COMMON 1.14); this page only asks.
 -}
 
+import Copy.Preferences as Words
 import Html exposing (Html)
 import Klar.Button as Button
 import Klar.Card as Card
@@ -48,24 +49,24 @@ view settings =
     { header = PageHeader.view [ PageHeader.title (pick "Settings" "Innstillinger"), PageHeader.subtitle (pick "Kept with your account." "Lagres på kontoen din.") ]
     , body =
         Layout.stack [ Layout.gap 4 ]
-            [ Card.view [ Card.title (pick "Language" "Språk"), Card.headingLevel 2 ]
+            [ Card.view [ Card.title (Words.language locale), Card.headingLevel 2 ]
                 [ Layout.row [ Layout.gap 2 ]
-                    [ choice "English" (locale == Locale.en) (SetLocale Locale.en)
-                    , choice "Norsk" (locale == Locale.nb) (SetLocale Locale.nb)
+                    [ choice (Words.english locale) (locale == Locale.en) (SetLocale Locale.en)
+                    , choice (Words.norwegian locale) (locale == Locale.nb) (SetLocale Locale.nb)
                     ]
                 ]
-            , Card.view [ Card.title (pick "Light or dark" "Lyst eller mørkt"), Card.headingLevel 2 ]
+            , Card.view [ Card.title (Words.mode locale), Card.headingLevel 2 ]
                 [ Layout.row [ Layout.gap 2 ]
-                    [ choice (pick "Light" "Lyst") (Settings.mode settings == Theme.Light) (SetMode Theme.Light)
-                    , choice (pick "Dark" "Mørkt") (Settings.mode settings == Theme.Dark) (SetMode Theme.Dark)
-                    , choice (pick "As the system" "Som systemet") (Settings.mode settings == Theme.System) (SetMode Theme.System)
+                    [ choice (Words.light locale) (Settings.mode settings == Theme.Light) (SetMode Theme.Light)
+                    , choice (Words.dark locale) (Settings.mode settings == Theme.Dark) (SetMode Theme.Dark)
+                    , choice (Words.system locale) (Settings.mode settings == Theme.System) (SetMode Theme.System)
                     ]
                 ]
-            , Card.view [ Card.title (pick "Density" "Tetthet"), Card.headingLevel 2 ]
+            , Card.view [ Card.title (Words.density locale), Card.headingLevel 2 ]
                 [ Layout.row [ Layout.gap 2 ]
-                    [ choice (pick "Compact" "Kompakt") (Settings.density settings == Theme.Compact) (SetDensity Theme.Compact)
-                    , choice (pick "Normal" "Normal") (Settings.density settings == Theme.Normal) (SetDensity Theme.Normal)
-                    , choice (pick "Comfortable" "Luftig") (Settings.density settings == Theme.Comfortable) (SetDensity Theme.Comfortable)
+                    [ choice (Words.compact locale) (Settings.density settings == Theme.Compact) (SetDensity Theme.Compact)
+                    , choice (Words.normal locale) (Settings.density settings == Theme.Normal) (SetDensity Theme.Normal)
+                    , choice (Words.comfortable locale) (Settings.density settings == Theme.Comfortable) (SetDensity Theme.Comfortable)
                     ]
                 ]
             ]

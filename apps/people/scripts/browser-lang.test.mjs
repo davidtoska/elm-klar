@@ -182,8 +182,11 @@ test('N1 Norwegian and dark together: time off in working days, a Norwegian serv
   await fill(page, 'E-post', employee.email);
   await fill(page, 'Passord', employee.password);
   await page.click('#sign-in');
-  await page.wait('document.querySelector("h1")?.textContent.includes("Home")', 'the signed-in page');
-  // Preferences belong to the person: this one starts in English and light.
+  // This person never chose: the page has the language of the browser, not that of the one before.
+  await page.wait('document.querySelector("h1")?.textContent.includes("Home")', 'the signed-in page, in the language of the browser');
+  assert.equal(JSON.parse(await page.evaluate('localStorage.getItem("people.preferences")')).locale, 'en', 'and so has the next sign-in page');
+  const never = await api(server.url, await sessionCookie(server.url, employee.email, employee.password), 'GET', '/api/session');
+  assert.equal(never.body.preferences, null, 'the server has no choice of theirs');
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#settings-language")', 'the settings page');
   await choose('settings-language', 1);
@@ -256,7 +259,7 @@ test('Audit log: a row opens a drawer with what changed and the raw detail, the 
 
 test('Norwegian on the record: no English state, relation, reason or permission code', { timeout: 200000 }, async () => {
   const cookie = await sessionCookie(server.url, 'manager@people.example', 'people-manager-1');
-  assert.ok((await api(server.url, cookie, 'PUT', '/api/me/preferences', { locale: 'nb', mode: 'light', density: 'normal' })).status < 300);
+  assert.ok((await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'nb', mode: 'light', density: 'normal' })).status < 300);
   await page.navigate(server.url + '/');
   await page.wait('document.querySelector("#sign-out") || document.querySelector("#sign-in")', 'the shell or the sign-in page');
   if (await page.evaluate('!!document.querySelector("#sign-out")')) {

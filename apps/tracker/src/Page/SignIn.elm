@@ -12,7 +12,7 @@ Enter in the password field and the button send one request; a second one is ign
 the first is in flight.
 -}
 
-import Api exposing (DemoUser, Failure, Session)
+import Api exposing (DemoUser, Session)
 import Context exposing (Context)
 import Copy
 import Copy.Failure
@@ -20,15 +20,18 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
@@ -46,9 +49,9 @@ type Msg
     | PickDemoUser String
     | PasswordMsg PasswordInput.Msg
     | Submit
-    | Replied (Result Failure Session)
+    | Replied (Result Remote.Problem Session)
     | Focused
-    | DemoUsersReply (Result Failure (List DemoUser))
+    | DemoUsersReply (Result Remote.Problem (List DemoUser))
 
 
 init : ( Model, Cmd Msg )
@@ -106,13 +109,11 @@ update ctx msg model =
 
             else
                 ( { model | problem = Nothing, busy = True }
-                , Api.sendIn (Locale.toCode (Settings.locale ctx.settings))
-                    { method = "POST"
-                    , path = "session"
-                    , body = Just (E.object [ ( "email", E.string model.email ), ( "password", E.string (PasswordInput.value model.password) ) ])
-                    , key = Nothing
-                    }
-                    Api.sessionDecoder
+                , Transport.send (Settings.locale ctx.settings)
+                    (KlarApi.query (Api.basePath ++ "session")
+                        (E.object [ ( "email", E.string model.email ), ( "password", E.string (PasswordInput.value model.password) ) ])
+                        Api.sessionDecoder
+                    )
                     Replied
                 , Nothing
                 )
@@ -123,16 +124,16 @@ update ctx msg model =
         Replied (Ok session) ->
             ( clear model, Cmd.none, Just session )
 
-        Replied (Err failure) ->
+        Replied (Err problem) ->
             ( { model
                 | busy = False
                 , problem =
                     Just
-                        (if failure.status == 401 then
+                        (if Remote.kind problem == Remote.unauthorized then
                             Copy.attemptsFailed (Settings.locale ctx.settings)
 
                          else
-                            Copy.Failure.message (Settings.locale ctx.settings) failure
+                            Copy.Failure.message (Settings.locale ctx.settings) problem
                         )
               }
             , Cmd.none

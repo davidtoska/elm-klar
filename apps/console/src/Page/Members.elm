@@ -7,7 +7,6 @@ list's own query.
 -}
 
 import Api
-import Api.Json as Json
 import Api.Member as MemberApi
 import Api.Members as Members exposing (Member)
 import Ask
@@ -16,6 +15,7 @@ import Copy
 import Copy.Members as MemberTexts
 import Copy.Overview as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
@@ -25,6 +25,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -33,6 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 
 
@@ -45,20 +47,20 @@ type alias Model =
     , role : Select.State Int
     , ending : Ask.State Int
     , busy : Bool
-    , bulks : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Member)
-    | Answered Int ServerList.Request (Result Api.Failure (ServerList.Answer Member))
+    | Answered Int ServerList.Request (Result Remote.Problem (ServerList.Answer Member))
     | Open Member
-    | GotRoles Int (Result Api.Failure (List MemberApi.Role))
+    | GotRoles Int (Result Remote.Problem (List MemberApi.Role))
     | RoleMsg (Select.Msg Int)
     | Bulk String
     | AskDeactivate Int
     | EndMsg Ask.Msg
-    | BulkDone (Result Api.Failure { changed : Int, total : Int, skipped : Int })
+    | BulkDone (KlarApi.Reply { changed : Int, total : Int, skipped : Int })
 
 
 fresh : ServerList.State Int Member
@@ -68,7 +70,7 @@ fresh =
 
 init : Model
 init =
-    { tenantId = 0, list = fresh, shown = Nothing, asked = Nothing, roles = [], role = Select.init "members-bulk-role", ending = Ask.init "members-deactivate-dialog", busy = False, bulks = 0 }
+    { tenantId = 0, list = fresh, shown = Nothing, asked = Nothing, roles = [], role = Select.init "members-bulk-role", ending = Ask.init "members-deactivate-dialog", busy = False, keys = KlarApi.keys "" }
 
 
 {-| The route was entered, or its address changed. A list of another tenant starts again; the
@@ -92,15 +94,7 @@ enter context tenantId query model =
 
         loadRoles =
             if Context.canInTenant context "member.update" then
-                Api.request
-                    { locale = locale
-                    , method = "GET"
-                    , path = "/api/tenants/" ++ String.fromInt tenantId ++ "/members/roles"
-                    , key = ""
-                    , body = Nothing
-                    , decoder = MemberApi.rolesDecoder
-                    , toMsg = GotRoles tenantId
-                    }
+                Transport.send locale (KlarApi.get ("/api/tenants/" ++ String.fromInt tenantId ++ "/members/roles") MemberApi.rolesDecoder) (GotRoles tenantId)
 
             else
                 Cmd.none
@@ -163,23 +157,32 @@ update context msg model =
                 ( ending, cmd, Nothing ) ->
                     ( { model | ending = ending }, Cmd.map EndMsg cmd, [] )
 
-        BulkDone (Ok result) ->
+        BulkDone reply ->
             let
-                cleared =
-                    (ServerList.mapTable Table.clearSelection model.list).state
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-                ( next, cmd, out ) =
-                    follow context { model | busy = False } (ServerList.refresh cleared)
+                settled =
+                    { model | busy = False, keys = keys }
             in
-            -- the bulk bar goes, and its button with the focus
-            ( next, Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus next.list) ], Notify Theme.Success (MemberTexts.bulkDone (Settings.locale context.settings) result) :: out )
+            case result of
+                Ok done ->
+                    let
+                        cleared =
+                            (ServerList.mapTable Table.clearSelection model.list).state
 
-        BulkDone (Err failure) ->
-            if failure.status == 401 then
-                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
+                        ( next, cmd, out ) =
+                            follow context settled (ServerList.refresh cleared)
+                    in
+                    -- the bulk bar goes, and its button with the focus
+                    ( next, Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus next.list) ], Notify Theme.Success (MemberTexts.bulkDone (Settings.locale context.settings) done) :: out )
 
-            else
-                ( { model | busy = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        ( settled, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message (Settings.locale context.settings) failure) ] )
 
         Answered tenantId request result ->
             if tenantId /= model.tenantId then
@@ -188,11 +191,11 @@ update context msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                            follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                     Ok answer ->
                         follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -218,15 +221,9 @@ follow context model step =
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl ("tenants/" ++ String.fromInt model.tenantId ++ "/members") (Members.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Members.memberDecoder
-                        , toMsg = Answered model.tenantId request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl ("tenants/" ++ String.fromInt model.tenantId ++ "/members") (Members.listParams (fields locale) request) request) (KlarApi.pageDecoder Members.memberDecoder))
+                        (Answered model.tenantId request)
                 )
                 step.requests
         )
@@ -274,16 +271,18 @@ bulk context action model =
                 ( model, Cmd.none, [ Notify Theme.Warning (MemberTexts.bulkRoleLabel locale) ] )
 
             else
-                ( { model | busy = True, bulks = model.bulks + 1 }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = "/api/tenants/" ++ String.fromInt model.tenantId ++ "/members/bulk"
-                    , key = "console-" ++ context.keySeed ++ "-members-bulk-" ++ String.fromInt model.bulks
-                    , body = Just (MemberApi.bulkBody { action = action, roleId = roleId } chosen)
-                    , decoder = MemberApi.bulkDecoder
-                    , toMsg = BulkDone
-                    }
+                let
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "POST"
+                            , url = "/api/tenants/" ++ String.fromInt model.tenantId ++ "/members/bulk"
+                            , body = Just (MemberApi.bulkBody { action = action, roleId = roleId } chosen)
+                            }
+                            MemberApi.bulkDecoder
+                            model.keys
+                in
+                ( { model | busy = True, keys = keys }
+                , Transport.send locale request BulkDone
                 , []
                 )
 

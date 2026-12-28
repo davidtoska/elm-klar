@@ -87,6 +87,7 @@ func (s *Server) resetPassword(q *req, db DB) (any, error) {
 		return nil, httpErr(422, "ownAccount", q.say("Change your own password in Settings.", "Endre ditt eget passord i Innstillinger."))
 	}
 	password := temporaryPassword()
+	q.NoReplay() // the answer is the only place the password is written
 	if _, err := db.Exec(`UPDATE users SET password_hash=?,must_change=1 WHERE id=?`, hashPassword(password), id); err != nil {
 		return nil, err
 	}

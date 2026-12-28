@@ -4,7 +4,6 @@ module Page.FeesTab exposing (Model, Msg, Whose(..), activate, init, update, vie
 Asked when the tab is opened.
 -}
 
-import Api
 import Api.Fees as Data exposing (Account)
 import Context exposing (Context)
 import Copy.Fees as Words
@@ -31,7 +30,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Account)
+    = Got (Result Remote.Problem Account)
     | Reload
     | TableMsg Table.Msg
 

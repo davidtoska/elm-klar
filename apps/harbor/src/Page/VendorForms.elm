@@ -4,7 +4,6 @@ module Page.VendorForms exposing (OfferValues, dayForm, daySend, dayStart, dayVi
 confirmation, and a later day with its reason.
 -}
 
-import Api exposing (Failure)
 import Api.Allocation
 import Api.Records exposing (Outcome)
 import Api.Vendor exposing (Purchase, Request)
@@ -18,6 +17,7 @@ import Klar.Form.Spec as Spec
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.NumberInput as NumberInput
+import Klar.Remote as Remote
 import Klar.TextArea as TextArea
 
 
@@ -105,16 +105,16 @@ offerStart request =
 
 
 offerSend : (String -> String) -> Request -> Dialog.Command OfferValues
-offerSend scope request key values =
+offerSend scope request sent values =
     let
         minor =
             Money.toMinor >> String.fromInt
     in
     Api.Allocation.send scope
-        { key = key
+        { key = sent.key
         , kind = "rfqs"
         , id = request.id
-        , revision = request.revision
+        , revision = sent.revision
         , action = "offer"
         , fields =
             [ ( "price", minor values.price )
@@ -172,11 +172,11 @@ dayStart purchase =
 
 
 daySend : (String -> String) -> Purchase -> Dialog.Command DayValues
-daySend scope purchase key values =
-    act scope purchase "acknowledge" key [ ( "due", Date.toIso values.due ) ]
+daySend scope purchase sent values =
+    act scope { purchase | revision = sent.revision } "acknowledge" sent.key [ ( "due", Date.toIso values.due ) ]
 
 
-act : (String -> String) -> Purchase -> String -> String -> List ( String, String ) -> (Result Failure Outcome -> msg) -> Cmd msg
+act : (String -> String) -> Purchase -> String -> String -> List ( String, String ) -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 act scope purchase action key fields =
     Api.Allocation.send scope { key = key, kind = "purchases", id = purchase.id, revision = purchase.revision, action = action, fields = fields }
 
@@ -212,8 +212,8 @@ reasonStart =
 
 
 reasonSend : (String -> String) -> Purchase -> Dialog.Command ReasonValues
-reasonSend scope purchase key values =
-    act scope purchase "report-delay" key [ ( "due", Date.toIso values.due ), ( "reason", values.reason ) ]
+reasonSend scope purchase sent values =
+    act scope { purchase | revision = sent.revision } "report-delay" sent.key [ ( "due", Date.toIso values.due ), ( "reason", values.reason ) ]
 
 
 reasonView : Form.View Form.Msg -> List (Html Form.Msg)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -39,14 +38,10 @@ func loadUser(db DB, id int64) (*User, error) {
 
 // sessionBody is what GET /api/session, sign-in and the demo switch answer.
 func (s *Server) sessionBody(c *Ctx) (any, error) {
-	var prefs sql.NullString
-	err := c.DB.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, c.User.ID).Scan(&prefs)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	// null for a person who never chose: the client then keeps the browser's language and look.
+	prefs, err := c.Preferences()
+	if err != nil {
 		return nil, err
-	}
-	var raw json.RawMessage = []byte("null")
-	if prefs.Valid {
-		raw = json.RawMessage(prefs.String)
 	}
 	queues, err := myQueues(c.DB, c.User.ID)
 	if err != nil {
@@ -56,7 +51,7 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": c.User, "permissions": c.User.permissionList(), "preferences": raw, "demo": s.demo, "zone": zoneAnswer(c.Now()), "servedAt": c.Now().UnixMilli(), "queues": queues, "profile": prof}, nil
+	return map[string]any{"user": c.User, "permissions": c.User.permissionList(), "preferences": prefs, "demo": s.demo, "zone": zoneAnswer(c.Now()), "servedAt": c.Now().UnixMilli(), "queues": queues, "profile": prof}, nil
 }
 
 // ---- demo facilities (registered only with --demo) ----
@@ -115,40 +110,4 @@ func (s *Server) demoSwitch(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return s.sessionBody(c)
-}
-
-// ---- preferences ----
-
-type preferences struct {
-	Locale  string `json:"locale"`
-	Mode    string `json:"mode"`
-	Density string `json:"density"`
-}
-
-func savePreferences(c *Ctx) (any, error) {
-	var in preferences
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	f := c.Fields()
-	if !contains([]string{"en", "nb"}, in.Locale) {
-		f.Add("locale", "Choose en or nb.", "Velg en eller nb.")
-	}
-	if !contains([]string{"light", "dark", "system"}, in.Mode) {
-		f.Add("mode", "Choose light, dark or system.", "Velg light, dark eller system.")
-	}
-	if !contains([]string{"compact", "normal", "comfortable"}, in.Density) {
-		f.Add("density", "Choose compact, normal or comfortable.", "Velg compact, normal eller comfortable.")
-	}
-	if err := f.Err(); err != nil {
-		return nil, err
-	}
-	raw, _ := json.Marshal(in)
-	if _, err := c.DB.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.User.ID, string(raw)); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("user.preferences", "user", c.User.ID, in.Locale+" "+in.Mode+" "+in.Density, nil); err != nil {
-		return nil, err
-	}
-	return in, nil
 }

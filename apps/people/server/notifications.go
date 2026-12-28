@@ -1,125 +1,52 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// Notifications (plan 3.2 and 7): one row per person and event, written by the decision
-// handlers (notify) and by the roll-forward. The bell reads them with GET /api/notifications;
-// read and dismissed state is kept here, per person, so it survives a reload. A kind is a
-// code (leave.waiting, work.anniversary ...): the client writes the sentence in the
-// person's language from the kind and its params.
+// Notifications (plan 3.2 and 7): one notice per person and event, written by the decision
+// handlers and by the roll-forward with notify. klar-go keeps them per user and answers the
+// bell. A kind is a code (leave.waiting, work.anniversary ...): the client writes the sentence
+// in the person's language from the kind and its params.
 
-type notificationOut struct {
-	ID        int64          `json:"id"`
-	Kind      string         `json:"kind"`
-	Params    map[string]any `json:"params"`
-	Entity    string         `json:"entity"`
-	EntityID  int64          `json:"entityId"`
-	CreatedAt Moment         `json:"createdAt"`
-	Read      bool           `json:"read"`
-}
-
-const notificationPage = 30
-
-// unreadNotifications counts what the bell shows on its corner.
-func unreadNotifications(db DB, employee int64) int {
-	return count(db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND read_at IS NULL AND dismissed_at IS NULL`, employee)
-}
-
-// listNotifications answers the person's newest notifications that are not dismissed,
-// newest first, with the count of unread ones (all of them, not only the page).
-func (s *Server) listNotifications(q *req, db DB) (any, error) {
-	me := q.user.EmployeeID
-	limit := q.intParam("limit", notificationPage)
-	if limit < 1 || limit > 100 {
-		limit = notificationPage
+// notify sends one notice to an employee. The bell belongs to a user, and an employee may have
+// no account yet: their notice waits in notifications_waiting until they get one.
+func notify(db DB, employee int64, kind string, params map[string]any, entity string, entityID int64, now string) error {
+	var user int64
+	err := db.QueryRow(`SELECT id FROM users WHERE employee_id=?`, employee).Scan(&user)
+	if errors.Is(err, sql.ErrNoRows) {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		_, err = db.Exec(`INSERT INTO notifications_waiting(employee_id,kind,params,entity,entity_id,created_at) VALUES(?,?,?,?,?,?)`, employee, kind, string(raw), entity, entityID, now)
+		return err
 	}
-	before := q.intParam("before", 0)
-	args := []any{me}
-	cond := ""
-	if before > 0 {
-		cond = " AND id<?"
-		args = append(args, before)
-	}
-	args = append(args, limit+1)
-	rows, err := db.Query(`SELECT id,kind,params,entity,entity_id,created_at,read_at IS NOT NULL FROM notifications
-		WHERE employee_id=? AND dismissed_at IS NULL`+cond+` ORDER BY id DESC LIMIT ?`, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
-	items := []notificationOut{}
-	for rows.Next() {
-		var n notificationOut
-		var params, at string
-		if err := rows.Scan(&n.ID, &n.Kind, &params, &n.Entity, &n.EntityID, &at, &n.Read); err != nil {
-			return nil, err
-		}
-		n.CreatedAt = Moment(at)
-		if json.Unmarshal([]byte(params), &n.Params) != nil || n.Params == nil {
-			n.Params = map[string]any{}
-		}
-		items = append(items, n)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	more := len(items) > limit
-	if more {
-		items = items[:limit]
-	}
-	rows.Close()
-	return map[string]any{"items": items, "more": more, "unread": unreadNotifications(db, me)}, nil
-}
-
-type readInput struct {
-	IDs []int64 `json:"ids"`
-	All bool    `json:"all"`
-}
-
-// readNotifications marks the person's own notifications read: the listed ones, or all.
-// A number that is not theirs is ignored, so nobody learns whether it exists.
-func (s *Server) readNotifications(q *req, db DB) (any, error) {
-	var in readInput
-	if err := q.decode(&in); err != nil {
-		return nil, err
-	}
-	if len(in.IDs) > 500 {
-		return nil, fieldErrors(map[string]string{"ids": q.say("At most 500 at a time.", "Høyst 500 om gangen.")})
-	}
-	now := s.stamp()
-	me := q.user.EmployeeID
-	if in.All {
-		if _, err := db.Exec(`UPDATE notifications SET read_at=? WHERE employee_id=? AND read_at IS NULL`, now, me); err != nil {
-			return nil, err
-		}
-	}
-	for _, id := range in.IDs {
-		if _, err := db.Exec(`UPDATE notifications SET read_at=? WHERE id=? AND employee_id=? AND read_at IS NULL`, now, id, me); err != nil {
-			return nil, err
-		}
-	}
-	return map[string]any{"unread": unreadNotifications(db, me)}, nil
-}
-
-// dismissNotification removes one notification from the bell for good (it is also read).
-func (s *Server) dismissNotification(q *req, db DB) (any, error) {
-	id, err := q.pathID("id")
+	at, err := time.Parse(time.RFC3339, now)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	me := q.user.EmployeeID
-	if count(db, `SELECT COUNT(*) FROM notifications WHERE id=? AND employee_id=?`, id, me) == 0 {
-		return nil, notFound("The notification")
+	return klar.Notify(db, at, klar.Notification{Kind: kind, Params: params, Entity: entity, EntityID: entityID}, user)
+}
+
+// deliverWaiting gives a new account what waited for its employee, oldest first, each with the
+// time it was sent and whether it had been read.
+func deliverWaiting(db DB, employee, user int64) error {
+	if _, err := db.Exec(`INSERT INTO klar_notifications(user_id,at,kind,params,entity,entity_id,read_at,dismissed_at)
+		SELECT ?,created_at,kind,params,entity,entity_id,read_at,dismissed_at FROM notifications_waiting WHERE employee_id=? ORDER BY created_at,id`, user, employee); err != nil {
+		return err
 	}
-	now := s.stamp()
-	if _, err := db.Exec(`UPDATE notifications SET dismissed_at=COALESCE(dismissed_at,?),read_at=COALESCE(read_at,?) WHERE id=? AND employee_id=?`, now, now, id, me); err != nil {
-		return nil, err
-	}
-	return map[string]any{"unread": unreadNotifications(db, me)}, nil
+	_, err := db.Exec(`DELETE FROM notifications_waiting WHERE employee_id=?`, employee)
+	return err
 }
 
 // rollNotify writes the notifications of the days from (exclusive) to today (inclusive):
@@ -215,7 +142,7 @@ func entityOfAudit(entity string) string {
 		return "checklist"
 	case "department", "user":
 		return "employee"
-	case "delegation", "preferences", "":
+	case "delegation", "preferences", "savedViews", "":
 		return ""
 	}
 	return entity
@@ -250,10 +177,13 @@ func (s *Server) changesFeed(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	rows.Close()
-	me := q.user.EmployeeID
-	var newest int64
-	_ = db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM notifications WHERE employee_id=?`, me).Scan(&newest)
 	var latest int64
-	_ = db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM klar_audit`).Scan(&latest)
-	return map[string]any{"latest": latest, "entities": entities, "unread": unreadNotifications(db, me), "newestNotification": newest}, nil
+	if err := db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM klar_audit`).Scan(&latest); err != nil {
+		return nil, err
+	}
+	unread, newest, err := q.Unread()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"latest": latest, "entities": entities, "unread": unread, "newestNotification": newest}, nil
 }

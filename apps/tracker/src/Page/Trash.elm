@@ -11,18 +11,18 @@ module Page.Trash exposing
 when. Restore brings one back; an administrator may delete one for good, after a confirmation.
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
+import Api.Bulk
 import Api.Flow as Wire exposing (Trashed)
-import Api.Paging
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Failure
 import Copy.Flow as T
 import Html exposing (Html)
 import Json.Decode as D
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
@@ -36,6 +36,7 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Ui
+import Url.Builder
 
 
 type alias Model =
@@ -44,20 +45,20 @@ type alias Model =
     , target : Maybe Trashed
     , problem : Maybe String
     , busy : Maybe Int
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Trashed)
-    | Got ServerList.Request (Result Failure (Page Trashed))
+    | Got ServerList.Request (Result Remote.Problem (Page Trashed))
     | Reload
     | Restore Trashed
-    | Restored Trashed (Result Failure ())
+    | Restored Trashed (KlarApi.Reply Api.IssueDetail)
     | AskPurge Trashed
     | ConfirmMsg ConfirmDialog.Msg
     | Purge
-    | Purged Trashed (Result Failure ())
+    | Purged Trashed (KlarApi.Reply ())
     | DismissProblem
     | NoOp
 
@@ -77,7 +78,7 @@ init ctx =
         , target = Nothing
         , problem = Nothing
         , busy = Nothing
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = KlarApi.keys (ctx.keySeed ++ "trash")
         }
         (ServerList.refresh sorted.state)
 
@@ -91,22 +92,14 @@ follow model step =
 
 path : ServerList.Request -> String
 path request =
-    Api.Paging.listUrl "trash"
-        { sort =
-            List.head request.query.sort
-                |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
-        , page = request.offset // max 1 request.limit + 1
-        , pageSize = request.limit
-        , search = request.query.search
-        }
-        []
+    Url.Builder.relative [ "trash" ] (KlarApi.listParams (\_ -> []) request)
 
 
-expired : Result Failure a -> List Out
+expired : Result Remote.Problem a -> List Out
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 [ SessionEnded ]
 
             else
@@ -131,7 +124,6 @@ update ctx msg model =
                 answer =
                     result
                         |> Result.map (\page -> { rows = page.items, total = Just page.total })
-                        |> Result.mapError Api.toProblem
 
                 ( next, cmd ) =
                     follow model (ServerList.update (ServerList.got request answer) model.list)
@@ -146,24 +138,19 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                let
-                    ( key, keys ) =
-                        Api.keyFor (E.list E.string [ "restore", row.key ]) model.keys
-                in
-                ( { model | busy = Just row.id, problem = Nothing, keys = keys }
-                , Api.send { method = "POST", path = "issues/" ++ String.fromInt row.id ++ "/restore", body = Nothing, key = Just key } (D.succeed ()) (Restored row)
-                , []
-                )
+                quiet (Api.Bulk.restoreIssue row.id (Restored row) { model | busy = Just row.id, problem = Nothing })
 
-        Restored row (Ok ()) ->
-            let
-                ( next, cmd ) =
-                    follow { model | busy = Nothing, keys = Api.keyDone model.keys } (ServerList.refresh model.list)
-            in
-            ( next, Cmd.batch [ cmd, focusBeside row model ], [ Notify (T.restored l row.key) ] )
+        Restored row reply ->
+            case Api.settle reply model of
+                ( settled, Ok _ ) ->
+                    let
+                        ( next, cmd ) =
+                            follow { settled | busy = Nothing } (ServerList.refresh settled.list)
+                    in
+                    ( next, Cmd.batch [ cmd, focusBeside row model ], [ Notify (T.restored l row.key) ] )
 
-        Restored _ (Err failure) ->
-            ( { model | busy = Nothing, problem = Just (Copy.Failure.message l failure), keys = answered failure model.keys }, Cmd.none, expired (Err failure) )
+                ( settled, Err problem ) ->
+                    ( { settled | busy = Nothing, problem = Just (Copy.Failure.message l problem) }, Cmd.none, expired (Err problem) )
 
         AskPurge row ->
             let
@@ -182,30 +169,27 @@ update ctx msg model =
         Purge ->
             case model.target of
                 Just row ->
-                    let
-                        ( key, keys ) =
-                            Api.keyFor (E.list E.string [ "purge", row.key ]) model.keys
-                    in
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                    , Api.send { method = "DELETE", path = "trash/" ++ String.fromInt row.id, body = Nothing, key = Just key } (D.succeed ()) (Purged row)
-                    , []
-                    )
+                    { model | confirm = ConfirmDialog.setBusy model.confirm }
+                        |> Api.write { method = "DELETE", path = "trash/" ++ String.fromInt row.id, body = Nothing } (D.succeed ()) (Purged row)
+                        |> quiet
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Purged row (Ok ()) ->
-            let
-                ( confirm, confirmCmd ) =
-                    ConfirmDialog.close model.confirm
+        Purged row reply ->
+            case Api.settle reply model of
+                ( settled, Ok () ) ->
+                    let
+                        ( confirm, confirmCmd ) =
+                            ConfirmDialog.close settled.confirm
 
-                ( next, cmd ) =
-                    follow { model | confirm = confirm, target = Nothing, keys = Api.keyDone model.keys } (ServerList.refresh model.list)
-            in
-            ( next, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd, focusBeside row model ], [ Notify (T.purged l row.key) ] )
+                        ( next, cmd ) =
+                            follow { settled | confirm = confirm, target = Nothing } (ServerList.refresh settled.list)
+                    in
+                    ( next, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd, focusBeside row model ], [ Notify (T.purged l row.key) ] )
 
-        Purged _ (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm, keys = answered failure model.keys }, Cmd.none, expired (Err failure) )
+                ( settled, Err problem ) ->
+                    ( { settled | confirm = ConfirmDialog.setFailed problem settled.confirm }, Cmd.none, expired (Err problem) )
 
         DismissProblem ->
             ( { model | problem = Nothing }, Cmd.none, [] )
@@ -224,17 +208,6 @@ focusBeside row model =
 
         Nothing ->
             Cmd.map ListMsg (ServerList.focus model.list)
-
-
-{-| A refusal is an answer: the next try is a new write. A lost connection keeps the key.
--}
-answered : Failure -> Api.KeyBook -> Api.KeyBook
-answered failure keys =
-    if failure.status == 0 then
-        keys
-
-    else
-        Api.keyDone keys
 
 
 quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )

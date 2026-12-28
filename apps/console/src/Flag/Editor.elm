@@ -34,6 +34,7 @@ import Flag.Draft exposing (Draft, RuleDraft, Serve(..), Target(..), encodeDraft
 import Flag.Fields as Fields
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.History as History exposing (History)
 import Klar.Ids as Ids
@@ -45,6 +46,7 @@ import Klar.Settings as Settings
 import Klar.Sortable as Sortable
 import Klar.Theme as Theme
 import Split
+import Transport
 import Url.Builder
 
 
@@ -74,9 +76,9 @@ type alias Model =
     , comment : String
     , showProblems : Bool
     , saving : Bool
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , conflict : Maybe Env
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , toggle : ConfirmDialog.State
     , toggleTo : Bool
     , toggleComment : String
@@ -88,7 +90,7 @@ type alias Model =
 
 type Msg
     = BuilderMsg Int RuleBuilder.Msg
-    | GotCount Int Int (Result Api.Failure Int)
+    | GotCount Int Int (Result Remote.Problem Int)
     | RetryCount Int
     | NameChanged Int String
     | ServeChanged Target Serve
@@ -102,16 +104,16 @@ type Msg
     | Redo
     | CommentChanged String
     | Save
-    | Saved (Result Api.Failure Env)
+    | Saved (KlarApi.Reply Env)
     | Discard
-    | GotDiff Int (Result Api.Failure Flags.ExposureDiff)
+    | GotDiff Int (Result Remote.Problem Flags.ExposureDiff)
     | ToggleAsked Bool
     | ToggleCommentChanged String
     | ToggleConfirm
     | ToggleCancel
     | ToggleMsg ConfirmDialog.Msg
-    | Toggled (Result Api.Failure Env)
-    | GotTheirs (Result Api.Failure Env)
+    | Toggled (KlarApi.Reply Env)
+    | GotTheirs (Result Remote.Problem Env)
     | TakeTheirs
     | KeepMine
     | CopyDraft Draft
@@ -163,7 +165,7 @@ init config env =
         , saving = False
         , failure = Nothing
         , conflict = Nothing
-        , keys = Api.initKeys
+        , keys = KlarApi.keys ""
         , toggle = ConfirmDialog.init ("flag-" ++ config.env ++ "-toggle-dialog")
         , toggleTo = False
         , toggleComment = ""
@@ -254,17 +256,9 @@ envPath model rest =
     Url.Builder.absolute ([ "api", "flags", model.flagKey, "environments", model.env ] ++ rest) []
 
 
-post : Context -> String -> String -> Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
-post context method path body decoder toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = method
-        , path = path
-        , key = "query"
-        , body = Just body
-        , decoder = decoder
-        , toMsg = toMsg
-        }
+ask : Context -> KlarApi.Request answer -> (answer -> Msg) -> Cmd Msg
+ask context =
+    Transport.send (Settings.locale context.settings)
 
 
 {-| Asks the match count of a rule when its settled form is not the one last counted.
@@ -291,11 +285,11 @@ askCount context key model =
                     , counted = Dict.insert key text model.counted
                     , counts = Dict.update key (Maybe.map Remote.refresh >> Maybe.withDefault Remote.Loading >> Just) model.counts
                   }
-                , post context
-                    "POST"
-                    "/api/flags/match-count"
-                    (Encode.object [ ( "rule", Rule.encode (Rule.settled (fieldsOf context model) r.rule) ) ])
-                    (Decode.field "count" Decode.int)
+                , ask context
+                    (KlarApi.query "/api/flags/match-count"
+                        (Encode.object [ ( "rule", Rule.encode (Rule.settled (fieldsOf context model) r.rule) ) ])
+                        (Decode.field "count" Decode.int)
+                    )
                     (GotCount key ticket)
                 )
 
@@ -335,11 +329,11 @@ askDiff context model =
                 model.ticket + 1
         in
         ( { model | ticket = ticket, diffTicket = ticket, diff = Remote.refresh model.diff }
-        , post context
-            "POST"
-            (envPath model [ "exposure-diff" ])
-            (Encode.object (( "enabled", Encode.bool model.enabled ) :: encodeDraft (fieldsOf context model) draft))
-            Flags.exposureDiffDecoder
+        , ask context
+            (KlarApi.query (envPath model [ "exposure-diff" ])
+                (Encode.object (( "enabled", Encode.bool model.enabled ) :: encodeDraft (fieldsOf context model) draft))
+                Flags.exposureDiffDecoder
+            )
             (GotDiff ticket)
         )
 
@@ -391,9 +385,9 @@ ruleKeys =
     Ids.int
 
 
-failed : Api.Failure -> List Event
+failed : Remote.Problem -> List Event
 failed failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ Tell SessionEnded ]
 
     else
@@ -402,9 +396,9 @@ failed failure =
 
 {-| A refused save says why above the rules, and at the comment when that is the field: the focus goes there.
 -}
-refused : Model -> Api.Failure -> List Event
+refused : Model -> Remote.Problem -> List Event
 refused model failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         failed failure
 
     else if Api.fieldMessage "comment" failure /= Nothing then
@@ -493,7 +487,7 @@ update context msg model =
                         ( { model | counts = Dict.insert key (Remote.Loaded n) model.counts }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | counts = Dict.update key (Maybe.map (\c -> Remote.settle c (Err (Api.toProblem failure)))) model.counts }, Cmd.none, failed failure )
+                        ( { model | counts = Dict.update key (Maybe.map (\c -> Remote.settle c (Err failure))) model.counts }, Cmd.none, failed failure )
 
         RetryCount key ->
             plain (askCount context key { model | counted = Dict.remove key model.counted })
@@ -610,39 +604,40 @@ update context msg model =
 
                         else
                             let
-                                ( key, keys ) =
-                                    Api.takeKey context.keySeed model.keys
+                                ( keys, request ) =
+                                    Context.write context
+                                        { method = "PUT"
+                                        , url = envPath model []
+                                        , body =
+                                            Just
+                                                (Encode.object
+                                                    ([ ( "version", Encode.int model.version ), ( "enabled", Encode.bool model.enabled ), ( "comment", Encode.string model.comment ) ]
+                                                        ++ encodeDraft fields draft
+                                                    )
+                                                )
+                                        }
+                                        Flags.envDecoder
+                                        model.keys
                             in
                             ( { model | saving = True, keys = keys, failure = Nothing }
-                            , Api.request
-                                { locale = locale
-                                , method = "PUT"
-                                , path = envPath model []
-                                , key = key
-                                , body =
-                                    Just
-                                        (Encode.object
-                                            ([ ( "version", Encode.int model.version ), ( "enabled", Encode.bool model.enabled ), ( "comment", Encode.string model.comment ) ]
-                                                ++ encodeDraft fields draft
-                                            )
-                                        )
-                                , decoder = Flags.envDecoder
-                                , toMsg = Saved
-                                }
+                            , ask context request Saved
                             , []
                             )
 
-        Saved result ->
+        Saved reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, saving = False }
+                    { model | keys = keys, saving = False }
             in
             case result of
                 Ok env ->
                     ( load env settled, Cmd.none, [ Stored env, Tell (Notify Theme.Success (Texts.savedText locale env.last.n)), toSwitch ] )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         ( settled, fetchTheirs context model, [] )
 
                     else
@@ -677,7 +672,7 @@ update context msg model =
                         ( { model | diff = Remote.Loaded diff }, Cmd.none, [] )
 
                     Err failure ->
-                        ( { model | diff = Remote.settle model.diff (Err (Api.toProblem failure)) }, Cmd.none, failed failure )
+                        ( { model | diff = Remote.settle model.diff (Err failure) }, Cmd.none, failed failure )
 
         ToggleAsked on ->
             if needsComment model then
@@ -717,10 +712,13 @@ update context msg model =
             in
             ( { model | toggle = dialog }, Cmd.map ToggleMsg cmd, [] )
 
-        Toggled result ->
+        Toggled reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
 
                 ( closed, closeCmd ) =
                     ConfirmDialog.close settled.toggle
@@ -733,14 +731,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if Remote.kind failure == Remote.conflict then
                         ( { settled | toggle = closed }, Cmd.batch [ Cmd.map ToggleMsg closeCmd, fetchTheirs context model ], [] )
 
                     else if ConfirmDialog.isOpen settled.toggle then
-                        ( { settled | toggle = ConfirmDialog.setFailed (Api.toProblem failure) settled.toggle }, Cmd.none, failed failure )
+                        ( { settled | toggle = ConfirmDialog.setFailed failure settled.toggle }, Cmd.none, failed failure )
 
                     else
-                        ( settled, Cmd.none, Tell (Notify Theme.Danger failure.message) :: failed failure )
+                        ( settled, Cmd.none, Tell (Notify Theme.Danger (Api.message locale failure)) :: failed failure )
 
         GotTheirs result ->
             case result of
@@ -770,31 +768,21 @@ update context msg model =
 sendToggle : Context -> Bool -> String -> Model -> ( Model, Cmd Msg, List Event )
 sendToggle context on comment model =
     let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.write context
+                { method = "POST"
+                , url = envPath model [ "toggle" ]
+                , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "enabled", Encode.bool on ), ( "comment", Encode.string comment ) ])
+                }
+                Flags.envDecoder
+                model.keys
     in
     ( { model | keys = keys }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = envPath model [ "toggle" ]
-        , key = key
-        , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "enabled", Encode.bool on ), ( "comment", Encode.string comment ) ])
-        , decoder = Flags.envDecoder
-        , toMsg = Toggled
-        }
+    , ask context request Toggled
     , []
     )
 
 
 fetchTheirs : Context -> Model -> Cmd Msg
 fetchTheirs context model =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = envPath model []
-        , key = ""
-        , body = Nothing
-        , decoder = Flags.envDecoder
-        , toMsg = GotTheirs
-        }
+    ask context (KlarApi.get (envPath model []) Flags.envDecoder) GotTheirs

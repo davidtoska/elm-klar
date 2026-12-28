@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -52,17 +53,17 @@ type alias Values =
 type alias Model =
     { children : Remote (List Child)
     , form : Form.State ()
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , reported : Maybe Int
     , wanted : Maybe Int
     }
 
 
 type Msg
-    = GotChildren (Result Api.Failure (List Child))
+    = GotChildren (Result Remote.Problem (List Child))
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Portal.AbsenceNotice)
+    | Saved Submission.Ticket (KlarApi.Reply Portal.AbsenceNotice)
     | Retry
 
 
@@ -95,7 +96,7 @@ reasons =
 -}
 init : Context -> String -> Maybe Int -> ( Model, Cmd Msg )
 init context nonce wanted =
-    ( { children = Remote.Loading, form = Form.init form |> Form.markClean, keys = Api.initKeys nonce, reported = Nothing, wanted = wanted }
+    ( { children = Remote.Loading, form = Form.init form |> Form.markClean, keys = KlarApi.keys nonce, reported = Nothing, wanted = wanted }
     , load context
     )
 
@@ -141,36 +142,38 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                write r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/portal/children/" ++ String.fromInt r.values.child ++ "/absence"
-                        , key = key
-                        , body = Just (encode r.values)
-                        , decoder = Portal.noticeDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( keys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/portal/children/" ++ String.fromInt r.values.child ++ "/absence"
+                            , body = Just (encode r.values)
+                            , decoder = Portal.noticeDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.keys
             in
             if saving model then
                 ( model, Cmd.none, NoEffect )
 
             else
                 ( { model | form = attempt.state, keys = keys, reported = Nothing }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map write attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok saved ->
@@ -183,15 +186,8 @@ update context msg model =
                     , NoEffect
                     )
 
-                Err failure ->
-                    ( settled
-                    , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                Err _ ->
+                    ( settled, Cmd.map FormMsg cmd, Ui.ended result )
 
 
 encode : Values -> Encode.Value

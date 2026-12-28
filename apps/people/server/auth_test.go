@@ -280,7 +280,7 @@ func TestWritesNeedIdempotencyKey(t *testing.T) {
 	if got := r.hr.send("POST", "/api/departments", validDept("Alpha"), ""); got.status != 400 || got.body["code"] != "idempotencyKeyRequired" {
 		t.Fatalf("POST without key: %d %v", got.status, got.body)
 	}
-	if got := r.hr.send("PUT", "/api/me/preferences", preferences{"en", "dark", "compact"}, ""); got.status != 400 {
+	if got := r.hr.send("PUT", "/api/preferences", preferences{"en", "dark", "compact"}, ""); got.status != 400 {
 		t.Fatalf("PUT without key: %d", got.status)
 	}
 	if got := r.hr.send("DELETE", "/api/departments/1", nil, ""); got.status != 400 {

@@ -7,16 +7,16 @@ the columns from before and put them back with the server's message when the req
 (Klar's Kanban "saving a move on a server").
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Board as Board
 import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.Dispatch as Words
 import Copy.Failure as Failure
-import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.ContextMenu as ContextMenu
 import Klar.Drawer as Drawer
 import Klar.Kanban as Kanban
@@ -48,9 +48,7 @@ init env date depot =
         ( controls, controlsCmd ) =
             DayControls.init env date depot
     in
-    ( { seed = env.seed
-      , counter = 0
-      , attempt = Nothing
+    ( { keys = KlarApi.keys (env.seed ++ "-dispatch")
       , date = date
       , wanted = depot
       , depotIds = env.depotIds
@@ -106,7 +104,7 @@ reload =
     Reload
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotBoard _ (Err f) ->
@@ -115,11 +113,14 @@ failure msg =
         GotDepots (Err f) ->
             Just f
 
-        SavedRoute _ (Err f) ->
-            Just f
+        SavedRoute _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        SavedOrder _ (Err f) ->
-            Just f
+        SavedOrder _ reply ->
+            Ui.errorOf (KlarApi.result reply)
+
+        GotUndo _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -182,7 +183,7 @@ step : Context -> Msg -> Model -> ( Model, Cmd Msg )
 step ctx msg model =
     case msg of
         GotDepots result ->
-            ( { model | depots = Remote.settle model.depots (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | depots = Remote.settle model.depots result }, Cmd.none )
 
         GotBoard silent result ->
             gotBoard ctx silent result model
@@ -209,7 +210,7 @@ step ctx msg model =
                 Just ( change, round ) ->
                     let
                         ( sent, request ) =
-                            sendStatus next round change
+                            sendStatus ctx next round change
                     in
                     ( sent, Cmd.batch [ Cmd.map RoutesBoard cmd, request ] )
 
@@ -228,7 +229,7 @@ step ctx msg model =
                 Just ( change, round ) ->
                     let
                         ( sent, request ) =
-                            sendMove next round change
+                            sendMove ctx next round change
                     in
                     ( sent, Cmd.batch [ Cmd.map OrdersBoard cmd, request ] )
 
@@ -242,7 +243,7 @@ step ctx msg model =
             in
             case started of
                 Just ( change, round ) ->
-                    sendStatus { model | routes = lane } round change
+                    sendStatus ctx { model | routes = lane } round change
 
                 Nothing ->
                     ( { model | routes = lane }, Cmd.none )
@@ -254,22 +255,34 @@ step ctx msg model =
             in
             case started of
                 Just ( change, round ) ->
-                    sendMove { model | orders = lane } round change
+                    sendMove ctx { model | orders = lane } round change
 
                 Nothing ->
                     ( { model | orders = lane }, Cmd.none )
 
-        SavedRoute round result ->
-            savedRoute ctx round (Result.mapError explain result) model
+        SavedRoute round reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            savedRoute ctx round result { model | keys = keys }
 
-        SavedOrder round result ->
-            savedOrder ctx round (Result.mapError explain result) model
+        SavedOrder round reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            savedOrder ctx round result { model | keys = keys }
 
         Undo action version ->
             sendUndo ctx action version model
 
-        GotUndo action result ->
-            gotUndo ctx action (Result.mapError explain result) model
+        GotUndo action reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            gotUndo ctx action result { model | keys = keys }
 
         OpenCard id ->
             let
@@ -314,11 +327,11 @@ step ctx msg model =
 -- THE SERVER'S ANSWER
 
 
-gotBoard : Context -> Bool -> Result Failure Board.Data -> Model -> ( Model, Cmd Msg )
+gotBoard : Context -> Bool -> Result Remote.Problem Board.Data -> Model -> ( Model, Cmd Msg )
 gotBoard ctx silent result model =
     let
         data =
-            Remote.settle model.data (Result.mapError Api.failureProblem result)
+            Remote.settle model.data result
     in
     case result of
         Ok board ->
@@ -356,7 +369,7 @@ gotBoard ctx silent result model =
             ( { model | data = data }, Cmd.none )
 
 
-savedRoute : Context -> Int -> Result Failure Int -> Model -> ( Model, Cmd Msg )
+savedRoute : Context -> Int -> Result Remote.Problem Int -> Model -> ( Model, Cmd Msg )
 savedRoute ctx round result model =
     if round /= model.routes.round then
         ( model, Cmd.none )
@@ -395,7 +408,7 @@ savedRoute ctx round result model =
                 refused ctx f next (Cmd.map RoutesBoard cmd)
 
 
-savedOrder : Context -> Int -> Result Failure Answer -> Model -> ( Model, Cmd Msg )
+savedOrder : Context -> Int -> Result Remote.Problem Answer -> Model -> ( Model, Cmd Msg )
 savedOrder ctx round result model =
     if round /= model.orders.round then
         ( model, Cmd.none )
@@ -435,23 +448,11 @@ savedOrder ctx round result model =
                 ( next, Cmd.map OrdersBoard cmd )
 
 
-{-| A 422 names its reason in a field ("Order NF-1 is a delivery and route ... has left the depot"): that text, not
-the general line, is what the person needs.
--}
-explain : Failure -> Failure
-explain f =
-    case Dict.values f.fields of
-        [] ->
-            f
-
-        texts ->
-            { f | message = String.join " " texts }
-
-
 {-| A refusal: the card is back where it was, the server's words in a toast, and a stale version
-(a conflict) asks for the board again.
+(a conflict) asks for the board again. A 422 names its reason in a field ("Order NF-1 is a delivery
+and route ... has left the depot"); `Copy.Failure` shows that text.
 -}
-refused : Context -> Failure -> Model -> Cmd Msg -> ( Model, Cmd Msg )
+refused : Context -> Remote.Problem -> Model -> Cmd Msg -> ( Model, Cmd Msg )
 refused ctx f model cmd =
     let
         ( toasts, toastCmd ) =
@@ -463,7 +464,7 @@ refused ctx f model cmd =
                 ]
                 model.toasts
     in
-    if f.code == "conflict" then
+    if KlarApi.code f == "conflict" then
         ( { model | toasts = toasts, data = Remote.refresh model.data }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd, loadSilent model ] )
 
     else
@@ -481,16 +482,10 @@ loadSilent model =
 -- REQUESTS
 
 
-writeKey : Model -> String -> E.Value -> ( String, Model )
-writeKey model name body =
-    let
-        fresh =
-            model.seed ++ "-dispatch-" ++ name ++ "-" ++ String.fromInt model.counter
-
-        ( key, attempt ) =
-            Ui.attemptKey fresh model.attempt (E.encode 0 body)
-    in
-    ( key, { model | counter = model.counter + 1, attempt = attempt } )
+post : Context -> String -> E.Value -> D.Decoder a -> (KlarApi.Reply a -> Msg) -> Model -> ( Model, Cmd Msg )
+post ctx url body decoder toMsg model =
+    Api.write ctx.locale { method = "POST", url = url, body = Just body } decoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
 
 
 routeVersion : Model -> Int -> Int
@@ -508,21 +503,16 @@ routeVersion model id =
             0
 
 
-sendStatus : Model -> Int -> Kanban.Move Int String -> ( Model, Cmd Msg )
-sendStatus model round change =
+sendStatus : Context -> Model -> Int -> Kanban.Move Int String -> ( Model, Cmd Msg )
+sendStatus ctx model round change =
     let
         id =
             Kanban.cardId change
 
         body =
             Routes.statusBody (Kanban.target change) (versionOfCard model id)
-
-        ( key, next ) =
-            writeKey model "status" body
     in
-    ( next
-    , Api.send "POST" ("/api/routes/" ++ String.fromInt id ++ "/status") (Just key) (Just body) (D.field "version" D.int) (SavedRoute round)
-    )
+    post ctx ("/api/routes/" ++ String.fromInt id ++ "/status") body (D.field "version" D.int) (SavedRoute round) model
 
 
 {-| The version the person saw: the card's own.
@@ -607,36 +597,30 @@ answerDecoder action =
             D.map (\v -> Answer v 0 0 0) (D.field "version" D.int)
 
 
-sendMove : Model -> Int -> Kanban.Move Int String -> ( Model, Cmd Msg )
-sendMove model round change =
+sendMove : Context -> Model -> Int -> Kanban.Move Int String -> ( Model, Cmd Msg )
+sendMove ctx model round change =
     case actionOf model change of
         Just action ->
             let
                 ( path, body ) =
                     requestOf model Nothing action
-
-                ( key, next ) =
-                    writeKey model "move" body
             in
-            ( next, Api.send "POST" path (Just key) (Just body) (answerDecoder action) (SavedOrder round) )
+            post ctx path body (answerDecoder action) (SavedOrder round) model
 
         Nothing ->
             ( model, Cmd.none )
 
 
 sendUndo : Context -> Action -> Int -> Model -> ( Model, Cmd Msg )
-sendUndo _ action version model =
+sendUndo ctx action version model =
     let
         ( path, body ) =
             requestOf model (Just version) action
-
-        ( key, next ) =
-            writeKey model "undo" body
     in
-    ( next, Api.send "POST" path (Just key) (Just body) (answerDecoder action) (GotUndo action) )
+    post ctx path body (answerDecoder action) (GotUndo action) model
 
 
-gotUndo : Context -> Action -> Result Failure Answer -> Model -> ( Model, Cmd Msg )
+gotUndo : Context -> Action -> Result Remote.Problem Answer -> Model -> ( Model, Cmd Msg )
 gotUndo ctx action result model =
     case result of
         Ok _ ->

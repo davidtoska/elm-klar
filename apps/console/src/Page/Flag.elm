@@ -7,7 +7,6 @@ S14 makes an environment editable for a person who may change it (`flag.write`, 
 in production): `Flag.Editor` holds the draft, `Flag.RuleCard` draws it.
 -}
 
-import Api
 import Api.Flags as Flags exposing (Detail, Env, Serve)
 import Context exposing (Context, Out(..))
 import Copy.FlagExtras as Extra
@@ -20,13 +19,13 @@ import Flag.Panels as Panels exposing (bars, exposureCard, onBadge, ownerText, r
 import Flag.RuleCard as RuleCard
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -36,6 +35,7 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import Url.Builder
 
@@ -56,15 +56,15 @@ type alias Model =
 
 
 type Msg
-    = GotDetail String (Result Api.Failure Detail)
-    | GotExposure String String (Result Api.Failure ( Int, List Flags.ExposureRow ))
+    = GotDetail String (Result Remote.Problem Detail)
+    | GotExposure String String (Result Remote.Problem ( Int, List Flags.ExposureRow ))
     | TabsMsg (Tabs.Msg String)
     | TenantMsg (Select.Msg Int)
-    | GotOptions String (Result Api.Failure (List Flags.TenantOption))
-    | GotTried Int String (Result Api.Failure Flags.TriedFor)
+    | GotOptions String (Result Remote.Problem (List Flags.TenantOption))
+    | GotTried Int String (Result Remote.Problem Flags.TriedFor)
     | Retry
     | EditorMsg String Editor.Msg
-    | GotTags (Result Api.Failure (List String))
+    | GotTags (Result Remote.Problem (List String))
     | OverridesMsg String Overrides.Msg
     | HistoryMsg String History.Msg
     | CopyStaging
@@ -122,17 +122,9 @@ fetchAll context key =
         )
 
 
-get : Context -> String -> Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
-get context path decoder toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path
-        , key = ""
-        , body = Nothing
-        , decoder = decoder
-        , toMsg = toMsg
-        }
+get : Context -> String -> Decoder a -> (Result Remote.Problem a -> Msg) -> Cmd Msg
+get context path decoder =
+    Transport.send (Settings.locale context.settings) (KlarApi.get path decoder)
 
 
 fetchExposure : Context -> String -> String -> Cmd Msg
@@ -170,11 +162,11 @@ update context msg model =
                         ( { withExtras | detail = Remote.Loaded detail, editors = editorsFor context model detail }, extraCmd, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         GotExposure key env result ->
             if key /= model.key then
@@ -186,11 +178,11 @@ update context msg model =
                         ( { model | exposure = Dict.insert env (Remote.Loaded counts) model.exposure }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | exposure = Dict.insert env (Remote.settle (Maybe.withDefault Remote.Loading (Dict.get env model.exposure)) (Err (Api.toProblem failure))) model.exposure }
+                            ( { model | exposure = Dict.insert env (Remote.settle (Maybe.withDefault Remote.Loading (Dict.get env model.exposure)) (Err failure)) model.exposure }
                             , Cmd.none
                             , []
                             )
@@ -269,11 +261,11 @@ update context msg model =
                         ( { model | options = Remote.Loaded (List.map (\o -> Select.option o.id (o.name ++ " (" ++ o.slug ++ ")")) options) }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | options = Remote.settle model.options (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | options = Remote.settle model.options (Err failure) }, Cmd.none, [] )
 
         GotTried tenantId env result ->
             if Just tenantId /= Select.value model.tenant || env /= triedEnv model then
@@ -285,11 +277,11 @@ update context msg model =
                         ( { model | tried = Remote.Loaded tried }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | tried = Remote.settle model.tried (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | tried = Remote.settle model.tried (Err failure) }, Cmd.none, [] )
 
         EditorMsg env inner ->
             case Dict.get env model.editors of

@@ -4,7 +4,7 @@ module Page.SignIn exposing (Config, Model, Msg(..), clearPassword, credentials,
 what is typed; Main sends `Submit` to the server and holds the session.
 -}
 
-import Api exposing (DemoUser, Failure)
+import Api exposing (DemoUser)
 import Context exposing (Context)
 import Copy
 import Copy.Failure as Failure
@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
@@ -83,7 +84,7 @@ clearPassword model =
 type alias Config msg =
     { context : Context
     , model : Model
-    , failure : Maybe Failure
+    , failure : Maybe Remote.Problem
     , busy : Bool
     , demoUsers : Remote (List DemoUser)
     , toMsg : Msg -> msg
@@ -100,17 +101,17 @@ view config =
             config.context.locale
 
         problem field =
-            config.failure |> Maybe.andThen (\failure -> Dict.get field failure.fields)
+            config.failure |> Maybe.andThen (\failure -> Dict.get field (KlarApi.fields failure))
 
         generalProblem =
             case config.failure of
                 Just failure ->
-                    if Dict.isEmpty failure.fields then
+                    if Dict.isEmpty (KlarApi.fields failure) then
                         Just
-                            (if failure.status == 401 && failure.code == "badCredentials" then
+                            (if KlarApi.code failure == "badCredentials" then
                                 Copy.wrongCredentials locale
 
-                             else if failure.status == 401 then
+                             else if KlarApi.sessionEnded failure then
                                 Copy.sessionExpired locale
 
                              else

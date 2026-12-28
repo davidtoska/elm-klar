@@ -6,7 +6,9 @@ module Api.Surveys exposing (State(..), Survey, answer, get, link)
 import Api
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 import Url
 
 
@@ -56,20 +58,24 @@ path token =
     "/api/surveys/" ++ Url.percentEncode token
 
 
-get : Locale -> String -> (Result Api.Failure Survey -> msg) -> Cmd msg
-get l token receive =
-    Api.get l (path token) decoder receive
+get : Locale -> String -> (Result Remote.Problem Survey -> msg) -> Cmd msg
+get l token =
+    Api.get l (path token) decoder
 
 
 {-| The key is used only when a signed-in person answers; a stranger's is not replayed.
 -}
-answer : Locale -> String -> String -> { score : Int, comment : String } -> (Result Api.Failure Survey -> msg) -> Cmd msg
-answer l key token given receive =
-    Api.write l "POST" key (path token) (E.object [ ( "score", E.int given.score ), ( "comment", E.string given.comment ) ]) decoder receive
+answer : Locale -> String -> { score : Int, comment : String } -> (KlarApi.Reply Survey -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+answer l token given =
+    Api.write l
+        { method = "POST", url = path token, body = Just (E.object [ ( "score", E.int given.score ), ( "comment", E.string given.comment ) ]) }
+        decoder
 
 
 {-| The address of the ticket's survey page: made the first time, the same one after that.
 -}
-link : Locale -> String -> Int -> (Result Api.Failure String -> msg) -> Cmd msg
-link l key ticketId receive =
-    Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticketId ++ "/survey") (E.object []) (D.field "url" D.string) receive
+link : Locale -> Int -> (KlarApi.Reply String -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+link l ticketId =
+    Api.writeAnew l
+        { method = "POST", url = "/api/tickets/" ++ String.fromInt ticketId ++ "/survey", body = Nothing }
+        (D.field "url" D.string)

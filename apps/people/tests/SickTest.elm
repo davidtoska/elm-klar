@@ -59,7 +59,7 @@ suite =
                     (List.map (\open -> C.period Locale.en { startDate = "2026-06-08", endDate = "2026-06-09", open = open }) [ True, False ])
         , test "an Inbox line knows its kind, its key and where a write goes" <|
             \_ ->
-                D.decodeString Inbox.decoder """{"kind":"followup","id":4,"followUp":{"id":4,"requestId":9,"employeeId":8,"employeeName":"A","kind":"plan","dueDay":"2026-06-09","status":"open","note":"","doneByName":"","startDate":"2026-05-13","day":29,"canDo":true}}"""
+                D.decodeString Inbox.decoder """{"kind":"followup","id":4,"event":9,"followUp":{"id":4,"requestId":9,"employeeId":8,"employeeName":"A","kind":"plan","dueDay":"2026-06-09","status":"open","note":"","doneByName":"","startDate":"2026-05-13","day":29,"canDo":true}}"""
                     |> Result.map (\i -> ( i.key, Inbox.decisionPath i, Inbox.revokePath i ))
                     |> Expect.equal (Ok ( "followup-4", "/api/leave/follow-ups/4/done", Just "/api/leave/follow-ups/4/reopen" ))
         , test "the absence addresses parse and print back" <|

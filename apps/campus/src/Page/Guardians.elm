@@ -5,7 +5,6 @@ children, searchable and sortable by name or children. The list's query is kept 
 (`/guardians?sort=children&page=2`). Nothing is asked until `enter`.
 -}
 
-import Api
 import Api.Guardians exposing (GuardianRow)
 import Context exposing (Context)
 import Copy
@@ -14,6 +13,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -29,7 +29,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg GuardianRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer GuardianRow))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer GuardianRow))
 
 
 init : Model

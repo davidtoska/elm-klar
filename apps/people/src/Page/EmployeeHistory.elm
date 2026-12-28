@@ -10,7 +10,7 @@ module Page.EmployeeHistory exposing (Model, Msg, init, update, view)
 
 -}
 
-import Api exposing (Failure, Page)
+import Api exposing (Page)
 import Api.Employee exposing (Detail, HistoryEntry, JobRecord, Records)
 import Context exposing (Context, Out(..))
 import Copy.Employee as C
@@ -28,7 +28,6 @@ import Klar.Diff as Diff
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -57,10 +56,10 @@ type alias Model =
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
-    | GotAsOf (Result Failure Detail)
-    | GotRecords (Result Failure Records)
-    | GotHistory (Result Failure (Page HistoryEntry))
+    = GotDetail (Result Remote.Problem Detail)
+    | GotAsOf (Result Remote.Problem Detail)
+    | GotRecords (Result Remote.Problem Records)
+    | GotHistory (Result Remote.Problem (Page HistoryEntry))
     | PickerMsg DatePicker.Msg
     | BackToToday
     | TableMsg Table.Msg
@@ -124,7 +123,7 @@ maxCompared =
     4
 
 
-ended : Result Failure a -> List Out
+ended : Result Remote.Problem a -> List Out
 ended result =
     if Ui.expired result then
         [ SessionEnded ]
@@ -137,18 +136,18 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Ui.settle model.detail result }, Cmd.none, ended result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, ended result )
 
         GotAsOf result ->
-            ( { model | asOf = Ui.settle model.asOf result }, Cmd.none, ended result )
+            ( { model | asOf = Remote.settle model.asOf result }, Cmd.none, ended result )
 
         GotRecords result ->
-            ( { model | records = Ui.settle model.records result }, Cmd.none, ended result )
+            ( { model | records = Remote.settle model.records result }, Cmd.none, ended result )
 
         GotHistory result ->
             let
                 history =
-                    Ui.settle model.history result
+                    Remote.settle model.history result
 
                 fromAddress =
                     Maybe.map2 (\id page -> List.filter (\h -> h.id == id) page.items |> List.head) model.wanted (Remote.toMaybe history)

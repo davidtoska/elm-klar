@@ -12,9 +12,10 @@ module Api.Roadmap exposing
 {-| The roadmap of a project and the spans of its schedule, as the server computed them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as D exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Remote as Remote
 
 
 type alias Epic =
@@ -63,21 +64,21 @@ openChildren e =
     e.children - e.doneChildren
 
 
-get : String -> (Result Failure Roadmap -> msg) -> Cmd msg
+get : String -> (Result Remote.Problem Roadmap -> msg) -> Cmd msg
 get project =
     Api.get ("projects/" ++ project ++ "/roadmap") (D.map2 Roadmap (D.field "items" (D.list epicDecoder)) (D.field "truncated" D.bool))
 
 
 {-| The spans that touch a period.
 -}
-schedule : String -> { from : Date, to : Date } -> (Result Failure Schedule -> msg) -> Cmd msg
+schedule : String -> { from : Date, to : Date } -> (Result Remote.Problem Schedule -> msg) -> Cmd msg
 schedule project { from, to } =
     Api.get ("projects/" ++ project ++ "/schedule?from=" ++ Date.toIso from ++ "&to=" ++ Date.toIso to) scheduleDecoder
 
 
 {-| What has a date in a period, over the projects with these keys, or over all of them for none.
 -}
-calendar : List String -> { from : Date, to : Date } -> (Result Failure Schedule -> msg) -> Cmd msg
+calendar : List String -> { from : Date, to : Date } -> (Result Remote.Problem Schedule -> msg) -> Cmd msg
 calendar projects { from, to } =
     Api.get ("calendar?from=" ++ Date.toIso from ++ "&to=" ++ Date.toIso to ++ "&projects=" ++ String.join "," projects) scheduleDecoder
 

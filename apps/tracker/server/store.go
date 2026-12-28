@@ -184,6 +184,11 @@ CREATE INDEX activity_at ON activity(at, id, issue);
 CREATE INDEX issues_release_live ON issues(release) WHERE deleted_at = '' AND release IS NOT NULL;
 CREATE INDEX issues_epics_live ON issues(project) WHERE deleted_at = '' AND type = 'epic';
 CREATE INDEX issues_estimate_live ON issues(project, estimate) WHERE deleted_at='' AND has_estimate=1 AND type<>'epic';`},
+	// 16: klar keeps the preferences now. A row that is not a JSON object is one no client could read; the
+	// columns locale, theme and density went into json with migration 5.
+	{Version: 16, Name: "preferences_to_klar", SQL: `INSERT INTO klar_preferences(user_id,json) SELECT user,json FROM preferences
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='object' AND json<>'{}' ELSE 0 END;
+DROP TABLE preferences;`},
 }
 
 // derivedProjectColumns and derivedIssueColumns fill the columns that follow from other columns.

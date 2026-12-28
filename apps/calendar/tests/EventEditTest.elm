@@ -6,7 +6,9 @@ is the wall clock of the form, and the editor's addresses read back.
 
 import Api.EventEdit as EventEdit
 import Expect
+import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Check as Check
@@ -15,7 +17,6 @@ import Page.EventEdit.Fields as Fields
 import Route
 import Test exposing (Test, describe, test)
 import Url
-import WriteKey
 
 
 day : Int -> Date
@@ -75,6 +76,14 @@ route fragment =
         |> Maybe.withDefault Route.NotFound
 
 
+{-| A new event saved from the editor, and the key it is sent with.
+-}
+create : EventEdit.Model -> ( EventEdit.Model, String )
+create model =
+    KlarApi.write { method = "POST", url = "api/events", body = Just (Encode.string "Planning") } (Decode.succeed ()) model.keys
+        |> Tuple.mapBoth (\keys -> { model | keys = keys }) (.headers >> List.filter (\( name, _ ) -> name == "Idempotency-Key") >> List.map Tuple.second >> String.concat)
+
+
 suite : Test
 suite =
     describe "the event editor"
@@ -98,21 +107,22 @@ suite =
                     |> Encode.encode 0
                     |> String.left 120
                     |> Expect.equal "{\"calendarId\":\"ada@example.com\",\"title\":\"Planning\",\"allDay\":true,\"from\":\"2027-03-10\",\"to\":\"2027-03-11\",\"zone\":\"America/N"
-        , test "a draft given up keeps counting its write keys, so the next create sends a new key" <|
+        , test "a draft given up is another wish: what is saved after it has a new key, also when it reads the same" <|
             \_ ->
                 let
-                    written =
-                        WriteKey.for "api/events" (Encode.string "first") (WriteKey.start 1000 EventEdit.init.keys) |> Tuple.first |> WriteKey.confirm
+                    before =
+                        EventEdit.init "seed"
 
-                    again =
-                        EventEdit.giveUp { init | keys = written }
+                    ( first, sent ) =
+                        create before
 
-                    init =
-                        EventEdit.init
+                    ( again, sentAgain ) =
+                        create first
+
+                    ( _, afterwards ) =
+                        create (EventEdit.giveUp again)
                 in
-                WriteKey.for "api/events" (Encode.string "second") (WriteKey.start 1000 again.keys)
-                    |> Tuple.second
-                    |> Expect.equal "event-editor-1000-2"
+                ( sent == sentAgain, sent == afterwards, String.isEmpty afterwards ) |> Expect.equal ( True, False, False )
         , test "the new and the edit address read back" <|
             \_ ->
                 [ route "/event/new", route "/event/ada%40example.com/e1/edit" ]

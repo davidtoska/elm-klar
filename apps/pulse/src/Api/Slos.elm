@@ -20,7 +20,9 @@ its 48 hourly points and the incidents inside the window, and the three writes.
 import Api
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 
 
@@ -136,7 +138,7 @@ rowsOf =
     D.map .rows
 
 
-loadDetail : Locale -> Int -> (Result Api.Failure Detail -> msg) -> Cmd msg
+loadDetail : Locale -> Int -> (Result Remote.Problem Detail -> msg) -> Cmd msg
 loadDetail locale id toMsg =
     Api.get locale ("/slos/" ++ String.fromInt id) detailDecoder toMsg
 
@@ -155,27 +157,26 @@ body draft extra =
         )
 
 
-create : Locale -> String -> Draft -> (Result Api.Failure Slo -> msg) -> Cmd msg
-create locale key draft toMsg =
-    Api.send locale "POST" "/slos" key (Just (body draft [])) decoder toMsg
+create : Locale -> Draft -> (KlarApi.Reply Slo -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+create locale draft toMsg =
+    Api.send locale "POST" "/slos" (Just (body draft [])) decoder toMsg
 
 
 {-| PUT with the version the form was opened on: a stale one is a 409.
 -}
-update : Locale -> String -> Slo -> Draft -> (Result Api.Failure Slo -> msg) -> Cmd msg
-update locale key old draft toMsg =
+update : Locale -> Slo -> Draft -> (KlarApi.Reply Slo -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+update locale old draft toMsg =
     Api.send locale
         "PUT"
         ("/slos/" ++ String.fromInt old.id)
-        key
         (Just (body draft [ ( "version", E.int old.version ) ]))
         decoder
         toMsg
 
 
-delete : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
-delete locale key id toMsg =
-    Api.send locale "DELETE" ("/slos/" ++ String.fromInt id) key Nothing (D.succeed ()) toMsg
+delete : Locale -> Int -> (KlarApi.Reply () -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+delete locale id toMsg =
+    Api.send locale "DELETE" ("/slos/" ++ String.fromInt id) Nothing (D.succeed ()) toMsg
 
 
 andMap : D.Decoder a -> D.Decoder (a -> b) -> D.Decoder b

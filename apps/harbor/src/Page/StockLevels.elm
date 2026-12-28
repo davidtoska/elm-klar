@@ -7,7 +7,7 @@ the same filter. A warehouse member sees the rows of their own warehouses only (
 may send free goods from there to another one (H39).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Stock exposing (Level)
 import Context exposing (Context)
 import Copy.Allocation as A
@@ -25,6 +25,7 @@ import Klar.Link as Link
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -48,7 +49,7 @@ type alias Model =
 type Msg
     = ViewsMsg Views.Msg
     | ListMsg (ServerList.Msg Level)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Level))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Level))
     | SetBelow String
     | ClearFilters
     | OpenTransfer String Level
@@ -118,8 +119,8 @@ update env msg model =
                 ( views, Views.Stay ) ->
                     ( { model | views = views }, Cmd.none, Ok Nothing )
 
-                ( _, Views.SignedOut ) ->
-                    ( model, Cmd.none, Err () )
+                ( views, Views.SignedOut ) ->
+                    ( { model | views = views }, Cmd.none, Err () )
 
         ListMsg inner ->
             follow env model (ServerList.update inner model.list)
@@ -127,11 +128,11 @@ update env msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow env model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -175,7 +176,7 @@ follow env model step =
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
             :: Cmd.map ViewsMsg viewsCmd
-            :: List.map (\request -> Api.get (env.scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (env.scope (Api.listUrl "stock-levels" request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -195,16 +196,6 @@ belowOf params =
 serverParams : List ( String, String ) -> List Url.Builder.QueryParameter
 serverParams =
     Narrowed.parameters
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    case Narrowed.parameters request.params of
-        [] ->
-            Api.listUrl "stock-levels" request.query
-
-        own ->
-            Api.listUrl "stock-levels" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 exportPath : Model -> String

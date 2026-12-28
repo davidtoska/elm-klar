@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
@@ -31,20 +32,20 @@ type alias Model =
     { items : Remote (List InboxItem)
     , unread : Int
     , opened : Maybe Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure ( List InboxItem, Int ))
+    = Got (Result Remote.Problem ( List InboxItem, Int ))
     | Reload
     | Open InboxItem
-    | MarkedRead Int (Result Api.Failure ())
+    | MarkedRead Int (KlarApi.Reply ())
 
 
 init : Context -> String -> ( Model, Cmd Msg )
 init context nonce =
-    ( { items = Remote.Loading, unread = 0, opened = Nothing, keys = Api.initKeys nonce }, load context )
+    ( { items = Remote.Loading, unread = 0, opened = Nothing, keys = KlarApi.keys nonce }, load context )
 
 
 load : Context -> Cmd Msg
@@ -68,26 +69,31 @@ update context msg model =
         Open item ->
             if item.readAt == Nothing then
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    -- it says that the message is read, however often it is said
+                    ( keys, sending ) =
+                        Api.writeAnew
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/portal/messages/" ++ String.fromInt item.id ++ "/read"
+                            , body = Just (Encode.object [])
+                            , decoder = Decode.succeed ()
+                            , toMsg = MarkedRead item.id
+                            }
+                            model.keys
                 in
                 ( { model | opened = Just item.id, keys = keys }
-                , Api.request
-                    { language = Context.language context.settings
-                    , method = "POST"
-                    , path = "/api/portal/messages/" ++ String.fromInt item.id ++ "/read"
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = Decode.succeed ()
-                    , toMsg = MarkedRead item.id
-                    }
+                , sending
                 , NoEffect
                 )
 
             else
                 ( { model | opened = Just item.id }, Cmd.none, NoEffect )
 
-        MarkedRead id result ->
+        MarkedRead id reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok () ->
                     let
@@ -101,21 +107,14 @@ update context msg model =
                     ( { model
                         | items = Remote.map (List.map mark) model.items
                         , unread = max 0 (model.unread - 1)
-                        , keys = Api.settleKey result model.keys
+                        , keys = keys
                       }
                     , Cmd.none
                     , NoEffect
                     )
 
-                Err failure ->
-                    ( { model | keys = Api.settleKey result model.keys }
-                    , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                Err _ ->
+                    ( { model | keys = keys }, Cmd.none, Ui.ended result )
 
 
 text : Locale -> String -> String -> String

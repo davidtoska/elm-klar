@@ -17,6 +17,7 @@ import Dict
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DataGrid as Grid
@@ -71,8 +72,8 @@ type alias State =
     , form : Form.State ()
     , grid : Grid.State String
     , conflict : Maybe Plan
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
@@ -81,19 +82,19 @@ type Msg
     | FormMsg Form.Msg
     | GridMsg Grid.Msg
     | Save
-    | Saved Submission.Ticket (List Target) (Result Api.Failure Plan)
+    | Saved Submission.Ticket (List Target) (KlarApi.Reply Plan)
     | TakeTheirs Plan
     | KeepMine Plan
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { base = Nothing
     , form = Form.init form
     , grid = Grid.init "sla-targets"
     , conflict = Nothing
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -105,7 +106,18 @@ fill plan state =
         state
 
     else
-        { init | base = Just plan, form = fillForm plan state.form |> Form.markClean, writes = state.writes }
+        fresh plan state.form state
+
+
+{-| The editor with nothing typed in it, and with keys no save has had.
+-}
+fresh : Plan -> Form.State () -> State -> State
+fresh plan before state =
+    let
+        empty =
+            init state.forms |> Api.newKeys
+    in
+    { empty | base = Just plan, form = fillForm plan before |> Form.markClean }
 
 
 fillForm : Plan -> Form.State () -> Form.State ()
@@ -174,14 +186,14 @@ update context msg state =
                 ( next, cmd ) =
                     Form.update form inner state.form
             in
-            ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd, Nothing )
+            ( { state | form = next }, Cmd.map FormMsg cmd, Nothing )
 
         GridMsg inner ->
             let
                 ( grid, cmd ) =
                     Grid.update inner state.grid
             in
-            ( { state | grid = grid, key = Nothing }, Cmd.map GridMsg cmd, Nothing )
+            ( { state | grid = grid }, Cmd.map GridMsg cmd, Nothing )
 
         Save ->
             case Grid.problems attributes state.grid of
@@ -195,32 +207,35 @@ update context msg state =
                 [] ->
                     save context state
 
-        Saved ticket sent result ->
+        Saved ticket sent reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.saved l) |> Result.mapError Api.toSubmission) form state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.saved l) |> Result.mapError KlarApi.submissionError) form settled.form
             in
             case result of
                 Ok plan ->
                     let
                         based =
-                            { state | base = Just plan, form = Form.markClean next, conflict = Nothing, key = Nothing }
+                            { settled | base = Just plan, form = Form.markClean next, conflict = Nothing }
                     in
-                    ( { based | grid = Grid.accept (gridAttributes context.settings based) state.grid }, Cmd.map FormMsg cmd, Nothing )
+                    ( { based | grid = Grid.accept (gridAttributes context.settings based) settled.grid }, Cmd.map FormMsg cmd, Nothing )
 
                 Err error ->
-                    ( { state
+                    ( { settled
                         | form = next
-                        , grid = Grid.rejected attributes (refused sent error) state.grid
+                        , grid = Grid.rejected attributes (refused sent error) settled.grid
                         , conflict =
-                            if error.status == 409 then
-                                Remote.extension "current" Sla.plan error.problem
+                            if Remote.kind error == Remote.conflict then
+                                Remote.extension "current" Sla.plan error
 
                             else
-                                state.conflict
+                                settled.conflict
                       }
                     , Cmd.map FormMsg cmd
-                    , if Api.expired error then
+                    , if KlarApi.sessionEnded error then
                         Just SessionEnded
 
                       else
@@ -228,7 +243,7 @@ update context msg state =
                     )
 
         TakeTheirs plan ->
-            ( { init | base = Just plan, form = fillForm plan (Form.init form) |> Form.markClean, writes = state.writes }, Klar.focus "sla-plan-save" Focused, Nothing )
+            ( fresh plan (Form.init form) state, Klar.focus "sla-plan-save" Focused, Nothing )
 
         KeepMine plan ->
             let
@@ -257,7 +272,6 @@ onTopOf theirs state =
     { state
         | base = Just theirs
         , conflict = Nothing
-        , key = Nothing
         , form =
             state.form
                 |> keep f.name .name .name
@@ -277,14 +291,6 @@ save context state =
     case ( attempt.request, state.base ) of
         ( Just request, Just base ) ->
             let
-                ( key, writes ) =
-                    case state.key of
-                        Just existing ->
-                            ( existing, state.writes )
-
-                        Nothing ->
-                            ( context.keySeed ++ "-slaplan-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
                 v =
                     request.values
 
@@ -293,14 +299,11 @@ save context state =
 
                 body =
                     Sla.encodePlan { base | name = v.name, calendarId = v.calendar, matchPlan = Maybe.withDefault "" v.matchPlan, matchQueue = v.matchQueue, active = v.active, targets = sent }
+
+                ( next, cmd ) =
+                    Api.write (Context.locale context) { method = "PUT", url = "/api/sla/plans/" ++ String.fromInt base.id, body = Just body } Sla.plan (Saved request.ticket sent) state
             in
-            ( { state | form = attempt.state, key = Just key, writes = writes }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.write (Context.locale context) "PUT" key ("/api/sla/plans/" ++ String.fromInt base.id) body Sla.plan (Saved request.ticket sent)
-                ]
-            , Nothing
-            )
+            ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Nothing )
 
         _ ->
             ( { state | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
@@ -308,12 +311,12 @@ save context state =
 
 {-| The server's `targets.<priority>.<field>` problems as cells of the grid.
 -}
-refused : List Target -> Api.Failure -> List { row : Target, column : Grid.ColumnId, problem : String }
+refused : List Target -> Remote.Problem -> List { row : Target, column : Grid.ColumnId, problem : String }
 refused sent error =
     List.concatMap
         (\row ->
             List.filterMap
-                (\( column, field ) -> Dict.get ("targets." ++ row.priority ++ "." ++ field) error.fields |> Maybe.map (\text -> { row = row, column = column, problem = text }))
+                (\( column, field ) -> Dict.get ("targets." ++ row.priority ++ "." ++ field) (KlarApi.fields error) |> Maybe.map (\text -> { row = row, column = column, problem = text }))
                 [ ( firstColumn, "firstResponseMinutes" ), ( nextColumn, "nextResponseMinutes" ), ( resolutionColumn, "resolutionMinutes" ) ]
         )
         sent

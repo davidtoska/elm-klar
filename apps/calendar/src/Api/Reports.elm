@@ -4,9 +4,10 @@ module Api.Reports exposing (Department, Heat, Meetings, Room, RoomUse, Rooms, S
 `GET api/rooms/<id>/utilisation`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -63,20 +64,17 @@ type alias RoomUse =
 
 {-| Asks for a report by its name over the days, both counted, with the server's own filter.
 -}
-fetch : String -> List ( String, String ) -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+fetch : String -> List ( String, String ) -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 fetch name parameters decoder =
-    Api.call
-        { method = "GET"
-        , path = Builder.relative [ "api", "reports", name ] (List.map (\( key, value ) -> Builder.string key value) parameters)
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "reports", name ] (List.map (\( key, value ) -> Builder.string key value) parameters))
         decoder
 
 
-roomUse : String -> (Result Failure RoomUse -> msg) -> Cmd msg
+roomUse : String -> (Result Problem RoomUse -> msg) -> Cmd msg
 roomUse id =
-    Api.call { method = "GET", path = Builder.relative [ "api", "rooms", id, "utilisation" ] [], key = Nothing, body = Nothing }
+    Api.get
+        (Builder.relative [ "api", "rooms", id, "utilisation" ] [])
         (Decode.map4 RoomUse room (Decode.field "thisWeekMinutes" Decode.int) (Decode.field "weeks" Decode.int) (Decode.field "heat" heat))
 
 

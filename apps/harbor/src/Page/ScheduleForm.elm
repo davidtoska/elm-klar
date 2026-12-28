@@ -6,7 +6,7 @@ form with its errors; the page sends it. A time the spring change skips is refus
 the autumn change repeats is asked about, because only a typed time can be either.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Schedule exposing (Booking, Job, Resource)
 import Context exposing (Context)
 import Copy.Schedule as T
@@ -14,12 +14,14 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Date as Date
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -275,10 +277,10 @@ focusWrong model =
 
 {-| The server's refusal, at its field when it names one of these.
 -}
-failed : Locale -> Failure -> Model -> Model
+failed : Locale -> Remote.Problem -> Model -> Model
 failed locale failure model =
-    if List.any (\key -> Dict.member key failure.fields) [ "resource", "start", "end", "reason" ] then
-        { model | errors = failure.fields }
+    if List.any (\key -> Dict.member key (KlarApi.fields failure)) [ "resource", "start", "end", "reason" ] then
+        { model | errors = KlarApi.fields failure }
 
     else
         { model | errors = Dict.singleton "" (Api.message locale failure) }

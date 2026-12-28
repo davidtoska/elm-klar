@@ -249,11 +249,15 @@ func (s *Server) patchLabel(c *Ctx) (any, error) {
 	if len(bad) > 0 {
 		return nil, invalid(c, bad)
 	}
-	if _, err = c.DB.Exec(`UPDATE labels SET name=?,color=? WHERE id=?`, name, color, id); err != nil {
-		return nil, err
-	}
-	if err = c.Audit("update", "label", id, "Renamed label "+old.Name+" to "+name, request(c)); err != nil {
-		return nil, err
+	if name == old.Name && color == old.Color {
+		c.NoAudit() // as it is already: pressed again after its answer was lost
+	} else {
+		if _, err = c.DB.Exec(`UPDATE labels SET name=?,color=? WHERE id=?`, name, color, id); err != nil {
+			return nil, err
+		}
+		if err = c.Audit("update", "label", id, "Renamed label "+old.Name+" to "+name, request(c)); err != nil {
+			return nil, err
+		}
 	}
 	labels, err := labelsOf(c.DB, old.Project)
 	if err != nil {

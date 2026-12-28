@@ -13,6 +13,7 @@ import Copy.Alerts as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -53,25 +54,25 @@ type alias Model =
     , metric : Remote Query
     , states : Table.State String
     , confirm : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotRule Int (Result Api.Failure RuleDetail)
-    | GotEvents Int (Result Api.Failure (List Event))
-    | GotMetric Int (Result Api.Failure Query)
+    = GotRule Int (Result Remote.Problem RuleDetail)
+    | GotEvents Int (Result Remote.Problem (List Event))
+    | GotMetric Int (Result Remote.Problem Query)
     | Retry
     | StatesMsg Table.Msg
     | AskDelete
     | ConfirmMsg ConfirmDialog.Msg
     | DeleteConfirmed
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
 init ctx id =
-    ( { id = id, rule = Remote.Loading, events = Remote.Loading, metric = Remote.NotAsked, states = Table.init "rule-states", confirm = ConfirmDialog.init "rule-delete", counter = 0 }
+    ( { id = id, rule = Remote.Loading, events = Remote.Loading, metric = Remote.NotAsked, states = Table.init "rule-states", confirm = ConfirmDialog.init "rule-delete", keys = KlarApi.keys ctx.keySeed }
     , Cmd.batch [ loadRule ctx id, loadEvents ctx id ]
     , []
     )
@@ -130,11 +131,11 @@ update ctx msg model =
                         ( { model | rule = Remote.settle model.rule (Ok detail), metric = onlyIf (detail.measured /= "") Remote.Loading |> List.head |> Maybe.withDefault Remote.NotAsked }, loadMetric ctx detail, [] )
 
                     Err failure ->
-                        if Api.endsSession failure then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | rule = Remote.settle model.rule (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | rule = Remote.settle model.rule (Err failure) }, Cmd.none, [] )
 
         GotEvents id result ->
             if id /= model.id then
@@ -174,12 +175,20 @@ update ctx msg model =
             ConfirmDialog.update inner model.confirm |> (\( confirm, cmd ) -> ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] ))
 
         DeleteConfirmed ->
-            ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-            , Alerts.deleteRule (Settings.locale ctx.settings) (ctx.keySeed ++ "-rule-delete-" ++ String.fromInt model.counter) model.id Deleted
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Alerts.deleteRule (Settings.locale ctx.settings) model.id Deleted model.keys
+            in
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
-        Deleted (Ok ()) ->
+        Deleted reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> deleted ctx result { model | keys = keys })
+
+
+deleted : Context -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, List Out )
+deleted ctx result model =
+    case result of
+        Ok () ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -189,8 +198,8 @@ update ctx msg model =
             , [ Notify Theme.Success (Copy.ruleDeleted (Settings.locale ctx.settings) (nameOf ctx model)), Go Route.AlertRules ]
             )
 
-        Deleted (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, Teams.ended failure )
+        Err failure ->
+            ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, Teams.ended failure )
 
 
 nameOf : Context -> Model -> String

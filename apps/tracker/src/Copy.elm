@@ -14,6 +14,7 @@ module Copy exposing
     , bulkTitle
     , cancel
     , children
+    , choicesNotSaved
     , comfortable
     , comment
     , commentAdded
@@ -96,6 +97,7 @@ module Copy exposing
     , startDate
     , status
     , statusChanged
+    , stillSignedIn
     , switchDemoUser
     , system
     , theme
@@ -160,6 +162,16 @@ switchDemoUser l =
 signOut : Locale -> String
 signOut l =
     pick l "Sign out" "Logg ut"
+
+
+stillSignedIn : Locale -> String
+stillSignedIn l =
+    pick l "You are still signed in." "Du er fortsatt innlogget."
+
+
+choicesNotSaved : Locale -> String
+choicesNotSaved l =
+    pick l "Your choices were not saved." "Valgene dine ble ikke lagret."
 
 
 email : Locale -> String

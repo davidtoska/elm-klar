@@ -14,7 +14,7 @@ sprint on the right in rank order (drag or move buttons), an estimate per issue,
 each person against the points they carry. Every move saves at once; adding and removing can be undone.
 -}
 
-import Api exposing (Failure, Issue, Sprint)
+import Api exposing (Issue, Sprint)
 import Api.Backlog as Backlog
 import Api.Bulk as Bulk
 import Api.Sprint as ApiSprint
@@ -31,6 +31,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
@@ -80,14 +81,14 @@ type alias Model =
     , problem : Maybe String
     , notice : Maybe String
     , undo : Maybe Undo
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     , generation : Int
     }
 
 
 type Msg
-    = BacklogReply Int (Result Failure Backlog.Answer)
-    | ReportReply Int (Result Failure ApiSprint.Report)
+    = BacklogReply Int (Result Remote.Problem Backlog.Answer)
+    | ReportReply Int (Result Remote.Problem ApiSprint.Report)
     | TableMsg Table.Msg
     | SplitMsg Splitter.Msg
     | SortableMsg Sortable.Msg
@@ -96,11 +97,11 @@ type Msg
     | AddSelected
     | Remove Int
     | UndoLast
-    | Moved Int Wake Undo (Result Failure E.Value)
-    | RankReply Int (Result Failure E.Value)
-    | EstimateReply Int (Result Failure E.Value)
+    | Moved Int Wake Undo (KlarApi.Reply E.Value)
+    | RankReply Int (KlarApi.Reply E.Value)
+    | EstimateReply Int (KlarApi.Reply E.Value)
     | SaveCapacity
-    | CapacityReply Int (Result Failure ApiSprint.Report)
+    | CapacityReply Int (KlarApi.Reply ApiSprint.Report)
     | Retry
     | NoOp
 
@@ -119,7 +120,7 @@ init prefix =
     , problem = Nothing
     , notice = Nothing
     , undo = Nothing
-    , keys = Api.newKeyBook prefix
+    , keys = KlarApi.keys prefix
     , generation = 0
     }
 
@@ -151,11 +152,11 @@ start sprint model =
     )
 
 
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -229,14 +230,11 @@ bulkMove wake into ids model =
                       )
                     ]
                     False
-
-            ( key, keys ) =
-                Api.keyFor body model.keys
         in
-        ( { model | keys = keys, problem = Nothing, notice = Nothing }
-        , Api.send { method = "POST", path = "issues/bulk", body = Just body, key = Just key } D.value (Moved model.generation wake { into = into, ids = ids })
-        , Nothing
-        )
+        -- It says which sprint the issues are in, so each press is a write of its own: in, out and in again.
+        { model | problem = Nothing, notice = Nothing }
+            |> Api.writeAnew { method = "POST", path = "issues/bulk", body = Just body } D.value (Moved model.generation wake { into = into, ids = ids })
+            |> (\( sent, cmd ) -> ( sent, cmd, Nothing ))
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
@@ -259,8 +257,8 @@ update ctx msg model =
                         in
                         ( { loaded | estimates = estimateStates (inSprint loaded) model.estimates }, Cmd.none, Nothing )
 
-                    Err failure ->
-                        ( { model | answer = Remote.settle model.answer (Err (Api.failureProblem failure)) }, Cmd.none, expiredOf result )
+                    Err problem ->
+                        ( { model | answer = Remote.settle model.answer (Err problem) }, Cmd.none, expiredOf result )
 
         ReportReply generation result ->
             if generation /= model.generation then
@@ -271,8 +269,8 @@ update ctx msg model =
                     Ok report ->
                         ( withReport report model, Cmd.none, Nothing )
 
-                    Err failure ->
-                        ( { model | report = Remote.settle model.report (Err (Api.failureProblem failure)) }, Cmd.none, expiredOf result )
+                    Err problem ->
+                        ( { model | report = Remote.settle model.report (Err problem) }, Cmd.none, expiredOf result )
 
         TableMsg inner ->
             let
@@ -311,39 +309,33 @@ update ctx msg model =
             case Rank.moved oldIds newIds |> Maybe.andThen (\id -> Rank.neighbour id newIds |> Maybe.map (Tuple.pair id)) of
                 Just ( id, neighbour ) ->
                     let
-                        body =
-                            E.object [ ( Rank.field neighbour, Rank.value neighbour ) ]
-
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                        ( sent, write ) =
+                            { base | answer = Remote.map (\a -> { a | items = reordered }) model.answer, problem = Nothing }
+                                |> Api.writeAnew
+                                    { method = "POST"
+                                    , path = "issues/" ++ String.fromInt id ++ "/rank"
+                                    , body = Just (E.object [ ( Rank.field neighbour, Rank.value neighbour ) ])
+                                    }
+                                    D.value
+                                    (RankReply model.generation)
                     in
-                    ( { base
-                        | answer = Remote.map (\a -> { a | items = reordered }) model.answer
-                        , keys = keys
-                        , problem = Nothing
-                      }
-                    , Cmd.batch
-                        [ Cmd.map SortableMsg cmd
-                        , Api.send { method = "POST", path = "issues/" ++ String.fromInt id ++ "/rank", body = Just body, key = Just key } D.value (RankReply model.generation)
-                        ]
-                    , Nothing
-                    )
+                    ( sent, Cmd.batch [ Cmd.map SortableMsg cmd, write ], Nothing )
 
                 Nothing ->
                     ( base, Cmd.map SortableMsg cmd, Nothing )
 
-        RankReply generation result ->
-            case result of
-                Ok _ ->
-                    ( { model | keys = Api.keyDone model.keys }, Cmd.none, Nothing )
+        RankReply generation reply ->
+            case Api.settle reply model of
+                ( settled, Ok _ ) ->
+                    ( settled, Cmd.none, Nothing )
 
-                Err failure ->
+                ( settled, Err problem ) ->
                     -- The server refused: read the order it has.
                     let
                         ( next, cmd ) =
-                            reload generation model
+                            reload generation settled
                     in
-                    ( { next | problem = Just (Copy.Failure.withDetails l failure) }, cmd, expiredOf result )
+                    ( { next | problem = Just (Copy.Failure.withDetails l problem) }, cmd, expiredOf (Err problem) )
 
         EstimateMsg id inner ->
             case Dict.get id model.estimates of
@@ -368,16 +360,11 @@ update ctx msg model =
                                     body =
                                         E.object [ ( "version", E.int i.version ), ( "set", E.object [ ( "estimate", Select.value next |> Maybe.map E.int |> Maybe.withDefault E.null ) ] ) ]
 
-                                    ( key, keys ) =
-                                        Api.keyFor body model.keys
+                                    ( sent, write ) =
+                                        { moved | problem = Nothing }
+                                            |> Api.write { method = "PATCH", path = "issues/" ++ String.fromInt id, body = Just body } D.value (EstimateReply model.generation)
                                 in
-                                ( { moved | keys = keys, problem = Nothing }
-                                , Cmd.batch
-                                    [ Cmd.map (EstimateMsg id) cmd
-                                    , Api.send { method = "PATCH", path = "issues/" ++ String.fromInt id, body = Just body, key = Just key } D.value (EstimateReply model.generation)
-                                    ]
-                                , Nothing
-                                )
+                                ( sent, Cmd.batch [ Cmd.map (EstimateMsg id) cmd, write ], Nothing )
 
                             else
                                 ( moved, Cmd.map (EstimateMsg id) cmd, Nothing )
@@ -385,21 +372,21 @@ update ctx msg model =
                         Nothing ->
                             ( moved, Cmd.map (EstimateMsg id) cmd, Nothing )
 
-        EstimateReply generation result ->
-            case result of
-                Ok _ ->
+        EstimateReply generation reply ->
+            case Api.settle reply model of
+                ( settled, Ok _ ) ->
                     let
                         ( next, cmd ) =
-                            reload generation { model | keys = Api.keyDone model.keys }
+                            reload generation settled
                     in
                     ( next, cmd, Just Changed )
 
-                Err failure ->
+                ( settled, Err problem ) ->
                     let
                         ( next, cmd ) =
-                            reload generation model
+                            reload generation settled
                     in
-                    ( { next | problem = Just (Copy.Failure.withDetails l failure) }, cmd, expiredOf result )
+                    ( { next | problem = Just (Copy.Failure.withDetails l problem) }, cmd, expiredOf (Err problem) )
 
         CapacityMsg user inner ->
             case Dict.get user model.capacity of
@@ -418,33 +405,29 @@ update ctx msg model =
                 members =
                     Dict.toList model.capacity
                         |> List.filterMap (\( user, state ) -> NumberInput.value state |> Maybe.map (\points -> ( user, round points )))
-
-                body =
-                    Backlog.capacityBody members
-
-                ( key, keys ) =
-                    Api.keyFor body model.keys
             in
             if List.isEmpty members then
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | keys = keys, problem = Nothing }
-                , Api.send { method = "PUT", path = "sprints/" ++ String.fromInt model.sprintId ++ "/capacity", body = Just body, key = Just key } ApiSprint.reportDecoder (CapacityReply model.generation)
-                , Nothing
-                )
+                { model | problem = Nothing }
+                    |> Api.writeAnew
+                        { method = "PUT", path = "sprints/" ++ String.fromInt model.sprintId ++ "/capacity", body = Just (Backlog.capacityBody members) }
+                        ApiSprint.reportDecoder
+                        (CapacityReply model.generation)
+                    |> (\( sent, cmd ) -> ( sent, cmd, Nothing ))
 
-        CapacityReply _ result ->
-            case result of
-                Ok report ->
+        CapacityReply _ reply ->
+            case Api.settle reply model of
+                ( settled, Ok report ) ->
                     let
                         saved =
-                            withReport report model
+                            withReport report settled
                     in
-                    ( { saved | keys = Api.keyDone model.keys, notice = Just (T.capacitySaved l) }, Cmd.none, Just Changed )
+                    ( { saved | notice = Just (T.capacitySaved l) }, Cmd.none, Just Changed )
 
-                Err failure ->
-                    ( { model | problem = Just (Copy.Failure.withDetails l failure) }, Cmd.none, expiredOf result )
+                ( settled, Err problem ) ->
+                    ( { settled | problem = Just (Copy.Failure.withDetails l problem) }, Cmd.none, expiredOf (Err problem) )
 
         AddSelected ->
             bulkMove ToTable True (Table.selectedIds Ids.int model.table) model
@@ -467,15 +450,15 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        Moved generation wake done result ->
-            case result of
-                Ok value ->
+        Moved generation wake done reply ->
+            case Api.settle reply model of
+                ( settled, Ok value ) ->
                     let
                         skipped =
                             D.decodeValue (D.field "skipped" (D.list (D.field "reason" D.string))) value |> Result.withDefault []
 
                         ( next, cmd ) =
-                            reload generation { model | keys = Api.keyDone model.keys, table = Table.clearSelection model.table }
+                            reload generation { settled | table = Table.clearSelection settled.table }
 
                         count =
                             List.length done.ids
@@ -509,8 +492,8 @@ update ctx msg model =
                     , Just Changed
                     )
 
-                Err failure ->
-                    ( { model | problem = Just (Copy.Failure.withDetails l failure) }, Cmd.none, expiredOf result )
+                ( settled, Err problem ) ->
+                    ( { settled | problem = Just (Copy.Failure.withDetails l problem) }, Cmd.none, expiredOf (Err problem) )
 
         NoOp ->
             ( model, Cmd.none, Nothing )

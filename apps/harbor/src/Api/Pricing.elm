@@ -16,10 +16,11 @@ module Api.Pricing exposing
 all changed prices, and the commands the page itself sends.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Event, Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 import Page.Approval as Approval exposing (Approval)
 import Url.Builder
 
@@ -70,36 +71,33 @@ type alias Line =
     { product : String, sku : String, title : String, categoryEn : String, categoryNb : String, cost : Int, price : Int, next : Int, old : Int }
 
 
-answer : (String -> String) -> String -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+answer : (String -> String) -> String -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 answer scope kind id decoder toMsg =
     Api.get (scope (kind ++ "/" ++ id)) decoder toMsg
 
 
 {-| The prices of one category, of a list or of a change.
 -}
-pricesOf : (String -> String) -> String -> String -> String -> (Result Failure (List Line) -> msg) -> Cmd msg
+pricesOf : (String -> String) -> String -> String -> String -> (Result Remote.Problem (List Line) -> msg) -> Cmd msg
 pricesOf scope kind id category toMsg =
     Api.get (scope (Url.Builder.relative [ kind, id, "prices" ] [ Url.Builder.string "category" category ])) lines toMsg
 
 
 {-| Every price a change touches.
 -}
-changed : (String -> String) -> String -> (Result Failure (List Line) -> msg) -> Cmd msg
+changed : (String -> String) -> String -> (Result Remote.Problem (List Line) -> msg) -> Cmd msg
 changed scope id toMsg =
     Api.get (scope (Url.Builder.relative [ "price-changes", id, "prices" ] [ Url.Builder.string "changed" "true" ])) lines toMsg
 
 
-send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope ("price-changes/" ++ command.id ++ "/commands"))
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg
 

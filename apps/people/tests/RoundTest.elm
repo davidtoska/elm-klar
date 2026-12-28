@@ -1,9 +1,7 @@
 module RoundTest exposing (suite)
 
-import Api
 import Api.Inbox as Inbox
 import Api.Round as Round
-import Dict
 import Expect
 import Json.Decode as D
 import Json.Encode as E
@@ -11,8 +9,10 @@ import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Check as Check
 import Klar.Money as Money
+import Klar.Remote as Remote
 import Page.PayRounds as PayRounds
 import Pages.Rules as Rules
+import Refused
 import Route
 import Test exposing (Test, describe, test)
 import Url
@@ -35,13 +35,13 @@ suite =
             \_ ->
                 let
                     failure =
-                        { status = 409, code = "conflict", message = "", fields = Dict.fromList [ ( "rows.2.proposedMinor", "Changed" ), ( "rows.2.version", "5" ) ], current = """{"rows":[""" ++ line ++ "]}" }
+                        Refused.problem { status = 409, code = "conflict", fields = [ ( "rows.2.proposedMinor", "Changed" ), ( "rows.2.version", "5" ) ], current = """{"rows":[""" ++ line ++ "]}" }
                 in
-                ( Round.problems failure, Api.current Round.currentDecoder failure |> Maybe.map (List.map (\l -> ( l.id, l.version ))) )
+                ( Round.problems failure, Remote.extension "current" Round.currentDecoder failure |> Maybe.map (List.map (\l -> ( l.id, l.version ))) )
                     |> Expect.equal ( [ ( 2, "proposedMinor", "Changed" ) ], Just [ ( 8, 1 ) ] )
         , test "a round in the Inbox is decided at the round" <|
             \_ ->
-                D.decodeString Inbox.decoder ("""{"kind":"merit","id":1,"merit":""" ++ round ++ "}")
+                D.decodeString Inbox.decoder ("""{"kind":"merit","id":1,"event":9,"merit":""" ++ round ++ "}")
                     |> Result.map (\i -> ( i.key, Inbox.decisionPath i ))
                     |> Expect.equal (Ok ( "merit-1", "/api/pay/rounds/1/decision" ))
         , test "the new round's form returns what was put in" <|

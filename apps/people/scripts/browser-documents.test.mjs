@@ -274,7 +274,7 @@ test('the certificate of a long sick leave is attached on the request, in Norweg
   const made = await api(server.url, cookies.employee, 'POST', '/api/leave/requests', { employeeId: 0, type: 'sick', startDate: '2026-06-01', endDate: '2026-06-09', reason: '' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   await signOutAndIn('employee');
-  await api(server.url, cookies.employee, 'PUT', '/api/me/preferences', { locale: 'nb', mode: 'system', density: 'normal' });
+  await api(server.url, cookies.employee, 'PUT', '/api/preferences', { locale: 'nb', mode: 'system', density: 'normal' });
   await page.setViewport(390, 800, { mobile: true });
   await page.navigate(server.url + '/leave/requests/' + made.body.id);
   await page.wait('document.querySelector("#attach-certificate")', 'the certificate card');

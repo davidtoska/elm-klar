@@ -5,13 +5,14 @@ commands; and the outbox with the limits of the invoice matching. `fields` is th
 `policyFacts` in `server/policies.go`, with only the operators the server knows.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Copy.Policies as T
 import Copy.Sales
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Operator(..), Rule)
 import Klar.ServerList as ServerList
 import Url.Builder
@@ -102,9 +103,9 @@ countDecoder =
 
 {-| A command on a policy; an empty `id` is a new one.
 -}
-send : (String -> String) -> { key : String, id : String, action : String, revision : Int, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, id : String, action : String, revision : Int, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope
             (if command.id == "" then
                 "policies"
@@ -113,13 +114,10 @@ send scope command toMsg =
                 "policies/" ++ command.id ++ "/commands"
             )
         )
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg
 
@@ -164,19 +162,22 @@ limitsDecoder =
     D.map4 Limits (D.field "pricePercentBp" D.int) (D.field "amountMinor" D.int) (D.field "freightMinor" D.int) (D.field "revision" D.int)
 
 
-putLimits : (String -> String) -> String -> Limits -> (Result Failure Limits -> msg) -> Cmd msg
+putLimits : (String -> String) -> String -> Limits -> (Result Remote.Problem Limits -> msg) -> Cmd msg
 putLimits scope key limits toMsg =
-    Api.change key
+    let
+        path =
+            scope "settings/matching"
+
+        parts =
+            [ ( "pricePercentBp", E.int limits.percentBp )
+            , ( "amountMinor", E.int limits.amount )
+            , ( "freightMinor", E.int limits.freight )
+            , ( "revision", E.int limits.revision )
+            ]
+    in
+    Api.change (Api.commandId key path parts)
         "PUT"
-        (scope "settings/matching")
-        (Just
-            (E.object
-                [ ( "pricePercentBp", E.int limits.percentBp )
-                , ( "amountMinor", E.int limits.amount )
-                , ( "freightMinor", E.int limits.freight )
-                , ( "revision", E.int limits.revision )
-                ]
-            )
-        )
+        path
+        (Just (E.object parts))
         limitsDecoder
         toMsg

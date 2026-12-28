@@ -85,6 +85,9 @@ func (s *Server) bulkIDs(c *Ctx, in bulkIn) ([]int64, error) {
 	return ids, nil
 }
 
+// bulkSame is no reason to skip an order: it already has the value.
+const bulkSame = "same"
+
 func (s *Server) ordersBulk(c *Ctx) (any, error) {
 	var in bulkIn
 	if err := c.decode(&in); err != nil {
@@ -112,7 +115,7 @@ func (s *Server) ordersBulk(c *Ctx) (any, error) {
 		return nil, err
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	changed, skipped := 0, []bulkSkip{}
+	changed, wrote, skipped := 0, 0, []bulkSkip{}
 	seen := map[int64]bool{}
 	for _, id := range ids {
 		if seen[id] {
@@ -124,11 +127,20 @@ func (s *Server) ordersBulk(c *Ctx) (any, error) {
 			skipped = append(skipped, bulkSkip{ID: id, Reason: "notFound"})
 			continue
 		}
-		if reason := c.bulkOne(o, in); reason != "" {
+		reason := c.bulkOne(o, in)
+		if reason == bulkSame { // it is as asked for, and nobody's open edit gets a conflict for it
+			changed++
+			continue
+		}
+		if reason != "" {
 			skipped = append(skipped, bulkSkip{ID: id, Number: o.Number, Reason: reason})
 			continue
 		}
 		changed++
+		wrote++
+	}
+	if wrote == 0 {
+		return c.asItIs(map[string]any{"changed": changed, "skipped": skipped}, nil)
 	}
 	c.audit("order.bulk", "order", 0, fmt.Sprintf("Bulk %s: %d changed, %d skipped", in.Action, changed, len(skipped)), map[string]any{"action": in.Action, "value": in.Value, "changed": changed, "skipped": len(skipped)})
 	return map[string]any{"changed": changed, "skipped": skipped}, nil
@@ -173,6 +185,9 @@ func (c *Ctx) bulkOne(o order, in bulkIn) string {
 }
 
 func (c *Ctx) bulkSet(o order, column, value, field, from, detail string) string {
+	if value == from {
+		return bulkSame
+	}
 	if _, err := c.db.Exec("UPDATE orders SET "+column+"=?,version=version+1,updated_at=? WHERE id=?", value, stamp(c.now()), o.ID); err != nil {
 		return "failed"
 	}

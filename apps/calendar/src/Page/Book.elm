@@ -4,14 +4,14 @@ module Page.Book exposing (Model, Msg, enter, init, update, view)
 the link that moves or cancels it. Drawn without the shell; nobody signs in.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.PublicBooking as Public exposing (Booking, Guest, Page)
-import Api.Write as Write
 import Browser.Dom as Dom
 import Context exposing (Visitor)
 import Copy.Book as Copy
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -24,7 +24,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.StatusPage as StatusPage
@@ -36,7 +36,6 @@ import Klar.Theme as Theme
 import Links
 import Page.Book.Picker as Picker
 import Task
-import WriteKey
 
 
 type alias Fields =
@@ -72,18 +71,18 @@ type alias Model =
     , stage : Stage
     , taken : Bool
     , form : Form.State ()
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotPage String (Result Failure Page)
+    = GotPage String (Result Problem Page)
     | Read
     | PickerMsg Picker.Msg
     | FormMsg Form.Msg
     | Change
     | Book
-    | Booked Submission.Ticket (Result Failure Booking)
+    | Booked Submission.Ticket (KlarApi.Reply Booking)
     | NoOp
 
 
@@ -91,7 +90,7 @@ type Msg
 -}
 init : String -> Model
 init seed =
-    { slug = "", page = Remote.NotAsked, picker = Picker.init, stage = Choosing, taken = False, form = Form.init form, keys = WriteKey.init ("book-" ++ seed) }
+    { slug = "", page = Remote.NotAsked, picker = Picker.init, stage = Choosing, taken = False, form = Form.init form, keys = KlarApi.keys (seed ++ "-book") }
 
 
 enter : String -> Model -> ( Model, Cmd Msg )
@@ -122,7 +121,7 @@ update visitor msg model =
                         ( { model | page = Remote.Loaded page, picker = picker }, Cmd.map PickerMsg cmd )
 
                     Err failure ->
-                        ( { model | page = Remote.Failed (Api.toProblem failure) }, Cmd.none )
+                        ( { model | page = Remote.Failed failure }, Cmd.none )
 
         Read ->
             enter model.slug model
@@ -159,9 +158,9 @@ update visitor msg model =
                         Just request ->
                             let
                                 ( keys, cmd ) =
-                                    Write.send visitor.now
-                                        (Booked request.ticket)
+                                    Api.write
                                         (Public.book model.slug { startMs = ms, zone = Picker.zoneName model.picker } request.values)
+                                        (Booked request.ticket)
                                         model.keys
                             in
                             ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ] )
@@ -172,21 +171,24 @@ update visitor msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        Booked ticket result ->
+        Booked ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.booked l) result |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.booked l) result |> Result.mapError KlarApi.submissionError) form model.form
 
                 next =
-                    { model | form = state }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok booking ->
-                    ( { next | stage = Done booking, keys = WriteKey.confirm model.keys, form = Form.markClean state }, focusOn "book-manage" )
+                    ( { next | stage = Done booking, form = Form.markClean state }, focusOn "book-manage" )
 
                 Err failure ->
-                    if failure.code == "slotTaken" then
-                        chooseAgain True { next | keys = WriteKey.confirm model.keys, form = keep model.form }
+                    if KlarApi.code failure == "slotTaken" then
+                        chooseAgain True { next | form = keep model.form }
 
                     else
                         ( next, Cmd.map FormMsg cmd )

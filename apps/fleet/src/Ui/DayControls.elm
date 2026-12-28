@@ -6,7 +6,7 @@ has (a dot), read from `GET /api/plan/counts` for the days the calendar shows. C
 asks the page to go to it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy.Plan as Words
 import Html exposing (Html)
@@ -36,7 +36,7 @@ type alias Model =
 type Msg
     = CalendarMsg Calendar.Msg
     | PopoverMsg Popover.Msg
-    | GotCounts { from : Date, to : Date } (Result Failure (List Count))
+    | GotCounts { from : Date, to : Date } (Result Remote.Problem (List Count))
     | Retry
 
 
@@ -127,7 +127,7 @@ update msg model =
 
         GotCounts window result ->
             if window == Calendar.visibleRange model.calendar then
-                ( { model | counts = Remote.settle model.counts (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+                ( { model | counts = Remote.settle model.counts result }, Cmd.none, Nothing )
 
             else
                 ( model, Cmd.none, Nothing )

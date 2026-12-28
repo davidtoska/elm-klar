@@ -6,7 +6,6 @@ All of it is built from one answer of `GET /api/reports/attendance`, so there is
 and the picture and the table cannot disagree.
 -}
 
-import Api
 import Api.AbsenceLog as Log exposing (Figures, Report)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -39,7 +38,7 @@ type alias Model =
 
 type Msg
     = RangeMsg DateRangePicker.Msg
-    | Got (Result Api.Failure Report)
+    | Got (Result Remote.Problem Report)
     | TableMsg Table.Msg
     | Retry
 

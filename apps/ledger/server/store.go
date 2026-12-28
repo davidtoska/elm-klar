@@ -305,7 +305,24 @@ DROP INDEX invoices_number;
 	{Version: 26, Name: "partial credit notes, refunds and write-offs", SQL: creditsSQL},
 	{Version: 27, Name: "indexes that answer the reports alone", SQL: reportIndexesSQL},
 	{Version: 28, Name: "payment runs", SQL: paymentRunsSQL},
+	{Version: 29, Name: "preferences, saved views and notifications kept by klar-go", SQL: personalSQL},
 }
+
+// personalSQL moves what each person keeps into the tables of klar-go. Only text that no client could
+// read is left behind (broken JSON, or JSON of another shape); a broken notice keeps its row, and
+// klar-go answers its params as {}. The ids of the notifications stay: they were given in the order
+// the notices came, which is the order of the inbox.
+const personalSQL = `
+INSERT INTO klar_preferences(user_id,json) SELECT user_id,json FROM preferences
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='object' AND json<>'{}' ELSE 0 END;
+DROP TABLE preferences;
+INSERT INTO klar_saved_views(user_id,list,views) SELECT user_id,list,json FROM saved_views
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='array' ELSE 0 END;
+DROP TABLE saved_views;
+INSERT INTO klar_notifications(id,user_id,at,kind,params,entity,entity_id,read_at,dismissed_at)
+  SELECT id,user_id,at,kind,params_json,entity,entity_id,read_at,dismissed_at FROM notifications;
+DROP TABLE notifications;
+`
 
 // reportIndexesSQL puts the amounts into the two indexes the reports read, so a report never
 // fetches the 136 000 lines one by one, and drops two indexes that a longer one covers (S34).

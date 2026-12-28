@@ -48,6 +48,20 @@ suite =
                 [ ( "enrolledOn", "2026-12-14" ), ( "amountMinor", "190000" ), ( "yearLevel", "10" ), ( "city", "Bergen" ) ]
                     |> List.map (\( field, value ) -> ( Ui.changed norwegian field value, Ui.changed english field value ))
                     |> Expect.equal [ ( "14.12.2026", "2026-12-14" ), ( "1\u{00A0}900,00", "1,900.00" ), ( "10", "10" ), ( "Bergen", "Bergen" ) ]
+        , test "a changed preference is told in the words of the settings page, and only there" <|
+            \_ ->
+                [ ( "preferences", { field = "mode", from = "", to = "dark" } )
+                , ( "preferences", { field = "locale", from = "en", to = "nb" } )
+                , ( "preferences", { field = "density", from = "normal", to = "compact" } )
+                , ( "room", { field = "mode", from = "", to = "dark" } )
+                ]
+                    |> List.map (\( entity, change ) -> Page.Audit.toldChange norwegian entity change)
+                    |> Expect.equal
+                        [ { label = "Utseende", from = "", to = "Mørk" }
+                        , { label = "Språk", from = "English", to = "Norsk" }
+                        , { label = "Tetthet", from = "Normal", to = "Kompakt" }
+                        , { label = "mode", from = "", to = "dark" }
+                        ]
         , test "a day chosen in a conflict goes back in the form from either language" <|
             \_ ->
                 Date.fromIso "2011-05-02"

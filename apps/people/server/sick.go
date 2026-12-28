@@ -350,7 +350,8 @@ func (s *Server) spellOf(q *req, db DB, l *leaveRequest) (*spellFacts, error) {
 }
 
 type followUpInput struct {
-	Note string `json:"note"`
+	Note  string `json:"note"`
+	Event int64  `json:"event"` // newestEvent of the leave request as the client saw it
 }
 
 // completeFollowUp marks a follow-up as held. Only the manager it was given to and a
@@ -389,7 +390,8 @@ func (s *Server) completeFollowUp(q *req, db DB) (any, error) {
 }
 
 // reopenFollowUp takes back a "done" by whoever said it (or a holder of leave.override), while
-// the person is still away. The note stays, for the next time.
+// the person is still away. The note stays, for the next time. It reads no body; the client sends the
+// event it saw in it (events.go).
 func (s *Server) reopenFollowUp(q *req, db DB) (any, error) {
 	id, err := q.pathID("id")
 	if err != nil {

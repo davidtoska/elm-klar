@@ -37,9 +37,11 @@ module Copy exposing
     , signInIntro
     , signInTitle
     , signOut
+    , signOutFailed
     , status
     , statusLabel
     , switchDemoUser
+    , switchFailed
     , themeMode
     , themeModeHint
     , vehicles
@@ -154,6 +156,18 @@ refresh locale =
 signOut : Locale -> String
 signOut locale =
     pick locale "Logg ut" "Sign out"
+
+
+{-| Also when no answer came: then the server may have done it, or not.
+-}
+signOutFailed : Locale -> String
+signOutFailed locale =
+    pick locale "Du kan fortsatt være innlogget. Prøv å logge ut igjen." "You may still be signed in. Try to sign out again."
+
+
+switchFailed : Locale -> String
+switchFailed locale =
+    pick locale "Kunne ikke bytte bruker" "Could not switch user"
 
 
 switchDemoUser : Locale -> String

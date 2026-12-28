@@ -1,4 +1,4 @@
-module Copy.Schedule exposing (bothVersions, changedElsewhere, firstOf, freeOf, goToEvents, guestHint, heading, localTime, once, pageTitle, savedWith, statusName, unknown, visibilityName, yesNo, you)
+module Copy.Schedule exposing (bothVersions, changedElsewhere, firstOf, freeOf, goToEvents, guestHint, heading, localTime, once, pageTitle, savedEvent, savedWith, statusName, unknown, visibilityName, yesNo, you)
 
 {-| The words of the availability list, English and Norwegian.
 -}
@@ -33,6 +33,11 @@ pageTitle l new =
 
 {-| Before the warnings of a save: the event is there, and the next Save changes it.
 -}
+savedEvent : Locale -> String -> String
+savedEvent l title =
+    Locale.pick l { en = "“" ++ title ++ "” is saved.", nb = "«" ++ title ++ "» er lagret." }
+
+
 savedWith : Locale -> String
 savedWith l =
     Locale.pick l { en = "The event is saved, and the guests have been told.", nb = "Hendelsen er lagret, og gjestene har fått beskjed." }

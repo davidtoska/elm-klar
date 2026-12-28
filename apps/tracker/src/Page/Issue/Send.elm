@@ -1,21 +1,29 @@
-module Page.Issue.Send exposing (addCmd, labelsChange, loadActivity, nextKey, selectStep, send, withDetail)
+module Page.Issue.Send exposing (addCmd, answered, labelsChange, loadActivity, selectStep, send, withDetail)
 
 {-| Sending one field change from the issue page, shared by `Page.Issue` and `Page.Issue.Scope`.
 -}
 
 import Api exposing (IssueDetail)
 import Api.Issues
-import Context exposing (Context)
+import Context exposing (Out)
 import Dict
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Page.Issue.Types exposing (Change, Model, Msg(..), Save(..))
 
 
-nextKey : Context -> Model -> ( String, Model )
-nextKey ctx model =
-    ( ctx.keySeed ++ "i" ++ String.fromInt model.sequence, { model | sequence = model.sequence + 1 } )
+{-| The answer to a write of the page: its key is settled first, also when the page has been read again since.
+-}
+answered : KlarApi.Reply a -> Model -> (a -> Model -> ( Model, Cmd Msg, List Out )) -> (Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )) -> ( Model, Cmd Msg, List Out )
+answered reply model done failed =
+    case Api.settle reply model of
+        ( settled, Ok answer ) ->
+            done answer settled
+
+        ( settled, Err problem ) ->
+            failed problem settled
 
 
 addCmd : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -26,14 +34,11 @@ addCmd extra ( model, cmd ) =
 {-| Send one field change from the version this page last read; the description from the version its
 editor was opened on, since the page may have read a newer one meanwhile.
 -}
-send : Context -> Change -> Model -> ( Model, Cmd Msg )
-send ctx change model =
+send : Change -> Model -> ( Model, Cmd Msg )
+send change model =
     case Remote.toMaybe model.detail of
         Just d ->
             let
-                ( key, keyed ) =
-                    nextKey ctx model
-
                 version =
                     if change.field == "description" then
                         model.descVersion
@@ -41,9 +46,8 @@ send ctx change model =
                     else
                         d.issue.version
             in
-            ( { keyed | saves = Dict.insert change.field Saving keyed.saves, changes = Dict.insert change.field change keyed.changes }
-            , Api.Issues.patch d.issue.id version ( change.field, change.value ) key (Saved model.generation change)
-            )
+            { model | saves = Dict.insert change.field Saving model.saves, changes = Dict.insert change.field change model.changes }
+                |> Api.Issues.patch d.issue.id version ( change.field, change.value ) (Saved model.generation change)
 
         Nothing ->
             ( model, Cmd.none )
@@ -62,10 +66,8 @@ selectStep :
     -> Select.State a
     -> (Select.State a -> Model)
     -> (Maybe a -> Maybe Change)
-    -> Context
-    -> Model
     -> ( Model, Cmd Msg )
-selectStep toMsg inner state set toChange ctx model =
+selectStep toMsg inner state set toChange =
     let
         ( next, cmd ) =
             Select.update inner state
@@ -76,7 +78,7 @@ selectStep toMsg inner state set toChange ctx model =
     if Select.value next /= Select.value state then
         case toChange (Select.value next) of
             Just change ->
-                send ctx change moved |> addCmd (Cmd.map toMsg cmd)
+                send change moved |> addCmd (Cmd.map toMsg cmd)
 
             Nothing ->
                 ( moved, Cmd.map toMsg cmd )

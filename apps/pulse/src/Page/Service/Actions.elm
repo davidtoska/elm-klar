@@ -10,10 +10,13 @@ import Context exposing (Context, Out(..))
 import Copy.Catalogue as Copy
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Route
@@ -21,19 +24,19 @@ import Teams
 
 
 type alias Model =
-    { confirm : ConfirmDialog.State, counter : Int }
+    { confirm : ConfirmDialog.State, keys : KlarApi.Keys }
 
 
 type Msg
     = Ask
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed String
-    | Archived (Result Api.Failure ())
+    | Archived (KlarApi.Reply ())
 
 
-init : Model
-init =
-    { confirm = ConfirmDialog.init "archive-dialog", counter = 0 }
+init : String -> Model
+init seed =
+    { confirm = ConfirmDialog.init "archive-dialog", keys = KlarApi.keys (seed ++ "-actions") }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -50,20 +53,28 @@ update ctx msg model =
             ConfirmDialog.update inner model.confirm |> (\( c, cmd ) -> ( { model | confirm = c }, Cmd.map ConfirmMsg cmd, [] ))
 
         Confirmed key ->
-            ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-            , Api.send l "DELETE" ("/services/" ++ key) (ctx.keySeed ++ "-archive-" ++ String.fromInt model.counter) Nothing (D.succeed ()) Archived
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Api.send l "DELETE" ("/services/" ++ key) Nothing (D.succeed ()) Archived model.keys
+            in
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
-        Archived (Ok ()) ->
+        Archived reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> archived l result { model | keys = keys })
+
+
+archived : Locale -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, List Out )
+archived l result model =
+    case result of
+        Ok () ->
             ( { model | confirm = ConfirmDialog.close model.confirm |> Tuple.first }, Cmd.none, [ Notify Theme.Success (Copy.archivedToast l), NamesWanted, Go Route.Services ] )
 
-        Archived (Err failure) ->
-            if Api.endsSession failure then
+        Err failure ->
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+                ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, [] )
 
 
 view : Context -> ServiceDetail -> List (Html Msg)

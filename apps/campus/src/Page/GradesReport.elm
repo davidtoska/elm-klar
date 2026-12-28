@@ -5,7 +5,6 @@ pass rate and the share of IV as tiles, and a table per section with the same nu
 `GET /api/reports/grades` feeds the chart, the tiles and the table.
 -}
 
-import Api
 import Api.ReportCards as Data exposing (GradeFigures, GradesReport, SectionFigures, Term)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -39,9 +38,9 @@ type alias Model =
 
 
 type Msg
-    = GotTerms (Result Api.Failure (List Term))
-    | GotDepartments (Result Api.Failure (List ( Int, String )))
-    | Got (Result Api.Failure GradesReport)
+    = GotTerms (Result Remote.Problem (List Term))
+    | GotDepartments (Result Remote.Problem (List ( Int, String )))
+    | Got (Result Remote.Problem GradesReport)
     | TermMsg (Select.Msg Int)
     | DeptMsg (Select.Msg Int)
     | TableMsg Table.Msg

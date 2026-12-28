@@ -57,7 +57,11 @@ func (c *Ctx) draft() (any, error) {
 			return nil, e
 		}
 	}
-	_, e := c.db.Exec(`INSERT INTO drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(org,actor,record,action) DO UPDATE SET revision=excluded.revision,fields=excluded.fields,updated=excluded.updated`, a.Org, a.ID, input.Record, input.Action, input.Revision, encoded(input.Fields), now())
+	e := c.quietWhenKept(`SELECT count(*) FROM drafts WHERE org=? AND actor=? AND record=? AND action=? AND revision=? AND fields=?`, a.Org, a.ID, input.Record, input.Action, input.Revision, encoded(input.Fields))
+	if e != nil {
+		return nil, e
+	}
+	_, e = c.db.Exec(`INSERT INTO drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(org,actor,record,action) DO UPDATE SET revision=excluded.revision,fields=excluded.fields,updated=excluded.updated`, a.Org, a.ID, input.Record, input.Action, input.Revision, encoded(input.Fields), now())
 	if e != nil {
 		return nil, e
 	}

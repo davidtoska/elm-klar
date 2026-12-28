@@ -13,7 +13,7 @@ import (
 // is written again from the rules below, with the codes in it as words and the days as
 // 10.06.2026. A sentence without a rule is shown as it is stored.
 func (q *req) trailText(summary string) string {
-	if !norwegian(q.R) {
+	if !norwegian(q) {
 		return trailEN(summary)
 	}
 	return trailNB(summary)
@@ -85,7 +85,8 @@ var trailRules = trailPatterns([][2]string{
 	{`^(.+) signed in$`, "$1 logget inn"},
 	{`^(.+) signed out$`, "$1 logget ut"},
 	{`^(.+) switched to (.+)$`, "$1 byttet til $2"},
-	{`^Changed preferences$`, "Endret innstillinger"},
+	{`^(?:Changed preferences|Preferences changed)$`, "Endret innstillinger"},
+	{`^Saved views changed: (\w+)$`, "Endret lagrede visninger: {1}"},
 	{`^Changed (\d+) role permissions$`, "Endret #1(rolletillatelse|rolletillatelser)"},
 	{`^Created the account of (.+) as (.+)$`, "Opprettet kontoen til $1 som {2}"},
 	{`^(.+) chose a new password$`, "$1 valgte et nytt passord"},
@@ -250,6 +251,7 @@ var trailWords = map[string]string{
 	"self": "egenvurdering", "draft": "utkast", "calibration": "kalibrering", "sharing": "deling", "shared": "delt", "closed": "avsluttet",
 	"Manager": "Leder", "HR partner": "HR-partner", "HR": "HR",
 	"workforce": "bemanning", "absence": "fravær", "equality": "likestilling",
+	"directory": "ansatte", "leave": "fravær",
 	"activated": "aktivert", "deactivated": "deaktivert",
 	"firstName": "fornavn", "lastName": "etternavn", "preferredName": "foretrukket navn", "phone": "telefon", "privatePhone": "privat telefon",
 	"email": "e-post", "address": "adresse", "birthDate": "fødselsdato",

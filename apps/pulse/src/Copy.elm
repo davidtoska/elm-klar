@@ -5,7 +5,6 @@ module Copy exposing
     , dash
     , demoBanner
     , email
-    , failureText
     , goToServices
     , goToSettings
     , helpGroupGeneral
@@ -35,18 +34,19 @@ module Copy exposing
     , signInLead
     , signInTooMany
     , signOut
+    , signOutFailed
     , skipHelp
     , statusName
     , tierName
     , undo
     , undone
     , userMenuLabel
+    , viewsNotSaved
     )
 
 {-| Texts several pages share (COMMON 1.13): one function per text, so a missing translation cannot compile.
 -}
 
-import Api exposing (Failure)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -93,6 +93,13 @@ signIn l =
 signOut : Locale -> String
 signOut l =
     pick l "Sign out" "Logg ut"
+
+
+{-| Also when no answer came: then the server may have done it, or not.
+-}
+signOutFailed : Locale -> String -> String
+signOutFailed l why =
+    pick l "You may still be signed in. Try to sign out again. " "Du kan fortsatt være innlogget. Prøv å logge ut igjen. " ++ why
 
 
 signInLead : Locale -> String
@@ -295,26 +302,6 @@ tierName l tier =
     pick l ("Tier " ++ String.fromInt tier) ("Nivå " ++ String.fromInt tier)
 
 
-{-| The sentence for a failure: the server's own message when it sent one, otherwise a text by status.
--}
-failureText : Locale -> Failure -> String
-failureText l failure =
-    if not (String.isEmpty failure.message) then
-        failure.message
-
-    else if failure.status == 0 then
-        pick l "The server cannot be reached." "Tjeneren kan ikke nås."
-
-    else if failure.status == -1 then
-        pick l "The server did not answer in time." "Tjeneren svarte ikke i tide."
-
-    else if failure.status == 403 then
-        pick l "You may not do this." "Du har ikke lov til dette."
-
-    else
-        pick l "Something went wrong on the server." "Noe gikk galt på tjeneren."
-
-
 undo : Locale -> String
 undo l =
     pick l "Undo" "Angre"
@@ -323,3 +310,8 @@ undo l =
 undone : Locale -> String
 undone l =
     pick l "Undone." "Angret."
+
+
+viewsNotSaved : Locale -> String
+viewsNotSaved l =
+    pick l "The views were not saved" "Visningene ble ikke lagret"

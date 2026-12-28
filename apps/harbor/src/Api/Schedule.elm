@@ -4,11 +4,12 @@ module Api.Schedule exposing (Booking, Job, Plan, Resource, Window, backlogDecod
 time, and `book`, `rebook` and `unbook` on a work item.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Date as Date exposing (Date)
+import Klar.Remote as Remote
 import Time
 import Url.Builder
 
@@ -134,16 +135,13 @@ backlogDecoder =
 
 {-| `action` on a work item. `key` is the id of the command: the same key is the same command.
 -}
-send : (String -> String) -> { key : String, action : String, workItem : String, revision : Int, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, action : String, workItem : String, revision : Int, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope ("work-items/" ++ command.workItem ++ "/commands"))
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg

@@ -175,6 +175,9 @@ func (s *Server) driverDeactivate(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !cur.Active {
+		return c.asItIs(cur, nil)
+	}
 	if in.Version != cur.Version {
 		return nil, conflictWith("Someone else changed driver "+cur.EmployeeNo+". Load the latest and try again.",
 			"Noen andre har endret sjåfør "+cur.EmployeeNo+". Last inn siste versjon og prøv igjen.", cur)

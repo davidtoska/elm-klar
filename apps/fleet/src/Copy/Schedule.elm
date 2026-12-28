@@ -103,6 +103,9 @@ word locale key =
         "confirmedTitle" ->
             pick locale "Vakter bekreftet" "Shifts confirmed"
 
+        "noneConfirmedTitle" ->
+            pick locale "Ingen vakter å bekrefte" "No shifts to confirm"
+
         "notConfirmedTitle" ->
             pick locale "Vaktene ble ikke bekreftet" "The shifts were not confirmed"
 

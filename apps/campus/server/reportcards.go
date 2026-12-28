@@ -281,6 +281,18 @@ func (s *Server) reportCardsPublish(c *Ctx) (any, error) {
 	}
 	published, _ := res.RowsAffected()
 	if published == 0 {
+		// pressed again after its answer was lost, or after a colleague did it: the cards are out
+		scope, where := `SELECT count(*) FROM report_cards WHERE term_id=? AND status='published'`, []any{in.TermID}
+		if in.GroupID != 0 {
+			scope += ` AND student_id IN (SELECT id FROM students WHERE group_id=?)`
+			where = append(where, in.GroupID)
+		}
+		if err = c.DB.QueryRow(scope, where...).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			return c.asItIs(map[string]any{"termId": in.TermID, "groupId": in.GroupID, "published": 0}, nil)
+		}
 		return nil, c.Fail(409, "nothingToPublish", "There is no draft to publish.", "Det er ingen kladd å utstede.")
 	}
 	if err = c.Audit("reportcard.publish", "term", in.TermID, "Published "+plural(int(published), "report card", "report cards"), map[string]any{"group": in.GroupID, "cards": published}); err != nil {

@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, refresh, undoInvitation, undoRole, update, view)
+module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, refresh, reworded, undoInvitation, undoRole, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
@@ -8,6 +8,7 @@ the session ends or the person is switched (Main starts again from `init`).
 import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Settings exposing (Settings)
 import Page.AdminArea
 import Page.ApiKeyNew
 import Page.ApiKeys
@@ -77,6 +78,22 @@ refresh =
     Pages.Overlays.refresh
 
 
+{-| The language changed: the words a page put into its model follow it (the names of the fixed views).
+-}
+reworded : Settings -> Model -> ( Model, Cmd Msg )
+reworded settings model =
+    let
+        ( tenants, tenantsCmd ) =
+            Page.Tenants.reworded settings model.tenants
+
+        ( deliveries, deliveriesCmd ) =
+            Page.DeliveriesArea.reworded settings model.deliveries
+    in
+    ( { model | tenants = tenants, deliveries = deliveries }
+    , Cmd.batch [ Cmd.map TenantsMsg tenantsCmd, Cmd.map DeliveriesMsg deliveriesCmd ]
+    )
+
+
 {-| The message of an Undo toast for a member's role (Main wraps it in `PagesMsg`).
 -}
 undoRole : Context.RoleUndo -> Msg
@@ -111,7 +128,7 @@ the person signs in (C13).
 -}
 keepDraft : Model -> Model
 keepDraft model =
-    { init | edit = model.edit, new = model.new }
+    { init | edit = Page.TenantEdit.kept model.edit, new = Page.TenantNew.kept model.new }
 
 
 {-| The route was entered, or its address changed (the query is what follows the `?`).

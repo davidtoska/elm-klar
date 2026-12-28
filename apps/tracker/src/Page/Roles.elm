@@ -9,11 +9,12 @@ module Page.Roles exposing
 {-| The roles and their permissions as a read-only matrix, from GET /api/roles.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Wire exposing (Roles)
 import Context exposing (Context, Out(..))
 import Copy.Admin as Text
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
@@ -30,7 +31,7 @@ type alias Model =
 
 type Msg
     = MatrixMsg PermissionMatrix.Msg
-    | Got (Result Failure Roles)
+    | Got (Result Remote.Problem Roles)
     | Reload
 
 
@@ -55,11 +56,11 @@ update _ msg model =
             ( { model | matrix = matrix }, Cmd.map MatrixMsg cmd, [] )
 
         Got result ->
-            ( { model | roles = Remote.settle model.roles (Result.mapError Api.failureProblem result) }
+            ( { model | roles = Remote.settle model.roles result }
             , Cmd.none
             , case result of
-                Err failure ->
-                    if failure.status == 401 then
+                Err problem ->
+                    if KlarApi.sessionEnded problem then
                         [ SessionEnded ]
 
                     else

@@ -180,11 +180,11 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if err != nil {
 			return nil, workError(404, "Employee not found.")
 		}
+		if next == old.Role && dept == old.Department {
+			return object{"ok": true}, nil // it is so already, also when the answer to this save was lost: the trail has nothing to tell
+		}
 		if str(b["previousRole"]) != old.Role || str(b["previousDepartment"]) != old.Department {
 			return nil, workError(409, "Employee changed. Refresh before saving.")
-		}
-		if next == old.Role && dept == old.Department {
-			return object{"ok": true}, nil // nothing changed, so the trail has nothing to tell
 		}
 		if _, err = tx.Exec("UPDATE work_employees SET role=?,department=?,version=version+1 WHERE email=?", next, dept, email); err != nil {
 			return nil, err

@@ -1,14 +1,14 @@
 module PayTest exposing (suite)
 
-import Api exposing (Failure)
 import Api.Employee
 import Api.Pay as Pay
-import Dict
 import Expect
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Locale as Locale
 import Klar.Money as Money
+import Klar.Remote as Remote
+import Refused
 import Test exposing (Test, describe, test)
 
 
@@ -19,9 +19,9 @@ person =
     "compaPermille":1083,"outsideBand":false,"lastChange":"2026-05-01"}"""
 
 
-failure : List ( String, String ) -> Failure
+failure : List ( String, String ) -> Remote.Problem
 failure fields =
-    { status = 409, code = "conflict", message = "m", fields = Dict.fromList fields, current = "" }
+    Refused.problem { status = 422, code = "validation", fields = fields, current = "" }
 
 
 suite : Test
@@ -63,16 +63,13 @@ suite =
         , test "a 409 carries the stale rows with the version they have now, a 422 none" <|
             \_ ->
                 let
-                    refused =
-                        failure []
-
                     stale =
-                        { refused | current = """{"rows":[{"id":3,"jobFamily":"design","level":2,"minMinor":100,"midMinor":250,"maxMinor":300,"version":5}]}""" }
+                        Refused.problem { status = 409, code = "conflict", fields = [], current = """{"rows":[{"id":3,"jobFamily":"design","level":2,"minMinor":100,"midMinor":250,"maxMinor":300,"version":5}]}""" }
 
                     read =
-                        Api.current (Pay.bandsSavedDecoder "NOK") >> Maybe.map (List.map (\r -> ( r.id, Maybe.map Money.toMinor r.mid, r.version )))
+                        Remote.extension "current" (Pay.bandsSavedDecoder "NOK") >> Maybe.map (List.map (\r -> ( r.id, Maybe.map Money.toMinor r.mid, r.version )))
                 in
-                ( read stale, read { stale | status = 422, code = "validation" } )
+                ( read stale, read (failure [ ( "rows.0.mid", "too high" ) ]) )
                     |> Expect.equal ( Just [ ( 3, Just 250, 5 ) ], Nothing )
         , test "a 422 names cells by place and column" <|
             \_ ->

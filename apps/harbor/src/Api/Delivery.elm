@@ -4,10 +4,11 @@ module Api.Delivery exposing (Board, Group, Member, Note, NoteLine, PickRow, Rel
 group command `P/deliveries/{number}/commands`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 
 
 type alias Member =
@@ -117,18 +118,13 @@ andMap =
 
 {-| One action on every shipment of a delivery group, all or nothing.
 -}
-groupCommand : (String -> String) -> String -> String -> String -> String -> (Result Failure Outcome -> msg) -> Cmd msg
+groupCommand : (String -> String) -> String -> String -> String -> String -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 groupCommand scope key number action reason toMsg =
-    let
-        body =
-            E.object
-                [ ( "id", E.string key )
-                , ( "action", E.string action )
-                , ( "revision", E.int 0 )
-                , ( "fields", E.object [ ( "reason", E.string reason ) ] )
-                ]
-    in
-    Api.command key (scope ("deliveries/" ++ number ++ "/commands")) body Api.Records.outcomeDecoder toMsg
+    Api.command key
+        (scope ("deliveries/" ++ number ++ "/commands"))
+        [ ( "action", E.string action ), ( "revision", E.int 0 ), ( "fields", E.object [ ( "reason", E.string reason ) ] ) ]
+        Api.Records.outcomeDecoder
+        toMsg
 
 
 type alias NoteLine =
@@ -182,10 +178,10 @@ releasedDecoder =
         )
 
 
-bulk : (String -> String) -> String -> String -> String -> List String -> (Result Failure (List Released) -> msg) -> Cmd msg
+bulk : (String -> String) -> String -> String -> String -> List String -> (Result Remote.Problem (List Released) -> msg) -> Cmd msg
 bulk scope kind action key ids toMsg =
-    Api.command key
+    Api.repeatable key
         (scope (kind ++ "/bulk/" ++ action))
-        (E.object [ ( "id", E.string key ), ( "ids", E.list E.string ids ) ])
+        [ ( "ids", E.list E.string ids ) ]
         releasedDecoder
         toMsg

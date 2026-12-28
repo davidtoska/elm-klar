@@ -4,11 +4,12 @@ module Api.Team exposing (Block, Day, Person, Query, day)
 answers for the reader and their own team.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Occurrences as Served
 import Api.Schedule as Schedule
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Remote exposing (Problem)
 import Url.Builder as Builder
 
 
@@ -54,20 +55,16 @@ type alias Block =
     }
 
 
-day : Query -> (Result Failure Day -> msg) -> Cmd msg
+day : Query -> (Result Problem Day -> msg) -> Cmd msg
 day query =
-    Api.call
-        { method = "GET"
-        , path =
-            Builder.relative [ "api", "team-day" ]
-                [ Builder.string "date" (Date.toIso query.date)
-                , Builder.string "zone" query.zone
-                , Builder.string "people" (String.join "," query.people)
-                , Builder.int "page" query.page
-                ]
-        , key = Nothing
-        , body = Nothing
-        }
+    Api.get
+        (Builder.relative [ "api", "team-day" ]
+            [ Builder.string "date" (Date.toIso query.date)
+            , Builder.string "zone" query.zone
+            , Builder.string "people" (String.join "," query.people)
+            , Builder.int "page" query.page
+            ]
+        )
         (Decode.map6 Day
             (Decode.field "team" Decode.string)
             (Decode.field "own" Decode.bool)

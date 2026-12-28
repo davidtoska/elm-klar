@@ -3,18 +3,18 @@ module Page.Dispatch.Types exposing (Action(..), Answer, Model, Msg(..), Section
 {-| The model and messages of the dispatch board, apart so that the view can read them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Board as Board
+import Klar.Api as KlarApi
 import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date
 import Klar.Drawer as Drawer
 import Klar.Kanban as Kanban
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Tabs as Tabs
 import Klar.Toast as Toast
 import Page.Dispatch.Lane exposing (Lane)
-import Ui
 import Ui.DayControls as DayControls
 
 
@@ -39,9 +39,7 @@ type alias Answer =
 
 
 type alias Model =
-    { seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    { keys : KlarApi.Keys
     , date : String
     , wanted : Maybe Int
     , depotIds : List Int
@@ -60,16 +58,16 @@ type alias Model =
 
 
 type Msg
-    = GotDepots (Result Failure (List Api.Depot))
-    | GotBoard Bool (Result Failure Board.Data)
+    = GotDepots (Result Remote.Problem (List Api.Depot))
+    | GotBoard Bool (Result Remote.Problem Board.Data)
     | Reload
     | DepotMsg (Select.Msg Int)
     | ControlsMsg DayControls.Msg
     | TabsMsg (Tabs.Msg Section)
     | RoutesBoard Kanban.Msg
     | OrdersBoard Kanban.Msg
-    | SavedRoute Int (Result Failure Int)
-    | SavedOrder Int (Result Failure Answer)
+    | SavedRoute Int (KlarApi.Reply Int)
+    | SavedOrder Int (KlarApi.Reply Answer)
     | RetryRoute Int
     | RetryOrder Int
     | OpenCard Int
@@ -79,7 +77,7 @@ type Msg
     | CloseDrawer
     | GoTo String
     | Undo Action Int
-    | GotUndo Action (Result Failure Answer)
+    | GotUndo Action (KlarApi.Reply Answer)
     | ToastMsg Toast.Msg
 
 

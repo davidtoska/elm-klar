@@ -5,12 +5,13 @@ dialog as the board's: "In review is at its limit of 5. Move anyway?" and a reas
 audit log. Anyone else sees the server's sentence under the control.
 -}
 
-import Api exposing (Failure)
 import Api.Issues
 import Context exposing (Context, Out)
 import Copy.Board as T
+import Copy.Failure
 import Dict
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Modal as Modal
@@ -19,20 +20,19 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Text as KText
 import Klar.TextInput as TextInput
-import Page.Issue.Send exposing (nextKey)
 import Page.Issue.Types exposing (Change, Model, Msg(..), Save(..))
 
 
 {-| Open the dialog for a status change the server refused over the limit.
 -}
-ask : Context -> Change -> Failure -> Model -> ( Model, Cmd Msg, List Out )
-ask ctx change failure model =
+ask : Context -> Change -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+ask ctx change problem model =
     let
         l =
             Settings.locale ctx.settings
 
         question =
-            T.moveAnywayQuestion l (Dict.get "status" failure.fields |> Maybe.withDefault failure.message)
+            T.moveAnywayQuestion l (Dict.get "status" (KlarApi.fields problem) |> Maybe.withDefault (Copy.Failure.message l problem))
 
         ( modal, cmd ) =
             Modal.open "" model.wipModal
@@ -82,20 +82,21 @@ update ctx msg model =
 
                     else
                         let
-                            ( key, keyed ) =
-                                nextKey ctx model
-
                             ( modal, close ) =
-                                Modal.close keyed.wipModal
+                                Modal.close model.wipModal
+
+                            ( sent, cmd ) =
+                                { model
+                                    | wipAsk = Nothing
+                                    , wipModal = modal
+                                    , saves = Dict.insert a.change.field Saving model.saves
+                                    , changes = Dict.insert a.change.field a.change model.changes
+                                }
+                                    |> Api.Issues.patchOverride d.issue.id d.issue.version ( a.change.field, a.change.value ) (String.trim a.text) (Saved model.generation a.change)
                         in
-                        ( { keyed
-                            | wipAsk = Nothing
-                            , wipModal = modal
-                            , saves = Dict.insert a.change.field Saving keyed.saves
-                            , changes = Dict.insert a.change.field a.change keyed.changes
-                          }
+                        ( sent
                         , Cmd.batch
-                            [ Api.Issues.patchOverride d.issue.id d.issue.version ( a.change.field, a.change.value ) (String.trim a.text) key (Saved model.generation a.change)
+                            [ cmd
                             , Cmd.map WipModalMsg close
                             ]
                         )

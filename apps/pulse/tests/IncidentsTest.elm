@@ -13,7 +13,7 @@ row =
     """{"number":1000,"title":"Card payments failing","severity":"sev1","status":"acknowledged","service":{"key":"payments","name":"Payments"},
 "commander":{"id":3,"name":"Marcus Lindqvist"},"comms":null,"openedAt":1000,"ackedAt":2000,"ackedBy":{"id":4,"name":"Aisha Rahman"},
 "mitigatedAt":null,"resolvedAt":null,"source":"alert","customerImpact":true,"escalationLevel":1,"nextEscalationAt":null,"episodeId":null,
-"mergedInto":null,"serviceCount":2,"version":3"""
+"mergedInto":null,"serviceCount":2,"version":3,"revision":41"""
 
 
 detail : String

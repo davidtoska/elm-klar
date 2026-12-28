@@ -24,6 +24,7 @@ import Dict
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -41,7 +42,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Page.Issue.Send exposing (addCmd, loadActivity, nextKey)
+import Page.Issue.Send exposing (addCmd, answered, loadActivity)
 import Page.Issue.Sync exposing (endedBy, syncControls)
 import Page.Issue.Types exposing (Model, Msg(..), canEdit, statusNameOf)
 import Ui
@@ -91,20 +92,15 @@ update ctx msg model =
                     Ok page ->
                         ( { model | linkHits = Remote.settle model.linkHits (Ok page.items) }, Cmd.none, [] )
 
-                    Err failure ->
-                        ( { model | linkHits = Remote.settle model.linkHits (Err (Api.toProblem failure)) }, Cmd.none, endedBy failure )
+                    Err problem ->
+                        ( { model | linkHits = Remote.settle model.linkHits (Err problem) }, Cmd.none, endedBy problem )
 
         AddLink ->
             case ( Remote.toMaybe model.detail, Select.value model.linkKind, Select.value model.linkTarget ) of
                 ( Just d, Just kind, Just target ) ->
-                    let
-                        ( key, keyed ) =
-                            nextKey ctx model
-                    in
-                    ( { keyed | linkBusy = True, linkProblem = Nothing }
-                    , Api.Issues.addLink d.issue.id kind target key (LinkAdded model.generation)
-                    , []
-                    )
+                    { model | linkBusy = True, linkProblem = Nothing }
+                        |> Api.Issues.addLink d.issue.id kind target (LinkAdded model.generation)
+                        |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
                 ( Just _, _, Nothing ) ->
                     ( { model | linkProblem = Just (D.noTarget (Settings.locale ctx.settings)) }, Klar.focus "issue-link-target" NoFocus, [] )
@@ -112,64 +108,70 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        LinkAdded generation (Ok detail) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+        LinkAdded generation reply ->
+            answered reply
+                model
+                (\detail settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-            else
-                loadActivity
-                    (syncControls detail
-                        { model
-                            | detail = Remote.settle model.detail (Ok detail)
-                            , linkBusy = False
-                            , linkProblem = Nothing
-                            , linkTarget = Select.init "issue-link-target"
-                            , linkHits = Remote.NotAsked
-                        }
-                    )
-                    |> (\( m, cmd ) -> ( m, cmd, [] ))
+                    else
+                        loadActivity
+                            (syncControls detail
+                                { settled
+                                    | detail = Remote.settle settled.detail (Ok detail)
+                                    , linkBusy = False
+                                    , linkProblem = Nothing
+                                    , linkTarget = Select.init "issue-link-target"
+                                    , linkHits = Remote.NotAsked
+                                }
+                            )
+                            |> (\( m, cmd ) -> ( m, cmd, [] ))
+                )
+                (\problem settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-        LinkAdded generation (Err failure) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                ( { model | linkBusy = False, linkProblem = Just (Dict.get "target" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }
-                , Cmd.none
-                , endedBy failure
+                    else
+                        ( { settled | linkBusy = False, linkProblem = Just (Dict.get "target" (KlarApi.fields problem) |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) problem)) }
+                        , Cmd.none
+                        , endedBy problem
+                        )
                 )
 
         RemoveLink id ->
             case Remote.toMaybe model.detail of
                 Just d ->
-                    let
-                        ( key, keyed ) =
-                            nextKey ctx model
-                    in
-                    ( { keyed | linkBusy = True, linkProblem = Nothing }, Api.Issues.deleteLink d.issue.id id key (LinkRemoved model.generation id), [] )
+                    { model | linkBusy = True, linkProblem = Nothing }
+                        |> Api.Issues.deleteLink d.issue.id id (LinkRemoved model.generation id)
+                        |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        LinkRemoved generation id (Ok detail) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+        LinkRemoved generation id reply ->
+            answered reply
+                model
+                (\detail settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-            else
-                ( syncControls detail { model | detail = Remote.settle model.detail (Ok detail), linkBusy = False }
-                , Klar.focus (afterRemoval id (Remote.toMaybe model.detail |> Maybe.map .links |> Maybe.withDefault [])) NoFocus
-                , []
+                    else
+                        ( syncControls detail { settled | detail = Remote.settle settled.detail (Ok detail), linkBusy = False }
+                        , Klar.focus (afterRemoval id (Remote.toMaybe settled.detail |> Maybe.map .links |> Maybe.withDefault [])) NoFocus
+                        , []
+                        )
+                )
+                (\problem settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
+
+                    else
+                        ( { settled | linkBusy = False, linkProblem = Just (Copy.Failure.message (Settings.locale ctx.settings) problem) }, Klar.focus (removeId id) NoFocus, endedBy problem )
                 )
 
-        LinkRemoved generation id (Err failure) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                ( { model | linkBusy = False, linkProblem = Just (Copy.Failure.message (Settings.locale ctx.settings) failure) }, Klar.focus (removeId id) NoFocus, endedBy failure )
-
         TriageAccept ->
-            runTriage ctx "accept" "" { model | triaging = Just { action = "accept", text = "", busy = True, problem = Nothing } }
+            runTriage "accept" "" { model | triaging = Just { action = "accept", text = "", busy = True, problem = Nothing } }
 
         TriageAsk action ->
             let
@@ -194,7 +196,7 @@ update ctx msg model =
         TriageSubmit ->
             case model.triaging of
                 Just t ->
-                    runTriage ctx t.action t.text { model | triaging = Just { t | busy = True, problem = Nothing } }
+                    runTriage t.action t.text { model | triaging = Just { t | busy = True, problem = Nothing } }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -202,55 +204,59 @@ update ctx msg model =
         RestoreIssue ->
             case Remote.toMaybe model.detail of
                 Just d ->
-                    let
-                        ( key, keyed ) =
-                            nextKey ctx model
-                    in
-                    ( keyed, Api.Bulk.restoreIssue d.issue.id key (Restored model.generation), [] )
+                    Api.Bulk.restoreIssue d.issue.id (Restored model.generation) model |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Restored generation (Ok detail) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+        Restored generation reply ->
+            answered reply
+                model
+                (\detail settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-            else
-                -- The banner went away with its button.
-                loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
-                    |> addCmd (Klar.focus "watch-issue" NoFocus)
-                    |> (\( m, c ) -> ( m, c, [ RefusalOver ] ))
+                    else
+                        -- The banner went away with its button.
+                        loadActivity (syncControls detail { settled | detail = Remote.settle settled.detail (Ok detail) })
+                            |> addCmd (Klar.focus "watch-issue" NoFocus)
+                            |> (\( m, c ) -> ( m, c, [ RefusalOver ] ))
+                )
+                (\problem settled ->
+                    ( settled, Cmd.none, endedBy problem ++ [ Context.Refused (Copy.Failure.message (Settings.locale ctx.settings) problem) ] )
+                )
 
-        Restored _ (Err failure) ->
-            ( model, Cmd.none, endedBy failure ++ [ Context.Refused (Copy.Failure.message (Settings.locale ctx.settings) failure) ] )
+        TriageDone generation reply ->
+            answered reply
+                model
+                (\detail settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-        TriageDone generation (Ok detail) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+                    else
+                        let
+                            ( modal, cmd ) =
+                                Modal.close settled.triageModal
+                        in
+                        loadActivity (syncControls detail { settled | detail = Remote.settle settled.detail (Ok detail), triaging = Nothing, triageModal = modal })
+                            |> addCmd (Cmd.map TriageModalMsg cmd)
+                            |> addCmd (Klar.focus "watch-issue" NoFocus)
+                            |> (\( m, c ) -> ( m, c, [ RefreshCounts ] ))
+                )
+                (\problem settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-            else
-                let
-                    ( modal, cmd ) =
-                        Modal.close model.triageModal
-                in
-                loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail), triaging = Nothing, triageModal = modal })
-                    |> addCmd (Cmd.map TriageModalMsg cmd)
-                    |> addCmd (Klar.focus "watch-issue" NoFocus)
-                    |> (\( m, c ) -> ( m, c, [ RefreshCounts ] ))
-
-        TriageDone generation (Err failure) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                let
-                    message =
-                        [ "of", "comment", "action" ]
-                            |> List.filterMap (\field -> Dict.get field failure.fields)
-                            |> List.head
-                            |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)
-                in
-                ( { model | triaging = Maybe.map (\t -> { t | busy = False, problem = Just message }) model.triaging }, Klar.focus "triage-text" NoFocus, endedBy failure )
+                    else
+                        let
+                            message =
+                                [ "of", "comment", "action" ]
+                                    |> List.filterMap (\field -> Dict.get field (KlarApi.fields problem))
+                                    |> List.head
+                                    |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) problem)
+                        in
+                        ( { settled | triaging = Maybe.map (\t -> { t | busy = False, problem = Just message }) settled.triaging }, Klar.focus "triage-text" NoFocus, endedBy problem )
+                )
 
         ChildTableMsg inner ->
             let
@@ -310,15 +316,11 @@ keepHits hits =
     hits
 
 
-runTriage : Context -> String -> String -> Model -> ( Model, Cmd Msg, List Out )
-runTriage ctx action text model =
+runTriage : String -> String -> Model -> ( Model, Cmd Msg, List Out )
+runTriage action text model =
     case Remote.toMaybe model.detail of
         Just d ->
-            let
-                ( key, keyed ) =
-                    nextKey ctx model
-            in
-            ( keyed, Api.Issues.triage d.issue.id action text key (TriageDone model.generation), [] )
+            Api.Issues.triage d.issue.id action text (TriageDone model.generation) model |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
         Nothing ->
             ( model, Cmd.none, [] )

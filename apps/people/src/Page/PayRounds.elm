@@ -4,7 +4,7 @@ module Page.PayRounds exposing (Fields, Model, Msg, Values, form, init, isDirty,
 one, and the round of the address (`Page.PayRound`), so `Pages` has one entry for both.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Round as Round exposing (Rounds)
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
@@ -12,6 +12,7 @@ import Copy.Leave as L
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.CardList as CardList
@@ -74,19 +75,19 @@ type Model
 
 
 type alias ListModel =
-    { rounds : Remote Rounds, modal : Modal.State, discard : Discard.State, form : Form.State (), writes : Api.Writes }
+    { rounds : Remote Rounds, modal : Modal.State, discard : Discard.State, form : Form.State (), keys : KlarApi.Keys, newKeys : KlarApi.Keys }
 
 
 type Msg
     = SheetMsg PayRound.Msg
-    | Got (Result Failure Rounds)
+    | Got (Result Remote.Problem Rounds)
     | Retry
     | Open
     | DiscardMsg Discard.Msg
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure Int)
+    | Saved Submission.Ticket (KlarApi.Reply Int)
 
 
 init : Context -> Maybe Int -> String -> ( Model, Cmd Msg )
@@ -96,7 +97,7 @@ init ctx id query =
             PayRound.init ctx round query |> Tuple.mapBoth Sheet (Cmd.map SheetMsg)
 
         Nothing ->
-            ( List { rounds = Remote.Loading, modal = Modal.init "new-round-dialog", discard = Discard.init "new-round-discard", form = Form.init form, writes = Api.noWrites }, load ctx )
+            ( List { rounds = Remote.Loading, modal = Modal.init "new-round-dialog", discard = Discard.init "new-round-discard", form = Form.init form, keys = Context.keys ctx "pay-rounds", newKeys = Context.keys ctx "pay-rounds" }, load ctx )
 
 
 load : Context -> Cmd Msg
@@ -147,7 +148,7 @@ updateList ctx msg model =
     in
     case msg of
         Got result ->
-            ( { model | rounds = Ui.settle model.rounds result }, Cmd.none, expired result )
+            ( { model | rounds = Remote.settle model.rounds result }, Cmd.none, expired result )
 
         Retry ->
             ( { model | rounds = Remote.Loading }, load ctx, [] )
@@ -156,8 +157,12 @@ updateList ctx msg model =
             let
                 ( modal, cmd ) =
                     Modal.open "new-round" model.modal
+
+                -- a round made in a dialog opened again is another one
+                ( keys, newKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | modal = modal, form = Form.init form }, Cmd.map ModalMsg cmd, [] )
+            ( { model | modal = modal, keys = keys, newKeys = newKeys, form = Form.init form }, Cmd.map ModalMsg cmd, [] )
 
         DiscardMsg inner ->
             let
@@ -195,13 +200,10 @@ updateList ctx msg model =
                                 , ( "budgetPercent", E.float request.values.budget )
                                 ]
 
-                        ( key, writes ) =
-                            Api.keyFor ctx.keySeed "round" payload model.writes
+                        ( newKeys, cmd ) =
+                            Api.write (Ui.lang ctx) { method = "POST", url = "/api/pay/rounds", body = Just payload } (D.field "id" D.int) (Saved request.ticket) model.newKeys
                     in
-                    ( { model | form = attempt.state, writes = writes }
-                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Api.send (Ui.lang ctx) "POST" "/api/pay/rounds" key payload (D.field "id" D.int) (Saved request.ticket) ]
-                    , []
-                    )
+                    ( { model | form = attempt.state, newKeys = newKeys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
                 ( False, Nothing ) ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
@@ -209,12 +211,15 @@ updateList ctx msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( newKeys, result ) =
+                    KlarApi.settle reply model.newKeys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> L.savedWord (Ui.lang ctx)) |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> L.savedWord (Ui.lang ctx)) |> Result.mapError KlarApi.submissionError) form model.form
             in
-            ( { model | form = state, writes = Api.settleWrite result model.writes }
+            ( { model | form = state, newKeys = newKeys }
             , Cmd.batch
                 [ Cmd.map FormMsg cmd
                 , result |> Result.map (\id -> Nav.pushUrl ctx.key (Route.href (Route.PayRound (Just id)))) |> Result.withDefault Cmd.none

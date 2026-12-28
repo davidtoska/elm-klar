@@ -13,6 +13,7 @@ import Copy.Exceptions as Exceptions
 import Copy.OrderForm as OrderForm
 import Copy.Problem as Problem
 import Copy.Routes as Routes
+import Copy.Settings as Settings
 import Copy.Vehicles as Vehicles
 import Klar.Date as Date
 import Klar.Format as Format
@@ -47,6 +48,42 @@ value locale field stored =
 
                 "en" ->
                     pick locale "Engelsk" "English"
+
+                _ ->
+                    stored
+
+        "locale" ->
+            case stored of
+                "nb" ->
+                    "Norsk"
+
+                "en" ->
+                    "English"
+
+                _ ->
+                    stored
+
+        "mode" ->
+            case stored of
+                "light" ->
+                    Copy.light locale
+
+                "dark" ->
+                    Copy.dark locale
+
+                _ ->
+                    Settings.word locale stored
+
+        "density" ->
+            case stored of
+                "compact" ->
+                    Copy.compact locale
+
+                "normal" ->
+                    Copy.normal locale
+
+                "comfortable" ->
+                    Copy.comfortable locale
 
                 _ ->
                     stored

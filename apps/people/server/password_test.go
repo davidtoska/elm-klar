@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func TestOneTimePassword(t *testing.T) {
 			t.Fatalf("%s before the password is chosen: %d %s", path, got.status, got.raw)
 		}
 	}
-	if got := c.write("PUT", "/api/me/preferences", map[string]any{"locale": "nb", "mode": "dark", "density": "normal"}); got.status != 403 {
+	if got := c.write("PUT", "/api/preferences", map[string]any{"locale": "nb", "mode": "dark", "density": "normal"}); got.status != 403 {
 		t.Fatalf("a write before the password is chosen: %d", got.status)
 	}
 	for _, bad := range []string{"", "short", "            ", once, email} {
@@ -95,5 +96,40 @@ func TestResetPassword(t *testing.T) {
 	}
 	if own := admin.write("POST", fmt.Sprintf("/api/users/%d/password", userID(t, admin, "admin@people.example")), nil); own.status != 422 || own.body["code"] != "ownAccount" {
 		t.Fatalf("one's own: %d %s", own.status, own.raw)
+	}
+}
+
+// A one-time password is in the answer and nowhere else: the same request again is told that it was done, and
+// the database holds neither the answer nor the password.
+func TestAOneTimePasswordIsNotStored(t *testing.T) {
+	s, r := setup(t)
+	admin := r.as("admin")
+	free := items(admin.get("/api/employee-options?withoutAccount=1&q=a"))[0]["id"]
+	for _, c := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"/api/users", map[string]any{"employeeId": free, "role": "employee"}},
+		{fmt.Sprintf("/api/users/%d/password", userID(t, admin, "manager@people.example")), map[string]any{}},
+	} {
+		first := admin.send("POST", c.path, c.body, "once"+c.path)
+		once, _ := first.body["temporaryPassword"].(string)
+		if first.status/100 != 2 || once == "" {
+			t.Fatalf("%s: %d %s", c.path, first.status, first.raw)
+		}
+		accounts, logged := count(s.db, `SELECT COUNT(*) FROM users`), count(s.db, `SELECT COUNT(*) FROM klar_audit`)
+		again := admin.send("POST", c.path, c.body, "once"+c.path)
+		if again.status != 409 || again.body["code"] != "alreadyDone" || strings.Contains(string(again.raw), once) {
+			t.Errorf("%s again: %d %s", c.path, again.status, again.raw)
+		}
+		if count(s.db, `SELECT COUNT(*) FROM users`) != accounts || count(s.db, `SELECT COUNT(*) FROM klar_audit`) != logged {
+			t.Errorf("%s again did something", c.path)
+		}
+		if n := count(s.db, `SELECT COUNT(*) FROM klar_idempotency WHERE instr(body,?)>0`, once); n != 0 {
+			t.Errorf("%s: the password is in the stored answer", c.path)
+		}
+		if email, _ := first.body["user"].(map[string]any)["email"].(string); signIn(t, admin.base, email, once).mustChange() != true {
+			t.Errorf("%s: the password shown does not open the account", c.path)
+		}
 	}
 }

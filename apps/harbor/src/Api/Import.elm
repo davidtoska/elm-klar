@@ -4,11 +4,12 @@ module Api.Import exposing (Plan, Row, get, headers, rowProblems, samples, send)
 itself to let a person choose the columns. The server reads the file for real.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Outcome)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Remote as Remote
 
 
 type alias Row =
@@ -45,16 +46,16 @@ rowDecoder =
         (D.field "currency" D.string)
 
 
-get : (String -> String) -> String -> (Result Failure Plan -> msg) -> Cmd msg
+get : (String -> String) -> String -> (Result Remote.Problem Plan -> msg) -> Cmd msg
 get scope id toMsg =
     Api.get (scope ("imports/" ++ id)) decoder toMsg
 
 
 {-| A command on an import, or `create` with `id` empty.
 -}
-send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope
             (if command.id == "" then
                 "imports"
@@ -63,13 +64,10 @@ send scope command toMsg =
                 "imports/" ++ command.id ++ "/commands"
             )
         )
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg
 

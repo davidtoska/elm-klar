@@ -254,7 +254,7 @@ func TestDocumentExpiryNotice(t *testing.T) {
 	atDate(s, "2026-12-11") // the certificate of Maja (20) expires on 10 January 2027
 	s.ensureRolled()
 	n := func(id int) int {
-		return count(s.db, `SELECT COUNT(*) FROM notifications WHERE employee_id=? AND kind='document.expires'`, id)
+		return count(s.db, `SELECT COUNT(*) FROM `+allNotices+` WHERE employee_id=? AND kind='document.expires'`, id)
 	}
 	if n(20) != 1 {
 		t.Fatalf("Maja has %d notices", n(20))

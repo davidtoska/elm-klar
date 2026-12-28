@@ -1,17 +1,17 @@
-module Page.Calendars.Feeds exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.Calendars.Feeds exposing (Model, Msg, again, enter, init, overlays, update, view)
 
 {-| "Subscribe from other programs" on the page of an own calendar (E6): the addresses there are, a new
 one that is shown once, and taking one away.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Feeds as Feeds exposing (Detail(..), Feed, Made)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Feeds as Copy
 import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -22,14 +22,13 @@ import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Time
-import WriteKey
 
 
 {-| `made` is the program and the path of the newest address, until the page is left.
@@ -44,26 +43,28 @@ type alias Model =
     , made : Maybe { program : String, path : String }
     , dialog : ConfirmDialog.State
     , asked : Maybe Feed
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , removing : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = Got String (Result Failure (List Feed))
+    = Got String (Result Problem (List Feed))
     | NameTyped String
     | DetailChosen Detail
     | Add
-    | Added String String (Result Failure Made)
+    | Added String String (KlarApi.Reply Made)
     | AskRemove Feed
     | DialogMsg ConfirmDialog.Msg
     | Remove
-    | Removed String (Result Failure (List Feed))
+    | Removed String (KlarApi.Reply (List Feed))
     | Retry
     | NoOp
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { calendar = ""
     , list = Remote.NotAsked
     , name = ""
@@ -73,8 +74,21 @@ init =
     , made = Nothing
     , dialog = ConfirmDialog.init "feed-remove-dialog"
     , asked = Nothing
-    , keys = WriteKey.init "feeds"
+    , keys = KlarApi.keys (seed ++ "-feeds")
+    , removing = KlarApi.keys (seed ++ "-feeds-remove")
+    , openings = KlarApi.keys (seed ++ "-feeds-dialog")
     }
+
+
+{-| No calendar is open; the keys of the writes go on.
+-}
+again : Model -> Model
+again model =
+    let
+        fresh =
+            init ""
+    in
+    { fresh | keys = model.keys, removing = model.removing, openings = model.openings }
 
 
 {-| Another calendar begins again; the one that is open keeps what is typed and the new address.
@@ -82,12 +96,15 @@ init =
 enter : String -> Model -> ( Model, Cmd Msg )
 enter calendar model =
     let
+        blank =
+            again model
+
         kept =
             if model.calendar == calendar then
                 model
 
             else
-                { init | calendar = calendar, keys = model.keys }
+                { blank | calendar = calendar }
     in
     ( { kept | list = Remote.refresh kept.list }, Feeds.fetch calendar (Got calendar) )
 
@@ -101,7 +118,7 @@ update ctx msg model =
     case msg of
         Got calendar result ->
             if calendar == model.calendar then
-                ( { model | list = Remote.settle model.list (Result.mapError Api.toProblem result) }, Cmd.none, lost result )
+                ( { model | list = Remote.settle model.list result }, Cmd.none, lost result )
 
             else
                 ( model, Cmd.none, [] )
@@ -122,13 +139,17 @@ update ctx msg model =
                         String.trim model.name
 
                     ( keys, cmd ) =
-                        Write.send ctx.now (Added model.calendar program) (Feeds.add model.calendar { name = program, detail = model.detail }) model.keys
+                        Api.write (Feeds.add model.calendar { name = program, detail = model.detail }) (Added model.calendar program) model.keys
                 in
                 ( { model | busy = True, keys = keys }, cmd, [] )
 
-        Added calendar program result ->
+        Added calendar program reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             if calendar /= model.calendar then
-                ( { model | busy = False }, Cmd.none, [] )
+                ( { model | busy = False, keys = keys }, Cmd.none, [] )
 
             else
                 case result of
@@ -139,7 +160,7 @@ update ctx msg model =
                             , name = ""
                             , refused = Nothing
                             , made = Just { program = program, path = made.path }
-                            , keys = WriteKey.confirm model.keys
+                            , keys = keys
                           }
                         , Cmd.none
                         , []
@@ -147,7 +168,7 @@ update ctx msg model =
 
                     Err failure ->
                         -- The key stays: pressed again after a lost answer, the server makes no second address.
-                        ( { model | busy = False, refused = Just (Dict.get "name" failure.fields |> Maybe.withDefault (Api.message l (Api.toProblem failure))) }
+                        ( { model | busy = False, keys = keys, refused = Just (Dict.get "name" (KlarApi.fields failure) |> Maybe.withDefault (Api.message l failure)) }
                         , Cmd.none
                         , lost result
                         )
@@ -156,8 +177,11 @@ update ctx msg model =
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open (removeId feed) model.dialog
+
+                ( openings, removing ) =
+                    KlarApi.newKeys model.openings
             in
-            ( { model | dialog = dialog, asked = Just feed }, Cmd.map DialogMsg cmd, [] )
+            ( { model | dialog = dialog, openings = openings, removing = removing, asked = Just feed }, Cmd.map DialogMsg cmd, [] )
 
         DialogMsg inner ->
             ConfirmDialog.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, [] ))
@@ -167,25 +191,31 @@ update ctx msg model =
                 Just feed ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now (Removed feed.name) (Feeds.remove model.calendar feed.id) model.keys
+                            Api.write (Feeds.remove model.calendar feed.id) (Removed feed.name) model.removing
                     in
-                    ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] )
+                    ( { model | removing = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Removed program (Ok list) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | list = Remote.Loaded list, dialog = dialog, asked = Nothing, made = Nothing, keys = WriteKey.confirm model.keys }
-            , Cmd.map DialogMsg cmd
-            , [ Notify Theme.Success (Copy.removed program l) ]
-            )
+        Removed program reply ->
+            case KlarApi.settle reply model.removing of
+                ( removing, Ok list ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
 
-        Removed _ (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = WriteKey.confirm model.keys }, Cmd.none, lost (Err failure) )
+                        -- An address for the same program is a new one from here on, also when the answer to the first was lost.
+                        ( openings, keys ) =
+                            KlarApi.newKeys model.openings
+                    in
+                    ( { model | list = Remote.Loaded list, dialog = dialog, asked = Nothing, made = Nothing, removing = removing, openings = openings, keys = keys }
+                    , Cmd.map DialogMsg cmd
+                    , [ Notify Theme.Success (Copy.removed program l) ]
+                    )
+
+                ( removing, Err failure ) ->
+                    ( { model | dialog = ConfirmDialog.setFailed failure model.dialog, removing = removing }, Cmd.none, lost (Err failure) )
 
         Retry ->
             enter model.calendar model |> (\( next, cmd ) -> ( next, cmd, [] ))
@@ -194,11 +224,11 @@ update ctx msg model =
             ( model, Cmd.none, [] )
 
 
-lost : Result Failure a -> List Out
+lost : Result Problem a -> List Out
 lost result =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 [ SessionLost ]
 
             else

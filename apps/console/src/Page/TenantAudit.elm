@@ -5,14 +5,13 @@ with "Show more" and a CSV export. The page asks for the first `wanted` rows eac
 25 more on every "Show more"), so a refresh keeps what was loaded and shows the new rows on top.
 -}
 
-import Api
 import Api.Audit as Audit exposing (Row)
-import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Audit as Texts
 import Copy.AuditSentence as AuditSentence
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Diff as Diff
@@ -23,6 +22,7 @@ import Klar.Link as Link
 import Klar.Remote as Remote exposing (Remote)
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
+import Transport
 import Ui
 import Url.Builder
 
@@ -36,7 +36,7 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Api.Failure (ServerList.Answer Row))
+    = Got Int (Result Remote.Problem (ServerList.Answer Row))
     | LoadMore
     | Retry
 
@@ -53,17 +53,14 @@ init =
 
 fetch : Context -> Model -> Cmd Msg
 fetch context model =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path =
-            Url.Builder.absolute [ "api", "tenants", String.fromInt model.tenantId, "audit" ]
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get
+            (Url.Builder.absolute [ "api", "tenants", String.fromInt model.tenantId, "audit" ]
                 [ Url.Builder.int "pageSize" model.wanted ]
-        , key = ""
-        , body = Nothing
-        , decoder = Json.answer Audit.decoder
-        , toMsg = Got model.tenantId
-        }
+            )
+            (KlarApi.pageDecoder Audit.decoder)
+        )
+        (Got model.tenantId)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -103,11 +100,11 @@ update context msg model =
                         ( { model | entries = Remote.settle model.entries (Ok answer.rows), total = Maybe.withDefault 0 answer.total }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | entries = Remote.settle model.entries (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | entries = Remote.settle model.entries (Err failure) }, Cmd.none, [] )
 
         LoadMore ->
             let
@@ -156,7 +153,7 @@ entry context row =
         acting
 
     else
-        AuditLog.withDiff (Diff.fields (List.map (\c -> { label = c.field, before = c.before, after = c.after }) row.changes)) acting
+        AuditLog.withDiff (Diff.fields (List.map (Texts.change locale row.entity >> (\c -> { label = c.field, before = c.before, after = c.after })) row.changes)) acting
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }

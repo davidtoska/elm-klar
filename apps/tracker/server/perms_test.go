@@ -325,7 +325,7 @@ func TestMigration5KeepsOldUsers(t *testing.T) {
 		t.Fatalf("roles after migration: %v", roleOf)
 	}
 	var stored, userName string
-	if err = store.db.QueryRow(`SELECT json FROM preferences WHERE user=1`).Scan(&stored); err != nil || !strings.Contains(stored, `"mode":"dark"`) || !strings.Contains(stored, `"locale":"nb"`) {
+	if err = store.db.QueryRow(`SELECT json FROM klar_preferences WHERE user_id=1`).Scan(&stored); err != nil || !strings.Contains(stored, `"mode":"dark"`) || !strings.Contains(stored, `"locale":"nb"`) {
 		t.Fatalf("preferences json %q (%v)", stored, err)
 	}
 	if err = store.db.QueryRow(`SELECT user_name FROM klar_audit WHERE summary='Old row'`).Scan(&userName); err != nil || userName != "Alma" {

@@ -25,7 +25,7 @@ type alias Context =
 person has gone to another page.
 -}
 type alias Undo =
-    { key : String, path : String, body : E.Value }
+    { path : String, body : E.Value }
 
 
 {-| `NamesWanted` reads the services and tags to choose from again: something changed them, or a form is about to offer them.

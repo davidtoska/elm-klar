@@ -234,6 +234,9 @@ func orderAutomations(c *Ctx) (any, error) {
 		seen[id] = true
 		slots = append(slots, p)
 	}
+	if sort.IntsAreSorted(slots) {
+		return c.asItIs(listAutomations(c))
+	}
 	sort.Ints(slots)
 	for i, id := range in.IDs {
 		if _, err = c.DB.Exec(`UPDATE automations SET position=? WHERE id=?`, slots[i], id); err != nil {

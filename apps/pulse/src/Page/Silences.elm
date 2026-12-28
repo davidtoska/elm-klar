@@ -7,11 +7,11 @@ the form with that service in the scope (the link of the service page's Alerts t
 
 import Api
 import Api.Alerts as Alerts exposing (Silence)
-import Api.Catalogue as Catalogue
 import Context exposing (Context, Out(..))
 import Copy.Alerts as Copy
 import Html exposing (Html)
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DateTimePicker as DateTimePicker
@@ -25,6 +25,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
 import Klar.SegmentedControl as SegmentedControl
@@ -95,13 +96,13 @@ type alias Model =
     , editing : Maybe Silence
     , ending : Maybe Silence
     , confirm : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Silence)
-    | GotSilences ServerList.Request (Result Api.Failure (ServerList.Answer Silence))
+    | GotSilences ServerList.Request (Result Remote.Problem (ServerList.Answer Silence))
     | OpenForm
     | Edit Silence
     | SetState String
@@ -109,11 +110,11 @@ type Msg
     | CloseForm
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Silence)
+    | Saved Submission.Ticket (KlarApi.Reply Silence)
     | AskEnd Silence
     | ConfirmMsg ConfirmDialog.Msg
     | EndConfirmed
-    | Ended (Result Api.Failure Silence)
+    | Ended (KlarApi.Reply Silence)
     | Focused
 
 
@@ -141,7 +142,7 @@ init ctx query =
             , editing = Nothing
             , ending = Nothing
             , confirm = ConfirmDialog.init "end-silence-dialog"
-            , counter = 0
+            , keys = KlarApi.keys ctx.keySeed
             }
 
         ( listed, cmd, outs ) =
@@ -202,6 +203,7 @@ openForm ctx scope model =
         | dialog = dialog
         , form = freshForm ctx |> Form.set fields.scope scope |> Form.markClean
         , editing = Nothing
+        , keys = KlarApi.keys ctx.keySeed
       }
     , Cmd.map DialogMsg cmd
     )
@@ -266,7 +268,7 @@ fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl "/silences" request)
-        (Catalogue.answerDecoder Alerts.silenceDecoder)
+        (KlarApi.pageDecoder Alerts.silenceDecoder)
         (GotSilences request)
 
 
@@ -281,11 +283,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotSilences request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotSilences request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -333,28 +335,24 @@ update ctx msg model =
                 attempt =
                     Form.submit l form model.form
 
-                key =
-                    ctx.keySeed ++ "-silence-" ++ String.fromInt model.counter
+                ( keys, cmd ) =
+                    case ( attempt.request, model.editing ) of
+                        ( Just request, Just old ) ->
+                            Alerts.updateSilence l old (draft ctx (Just old) request.values) (Saved request.ticket) model.keys
+
+                        ( Just request, Nothing ) ->
+                            Alerts.saveSilence l (draft ctx Nothing request.values) (Saved request.ticket) model.keys
+
+                        ( Nothing, _ ) ->
+                            ( model.keys, Cmd.none )
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , case attempt.request of
-                    Just request ->
-                        case model.editing of
-                            Just old ->
-                                Alerts.updateSilence l key old (draft ctx (Just old) request.values) (Saved request.ticket)
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
-                            Nothing ->
-                                Alerts.saveSilence l key (draft ctx Nothing request.values) (Saved request.ticket)
-
-                    Nothing ->
-                        Cmd.none
-                ]
-            , []
-            )
-
-        Saved ticket result ->
+        Saved ticket reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok saved ->
                     let
@@ -372,7 +370,7 @@ update ctx msg model =
                             Modal.close model.dialog
 
                         ( next, listCmd, outs ) =
-                            follow ctx { model | form = state, dialog = dialog } (ServerList.refresh model.list)
+                            follow ctx { model | form = state, dialog = dialog, keys = keys } (ServerList.refresh model.list)
                     in
                     ( next
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DialogMsg dialogCmd, listCmd ]
@@ -382,18 +380,18 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( state, cmd ) =
-                            Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+                            Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
 
                         ( next, listCmd, outs ) =
-                            if failure.status == 409 then
-                                follow ctx { model | form = state } (ServerList.refresh model.list)
+                            if Remote.kind failure == Remote.conflict then
+                                follow ctx { model | form = state, keys = keys } (ServerList.refresh model.list)
 
                             else
-                                ( { model | form = state }, Cmd.none, [] )
+                                ( { model | form = state, keys = keys }, Cmd.none, [] )
                     in
                     ( next
                     , Cmd.batch [ Cmd.map FormMsg cmd, listCmd ]
-                    , if Api.endsSession failure then
+                    , if KlarApi.sessionEnded failure then
                         SessionEnded :: outs
 
                       else
@@ -417,15 +415,26 @@ update ctx msg model =
         EndConfirmed ->
             case model.ending of
                 Just silence ->
-                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-                    , Alerts.endSilence l (ctx.keySeed ++ "-end-" ++ String.fromInt model.counter) silence.id Ended
-                    , []
-                    )
+                    let
+                        ( keys, cmd ) =
+                            Alerts.endSilence l silence.id Ended model.keys
+                    in
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Ended (Ok ended) ->
+        Ended reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasEnded ctx l result { model | keys = keys })
+
+        Focused ->
+            ( model, Cmd.none, [] )
+
+
+wasEnded : Context -> Locale -> Result Remote.Problem Silence -> Model -> ( Model, Cmd Msg, List Out )
+wasEnded ctx l result model =
+    case result of
+        Ok ended ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -435,15 +444,12 @@ update ctx msg model =
             in
             ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd, Klar.focus "new-silence" Focused ], Notify Theme.Success (Copy.silenceEnded l ended.name) :: outs )
 
-        Ended (Err failure) ->
-            if Api.endsSession failure then
+        Err failure ->
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
-
-        Focused ->
-            ( model, Cmd.none, [] )
+                ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, [] )
 
 
 draft : Context -> Maybe Silence -> Values -> Alerts.SilenceDraft

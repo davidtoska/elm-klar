@@ -107,12 +107,38 @@ func setReply(tx *sql.Tx, cal *calendar, ev object, email, response, comment str
 	return err
 }
 
+// repliedSo is whether the person has given exactly this answer already: to the whole event, with no other answer
+// for a single date of it, or to the date that starts at start.
+func repliedSo(c *Ctx, cal *calendar, ev object, response, comment string, start int64) (bool, error) {
+	id, me := str(ev["id"]), c.person().Email
+	if start == 0 {
+		mine, dates := myAttendee(ev, me), 0
+		if str(mine["responseStatus"]) != response || str(mine["comment"]) != comment {
+			return false, nil
+		}
+		err := c.tx.QueryRow("SELECT COUNT(*) FROM occurrence_responses WHERE calendar_id=? AND event_id=? AND email=?", cal.ID, id, me).Scan(&dates)
+		return dates == 0, err
+	}
+	var hadResponse, hadComment string
+	err := c.tx.QueryRow("SELECT response,comment FROM occurrence_responses WHERE calendar_id=? AND event_id=? AND original_start_utc=? AND email=?", cal.ID, id, start, me).Scan(&hadResponse, &hadComment)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return hadResponse == response && hadComment == comment, err
+}
+
 // reply writes one answer, its audit row and the organiser's notification. start 0 answers the
 // whole event, and replaces what the person had answered for single dates of a series.
 func reply(c *Ctx, cal *calendar, ev object, response, comment string, start int64) error {
 	id, me := str(ev["id"]), c.person().Email
 	col := columnsOf(cal, ev)
 	before := first(str(myAttendee(ev, me)["responseStatus"]), "needsAction")
+	if same, err := repliedSo(c, cal, ev, response, comment, start); err != nil {
+		return err
+	} else if same {
+		c.unchanged() // pressed again: nothing to log, and the organiser has heard it
+		return nil
+	}
 	at := start
 	var err error
 	if start == 0 {

@@ -71,7 +71,7 @@ test('payroll reads the statement; a small group has no figures on the page or i
 
 test('the printed statement is light in dark mode, has the definitions and a Print button', { timeout: 120000 }, async () => {
   const cookie = await sessionCookie(server.url, users.payroll.email, users.payroll.password);
-  await api(server.url, cookie, 'PUT', '/api/me/preferences', { locale: 'en', mode: 'dark', density: 'normal' });
+  await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'dark', density: 'normal' });
   await page.navigate(server.url + '/print/equality/2025');
   await page.wait('document.querySelector("#print-equality table, #print-equality [role=table], #print-equality [role=grid]")', 'the printed table');
   await see(page, 'Equality statement 2025');
@@ -82,7 +82,7 @@ test('the printed statement is light in dark mode, has the definitions and a Pri
   await page.click('#print-page');
   await page.wait('window.printed === 1', 'the print dialog');
   await looks();
-  await api(server.url, cookie, 'PUT', '/api/me/preferences', { locale: 'en', mode: 'light', density: 'normal' });
+  await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' });
 });
 
 test('the auditor and the manager have no access', { timeout: 120000 }, async () => {

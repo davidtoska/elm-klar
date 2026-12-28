@@ -11,11 +11,12 @@ module Page.Schedule exposing
 one project.
 -}
 
-import Api exposing (Failure, ProjectDetail)
+import Api exposing (ProjectDetail)
 import Api.Roadmap as Roads
 import Context exposing (Context)
 import Copy.Roadmap as T
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Layout as Layout
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -36,7 +37,7 @@ type alias Model =
 
 
 type Msg
-    = GotDetail (Result Failure ProjectDetail)
+    = GotDetail (Result Remote.Problem ProjectDetail)
     | MonthMsg Month.Msg
     | Switch ProjectsTarget
 
@@ -56,11 +57,11 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }
+            ( { model | detail = Remote.settle model.detail result }
             , Cmd.none
             , case result of
-                Err failure ->
-                    expired failure
+                Err problem ->
+                    expired problem
 
                 Ok _ ->
                     Nothing
@@ -68,18 +69,18 @@ update ctx msg model =
 
         MonthMsg inner ->
             let
-                ( month, cmd, failure ) =
+                ( month, cmd, problem ) =
                     Month.update ctx (Roads.schedule model.key) inner model.month
             in
-            ( { model | month = month }, Cmd.map MonthMsg cmd, Maybe.andThen expired failure )
+            ( { model | month = month }, Cmd.map MonthMsg cmd, Maybe.andThen expired problem )
 
         Switch target ->
             ( model, Cmd.none, Just (Event.GoTo target) )
 
 
-expired : Failure -> Maybe Event
-expired failure =
-    if failure.status == 401 then
+expired : Remote.Problem -> Maybe Event
+expired problem =
+    if KlarApi.sessionEnded problem then
         Just Event.Expired
 
     else

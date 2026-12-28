@@ -4,10 +4,10 @@ module Api.Feeds exposing (Detail(..), Feed, Made, add, fetch, remove)
 api/calendars/<id>/feeds`. The path of a new one is told once.
 -}
 
-import Api exposing (Failure)
-import Api.Write exposing (Request)
+import Api
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 import Url
 
 
@@ -59,12 +59,14 @@ path calendar =
     "api/calendars/" ++ Url.percentEncode calendar ++ "/feeds"
 
 
-fetch : String -> (Result Failure (List Feed) -> msg) -> Cmd msg
+fetch : String -> (Result Problem (List Feed) -> msg) -> Cmd msg
 fetch calendar =
-    Api.call { method = "GET", path = path calendar, key = Nothing, body = Nothing } items
+    Api.get
+        (path calendar)
+        items
 
 
-add : String -> { name : String, detail : Detail } -> Request Made
+add : String -> { name : String, detail : Detail } -> Api.Write Made
 add calendar new =
     { method = "POST"
     , path = path calendar
@@ -86,6 +88,6 @@ add calendar new =
     }
 
 
-remove : String -> String -> Request (List Feed)
+remove : String -> String -> Api.Write (List Feed)
 remove calendar id =
     { method = "DELETE", path = path calendar ++ "/" ++ Url.percentEncode id, body = Encode.object [], decoder = items }

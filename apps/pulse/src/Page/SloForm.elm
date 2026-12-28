@@ -10,6 +10,7 @@ import Api.Slos as Slos exposing (Slo)
 import Context exposing (Context)
 import Copy.Slos as Copy
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -81,7 +82,7 @@ type alias Model =
     , form : Form.State ()
     , editing : Maybe Slo
     , services : Remote (List ( String, String ))
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -90,8 +91,8 @@ type Msg
     | FormMsg Form.Msg
     | Close
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Slo)
-    | GotServices (Result Api.Failure (List ( String, String )))
+    | Saved Submission.Ticket (KlarApi.Reply Slo)
+    | GotServices (Result Remote.Problem (List ( String, String )))
 
 
 {-| What the page that holds the form should do about an answer.
@@ -103,13 +104,13 @@ type Event
     | SessionOver
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { dialog = Modal.init "slo-dialog"
     , form = Form.init form
     , editing = Nothing
     , services = Remote.NotAsked
-    , counter = 0
+    , keys = KlarApi.keys seed
     }
 
 
@@ -147,7 +148,7 @@ open ctx editing model =
                 Nothing ->
                     blank
     in
-    ( { model | dialog = dialog, form = state, editing = editing, services = Remote.refresh model.services }
+    ( { model | dialog = dialog, form = state, keys = KlarApi.keys (ctx.keySeed ++ "-form"), editing = editing, services = Remote.refresh model.services }
     , Cmd.batch [ Cmd.map DialogMsg cmd, loadServices ctx ]
     )
 
@@ -156,7 +157,7 @@ loadServices : Context -> Cmd Msg
 loadServices ctx =
     Api.get (Settings.locale ctx.settings)
         "/services?pageSize=200&sort=name&dir=asc"
-        (Catalogue.answerDecoder Catalogue.serviceRowDecoder
+        (KlarApi.pageDecoder Catalogue.serviceRowDecoder
             -- an SLO is the service's team's: only the services the person may write for
             |> D.map (.rows >> List.filter (.team >> .id >> Teams.owns ctx) >> List.map (\r -> ( r.key, r.name ++ " (" ++ r.key ++ ")" )))
         )
@@ -208,28 +209,27 @@ update ctx msg model =
                 attempt =
                     Form.submit l form model.form
 
-                key =
-                    ctx.keySeed ++ "-slo-" ++ String.fromInt model.counter
+                ( keys, cmd ) =
+                    case ( attempt.request, model.editing ) of
+                        ( Just request, Just old ) ->
+                            Slos.update l old (draft request.values) (Saved request.ticket) model.keys
+
+                        ( Just request, Nothing ) ->
+                            Slos.create l (draft request.values) (Saved request.ticket) model.keys
+
+                        ( Nothing, _ ) ->
+                            ( model.keys, Cmd.none )
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , case attempt.request of
-                    Just request ->
-                        case model.editing of
-                            Just old ->
-                                Slos.update l key old (draft request.values) (Saved request.ticket)
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], NoEvent )
 
-                            Nothing ->
-                                Slos.create l key (draft request.values) (Saved request.ticket)
+        Saved ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> saved l ticket result { model | keys = keys })
 
-                    Nothing ->
-                        Cmd.none
-                ]
-            , NoEvent
-            )
 
-        Saved ticket (Ok slo) ->
+saved : Locale -> Submission.Ticket -> Result Remote.Problem Slo -> Model -> ( Model, Cmd Msg, Event )
+saved l ticket result model =
+    case result of
+        Ok slo ->
             let
                 text =
                     if model.editing == Nothing then
@@ -246,17 +246,17 @@ update ctx msg model =
             in
             ( { model | form = state, dialog = dialog }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DialogMsg dialogCmd ], Done text )
 
-        Saved ticket (Err failure) ->
+        Err failure ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+                    Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
             in
             ( { model | form = state }
             , Cmd.map FormMsg cmd
-            , if Api.endsSession failure then
+            , if KlarApi.sessionEnded failure then
                 SessionOver
 
-              else if failure.status == 409 then
+              else if Remote.kind failure == Remote.conflict then
                 Conflicted
 
               else

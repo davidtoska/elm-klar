@@ -49,7 +49,11 @@ func (s *Server) getChanges(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"latest": latest, "entities": entities, "now": c.Now().UnixMilli(), "telemetry": newest * 60, "pages": pages, "firing": firing}, nil
+	unread, note, err := c.Unread()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"latest": latest, "entities": entities, "unread": unread, "newestNotification": note, "now": c.Now().UnixMilli(), "telemetry": newest * 60, "pages": pages, "firing": firing}, nil
 }
 
 // tilePoints returns, per minute of the last 120, the platform sum or mean of a metric.

@@ -301,8 +301,7 @@ func (s *Server) lessonPatch(c *Ctx) (any, error) {
 	if p.subChanged && p.sub != 0 && after.Status != "cancelled" {
 		var user int64
 		if c.DB.QueryRow(`SELECT id FROM users WHERE staff_id=? AND active=1`, p.sub).Scan(&user) == nil && user != c.User.ID {
-			if err = notify(c.DB, c.Now(), user, "coverAssigned", "Cover: "+cur.Section,
-				fmt.Sprintf("You cover %s on %s.", cur.Section, after.Date), fmt.Sprintf("/attendance/lessons/%d", id)); err != nil {
+			if err = notify(c.DB, c.Now(), user, "coverAssigned", map[string]any{"section": cur.Section, "date": after.Date}, "lesson", id); err != nil {
 				return nil, err
 			}
 		}

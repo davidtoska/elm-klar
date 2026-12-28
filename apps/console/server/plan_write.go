@@ -366,7 +366,9 @@ func moveSubscriptions(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.audit("plan.move", "plan", p.ID, c.User.Name+" moved "+itoa(int64(len(moves)))+" subscriptions of "+p.Name+" to the newest price version", map[string]any{"key": p.Key, "moved": len(moves)}); err != nil {
+	if len(moves) == 0 {
+		c.NoAudit()
+	} else if err := c.audit("plan.move", "plan", p.ID, c.User.Name+" moved "+itoa(int64(len(moves)))+" subscriptions of "+p.Name+" to the newest price version", map[string]any{"key": p.Key, "moved": len(moves)}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"moved": len(moves)}, nil

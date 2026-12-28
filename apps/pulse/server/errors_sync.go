@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Error groups (plan 3.1 `errors`, X14). A group is every log line of one fingerprint: one kind of failure in one
@@ -170,11 +172,9 @@ func regress(db DB, g storedGroup, now time.Time) error {
 	if err = db.QueryRow(`SELECT s.name,COALESCE((SELECT version_tag FROM deploys WHERE id=?),'') FROM services s WHERE s.id=?`, deploy, g.service).Scan(&service, &tag); err != nil {
 		return err
 	}
-	body := service
+	params := map[string]any{"error": g.title, "service": service}
 	if tag != "" {
-		body += " " + tag
+		params["version"] = tag
 	}
-	_, err = db.Exec(`INSERT INTO notifications(user_id,kind,title,body,entity,entity_id,at) VALUES(?,'error.regressed',?,?,'error',?,?)`,
-		g.assignee.Int64, "Regressed: "+g.title, body, fmtID(g.id), stamp(now))
-	return err
+	return klar.Notify(db, now, klar.Notification{Kind: "error.regressed", Params: params, Entity: "error", EntityID: g.id}, g.assignee.Int64)
 }

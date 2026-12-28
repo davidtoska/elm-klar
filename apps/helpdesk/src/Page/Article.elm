@@ -19,6 +19,7 @@ import Html.Attributes as Attr
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
@@ -50,23 +51,23 @@ type alias State =
     , commentError : Maybe String
     , problem : Maybe String
     , busy : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Kb.Detail)
+    = Got Int (Result Remote.Problem Kb.Detail)
     | Retry
     | ReviewerMsg (Select.Msg Int)
     | Comment String
     | Submit
     | Move String
-    | Moved String (Result Api.Failure Kb.Detail)
+    | Moved String (KlarApi.Reply Kb.Detail)
     | Focused
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { id = 0
     , answer = Remote.NotAsked
     , reviewer = Select.init "article-reviewer"
@@ -75,7 +76,7 @@ init =
     , commentError = Nothing
     , problem = Nothing
     , busy = False
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -87,7 +88,11 @@ open l id state =
         ( { state | answer = Remote.refresh state.answer, problem = Nothing }, fetch l id )
 
     else
-        ( { init | id = id, answer = Remote.Loading, writes = state.writes }, fetch l id )
+        let
+            fresh =
+                init state.keys
+        in
+        ( { fresh | id = id, answer = Remote.Loading }, fetch l id )
 
 
 fetch : Locale -> Int -> Cmd Msg
@@ -104,22 +109,19 @@ update context msg state =
         send status reviewer =
             case ( state.busy, Remote.toMaybe state.answer ) of
                 ( False, Just ( detail, _ ) ) ->
-                    ( { state | busy = True, problem = Nothing, reviewerError = Nothing, commentError = Nothing, writes = state.writes + 1 }
-                    , Api.write l
-                        "POST"
-                        (context.keySeed ++ "-kbstatus-" ++ String.fromInt (state.writes + 1))
-                        ("/api/kb/articles/" ++ String.fromInt state.id ++ "/status")
-                        (E.object
-                            [ ( "status", E.string status )
-                            , ( "reviewerId", Maybe.map E.int reviewer |> Maybe.withDefault E.null )
-                            , ( "comment", E.string state.comment )
-                            , ( "version", E.int detail.article.version )
-                            ]
-                        )
-                        Kb.detail
-                        (Moved status)
-                    , Nothing
-                    )
+                    let
+                        body =
+                            E.object
+                                [ ( "status", E.string status )
+                                , ( "reviewerId", Maybe.map E.int reviewer |> Maybe.withDefault E.null )
+                                , ( "comment", E.string state.comment )
+                                , ( "version", E.int detail.article.version )
+                                ]
+
+                        ( next, cmd ) =
+                            Api.write l { method = "POST", url = "/api/kb/articles/" ++ String.fromInt state.id ++ "/status", body = Just body } Kb.detail (Moved status) state
+                    in
+                    ( { next | busy = True, problem = Nothing, reviewerError = Nothing, commentError = Nothing }, cmd, Nothing )
 
                 _ ->
                     ( state, Cmd.none, Nothing )
@@ -138,7 +140,7 @@ update context msg state =
                         ( loaded detail state, Cmd.none, Nothing )
 
                     Err error ->
-                        ( { state | answer = Remote.settle state.answer (Err error.problem) }, Cmd.none, ended error )
+                        ( { state | answer = Remote.settle state.answer (Err error) }, Cmd.none, ended error )
 
         ReviewerMsg inner ->
             let
@@ -165,26 +167,28 @@ update context msg state =
             else
                 send status Nothing
 
-        Moved status (Ok detail) ->
-            ( loaded detail { state | busy = False, comment = "", reviewer = Select.clear state.reviewer }
-            , Klar.focus (wayOn detail) Focused
-            , Just (Notify Theme.Success (movedText l status))
-            )
+        Moved status reply ->
+            case Api.settle reply state of
+                ( next, Ok detail ) ->
+                    ( loaded detail { next | busy = False, comment = "", reviewer = Select.clear next.reviewer }
+                    , Klar.focus (wayOn detail) Focused
+                    , Just (Notify Theme.Success (movedText l status))
+                    )
+
+                ( next, Err error ) ->
+                    let
+                        field name =
+                            Dict.get name (KlarApi.fields error)
+                    in
+                    if field "reviewerId" /= Nothing || field "comment" /= Nothing then
+                        ( { next | busy = False, reviewerError = field "reviewerId", commentError = field "comment" }, Cmd.none, Nothing )
+
+                    else
+                        -- The article changed meanwhile, or someone else decided: show it as it is now.
+                        ( { next | busy = False, problem = Just (Api.message l error) }, fetch l next.id, ended error )
 
         Focused ->
             ( state, Cmd.none, Nothing )
-
-        Moved _ (Err error) ->
-            let
-                field name =
-                    Dict.get name error.fields
-            in
-            if error.status == 422 && (field "reviewerId" /= Nothing || field "comment" /= Nothing) then
-                ( { state | busy = False, reviewerError = field "reviewerId", commentError = field "comment" }, Cmd.none, Nothing )
-
-            else
-                -- The article changed meanwhile, or someone else decided: show it as it is now.
-                ( { state | busy = False, problem = Just error.message }, fetch l state.id, ended error )
 
 
 {-| The button that moved the article went away with the old status: the focus goes to what can be
@@ -212,9 +216,9 @@ loaded detail state =
     { state | answer = Remote.Loaded ( detail, Markdown.parse detail.article.body ) }
 
 
-ended : Api.Failure -> Maybe Out
+ended : Remote.Problem -> Maybe Out
 ended error =
-    if Api.expired error then
+    if KlarApi.sessionEnded error then
         Just SessionEnded
 
     else

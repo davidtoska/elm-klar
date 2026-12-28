@@ -5,7 +5,7 @@ takes, so adding a person and changing a role ask for the role in the same way. 
 asked for every change and is kept in the audit log.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin exposing (Named, Options, Person)
 import Context exposing (Context)
 import Copy.Admin as T
@@ -15,7 +15,7 @@ import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
@@ -206,7 +206,7 @@ serverFields mode warehouses values =
 
 {-| The server has one `scope`; the form has a field for each kind.
 -}
-toSubmission : Locale -> Values -> Failure -> Submission.Error
+toSubmission : Locale -> Values -> Remote.Problem -> Submission.Error
 toSubmission locale values failure =
     case Api.toSubmission locale failure of
         Submission.Rejected problems ->

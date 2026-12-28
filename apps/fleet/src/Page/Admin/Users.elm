@@ -1,4 +1,4 @@
-module Page.Admin.Users exposing (Model, Msg, dirty, enter, failure, init, overlays, update, view)
+module Page.Admin.Users exposing (Model, Msg(..), dirty, enter, failure, init, overlays, update, view)
 
 {-| The accounts (plan screen 29): the whole list in one client-side table, a modal for a new
 account and for an edit, a new password, and deactivate with its consequence. The rules (the last
@@ -6,7 +6,7 @@ administrator, one account per driver) are the server's; their messages land on 
 the dialog that asked.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin exposing (Account)
 import Api.Drivers as Drivers
 import Context exposing (Context)
@@ -16,6 +16,7 @@ import Copy.Failure as Failure
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -56,16 +57,19 @@ type alias Model =
     , discard : ConfirmDialog.State
     , chosen : Maybe Account
     , flash : Maybe ( Theme.Tone, String )
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
+
+    -- of the account form, new at each opening: what is saved there is a new wish, and the writes of the
+    -- list keep theirs
+    , formKeys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotUsers (Result Failure (List Account))
-    | GotDepots (Result Failure (List Api.Depot))
-    | GotDrivers (Result Failure (List Drivers.Row))
+    = GotUsers (Result Remote.Problem (List Account))
+    | GotDepots (Result Remote.Problem (List Api.Depot))
+    | GotDrivers (Result Remote.Problem (List Drivers.Row))
     | Reload
     | TableMsg Table.Msg
     | New
@@ -76,19 +80,19 @@ type Msg
     | Discard
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Failure Account)
+    | Saved Submission.Ticket (KlarApi.Reply Account)
     | AskPassword Account
     | PasswordModalMsg Modal.Msg
     | ClosePassword
     | PasswordFormMsg Form.Msg
     | SavePassword
-    | PasswordSaved Submission.Ticket (Result Failure Account)
+    | PasswordSaved Submission.Ticket (KlarApi.Reply Account)
     | AskDeactivate Account
     | DialogMsg ConfirmDialog.Msg
     | Deactivate
-    | Deactivated (Result Failure Account)
+    | Deactivated (KlarApi.Reply Account)
     | Reactivate Account
-    | Reactivated (Result Failure Account)
+    | Reactivated (KlarApi.Reply Account)
 
 
 init : String -> Model
@@ -106,9 +110,9 @@ init seed =
     , discard = Discard.init "user-discard"
     , chosen = Nothing
     , flash = Nothing
-    , attempt = Nothing
-    , seed = seed
-    , counter = 0
+    , keys = KlarApi.keys seed
+    , openings = KlarApi.keys (seed ++ "-form")
+    , formKeys = KlarApi.keys (seed ++ "-form")
     }
 
 
@@ -132,38 +136,29 @@ load model =
     )
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
-    let
-        of_ result =
-            case result of
-                Err f ->
-                    Just f
-
-                Ok _ ->
-                    Nothing
-    in
     case msg of
         GotUsers result ->
-            of_ result
+            Ui.errorOf result
 
         GotDepots result ->
-            of_ result
+            Ui.errorOf result
 
         GotDrivers result ->
-            of_ result
+            Ui.errorOf result
 
-        Saved _ result ->
-            of_ result
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        PasswordSaved _ result ->
-            of_ result
+        PasswordSaved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Deactivated result ->
-            of_ result
+        Deactivated reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Reactivated result ->
-            of_ result
+        Reactivated reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -171,11 +166,6 @@ failure msg =
 
 
 -- UPDATE
-
-
-settle : Remote a -> Result Failure a -> Remote a
-settle old result =
-    Remote.settle old (Result.mapError Api.failureProblem result)
 
 
 {-| A write answered with the account as it is now: the row takes it, no second request.
@@ -201,15 +191,16 @@ put account model =
     { model | users = Remote.map place model.users }
 
 
-write : String -> String -> String -> E.Value -> (Result Failure Account -> Msg) -> Model -> ( Model, Cmd Msg )
-write purpose method path body toMsg model =
-    let
-        ( key, remembered ) =
-            Ui.attemptKey (model.seed ++ "-" ++ purpose ++ "-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-    in
-    ( { model | attempt = remembered, counter = model.counter + 1 }
-    , Api.send method path (Just key) (Just body) Admin.accountDecoder toMsg
-    )
+write : Context -> String -> String -> E.Value -> (KlarApi.Reply Account -> Msg) -> Model -> ( Model, Cmd Msg )
+write ctx method path body toMsg model =
+    Api.write ctx.locale { method = method, url = path, body = Just body } Admin.accountDecoder toMsg model.keys
+        |> Tuple.mapFirst (\keys -> { model | keys = keys })
+
+
+writeForm : Context -> String -> String -> E.Value -> (KlarApi.Reply Account -> Msg) -> Model -> ( Model, Cmd Msg )
+writeForm ctx method path body toMsg model =
+    Api.write ctx.locale { method = method, url = path, body = Just body } Admin.accountDecoder toMsg model.formKeys
+        |> Tuple.mapFirst (\keys -> { model | formKeys = keys })
 
 
 userPath : Account -> String -> String
@@ -227,16 +218,6 @@ busy state =
     Submission.status (Form.submission state) == FormLayout.Submitting
 
 
-failed : Result Failure a -> Maybe Failure
-failed result =
-    case result of
-        Err f ->
-            Just f
-
-        Ok _ ->
-            Nothing
-
-
 update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
     let
@@ -245,13 +226,13 @@ update ctx msg model =
     in
     case msg of
         GotUsers result ->
-            ( { model | users = settle model.users result }, Cmd.none )
+            ( { model | users = Remote.settle model.users result }, Cmd.none )
 
         GotDepots result ->
-            ( { model | depots = settle model.depots result }, Cmd.none )
+            ( { model | depots = Remote.settle model.depots result }, Cmd.none )
 
         GotDrivers result ->
-            ( { model | drivers = settle model.drivers result }, Cmd.none )
+            ( { model | drivers = Remote.settle model.drivers result }, Cmd.none )
 
         Reload ->
             load model
@@ -287,8 +268,11 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.formKeys
+
                 say account =
                     if model.editing == Nothing then
                         Words.created ctx.locale account.name
@@ -297,10 +281,10 @@ update ctx msg model =
                         Words.saved ctx.locale account.name
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map say |> Result.mapError Api.submissionError) form model.form
+                    Form.finish ticket (result |> Result.map say |> Result.mapError KlarApi.submissionError) form model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (failed result) model.attempt }
+                    { model | form = state, formKeys = keys }
             in
             case result of
                 Ok account ->
@@ -308,13 +292,13 @@ update ctx msg model =
                         ( modal, closing ) =
                             Modal.close model.modal
                     in
-                    ( put account { answered | modal = modal, attempt = Nothing, flash = Just ( Theme.Success, say account ) }
+                    ( put account { answered | modal = modal, flash = Just ( Theme.Success, say account ) }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closing ]
                     )
 
                 Err f ->
                     -- somebody else saved first: the list behind the form is refreshed
-                    if f.code == "conflict" then
+                    if KlarApi.code f == "conflict" then
                         load answered |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map FormMsg cmd, more ])
 
                     else
@@ -323,7 +307,7 @@ update ctx msg model =
         AskPassword account ->
             Modal.open (opener account) (Modal.setInitialFocus [ Form.domId passwordFields.password ] model.passwordModal)
                 |> Tuple.mapBoth
-                    (\modal -> { model | passwordModal = modal, chosen = Just account, passwordForm = Form.init passwordForm, attempt = Nothing, flash = Nothing })
+                    (\modal -> { model | passwordModal = modal, chosen = Just account, passwordForm = Form.init passwordForm, flash = Nothing })
                     (Cmd.map PasswordModalMsg)
 
         PasswordModalMsg inner ->
@@ -347,7 +331,7 @@ update ctx msg model =
                     in
                     case step.request of
                         Just request ->
-                            write "password" "POST" (userPath account "/password") (E.object [ ( "version", E.int account.version ), ( "password", E.string request.values.password ) ]) (PasswordSaved request.ticket) next
+                            write ctx "POST" (userPath account "/password") (E.object [ ( "version", E.int account.version ), ( "password", E.string request.values.password ) ]) (PasswordSaved request.ticket) next
                                 |> Tuple.mapSecond (\cmd -> Cmd.batch [ Cmd.map PasswordFormMsg step.cmd, cmd ])
 
                         Nothing ->
@@ -356,13 +340,16 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        PasswordSaved ticket result ->
+        PasswordSaved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\account -> Words.passwordSet ctx.locale account.name) |> Result.mapError Api.submissionError) passwordForm model.passwordForm
+                    Form.finish ticket (result |> Result.map (\account -> Words.passwordSet ctx.locale account.name) |> Result.mapError KlarApi.submissionError) passwordForm model.passwordForm
 
                 answered =
-                    { model | passwordForm = state, attempt = Ui.attemptAnswered (failed result) model.attempt }
+                    { model | passwordForm = state, keys = keys }
             in
             case result of
                 Ok account ->
@@ -370,7 +357,7 @@ update ctx msg model =
                         ( modal, closing ) =
                             Modal.close model.passwordModal
                     in
-                    ( put account { answered | passwordModal = modal, attempt = Nothing, flash = Just ( Theme.Success, Words.passwordSet ctx.locale account.name ) }
+                    ( put account { answered | passwordModal = modal, flash = Just ( Theme.Success, Words.passwordSet ctx.locale account.name ) }
                     , Cmd.batch [ Cmd.map PasswordFormMsg cmd, Cmd.map PasswordModalMsg closing ]
                     )
 
@@ -379,7 +366,7 @@ update ctx msg model =
 
         AskDeactivate account ->
             ConfirmDialog.open (opener account) model.dialog
-                |> Tuple.mapBoth (\dialog -> { model | dialog = dialog, chosen = Just account, attempt = Nothing, flash = Nothing }) (Cmd.map DialogMsg)
+                |> Tuple.mapBoth (\dialog -> { model | dialog = dialog, chosen = Just account, flash = Nothing }) (Cmd.map DialogMsg)
 
         DialogMsg inner ->
             ConfirmDialog.update inner model.dialog |> Tuple.mapBoth (\dialog -> { model | dialog = dialog }) (Cmd.map DialogMsg)
@@ -387,29 +374,33 @@ update ctx msg model =
         Deactivate ->
             case model.chosen of
                 Just account ->
-                    write "deactivate" "POST" (userPath account "/deactivate") (versionOf account) Deactivated { model | dialog = ConfirmDialog.setBusy model.dialog }
+                    write ctx "POST" (userPath account "/deactivate") (versionOf account) Deactivated { model | dialog = ConfirmDialog.setBusy model.dialog }
 
                 Nothing ->
                     ( model, Cmd.none )
 
-        Deactivated (Ok account) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( put account { model | dialog = dialog, attempt = Nothing, flash = Just ( Theme.Success, account.name ++ ": " ++ Words.word ctx.locale "inactive" ) }, Cmd.map DialogMsg cmd )
+        Deactivated reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok account ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( put account { model | keys = keys, dialog = dialog, flash = Just ( Theme.Success, account.name ++ ": " ++ Words.word ctx.locale "inactive" ) }, Cmd.map DialogMsg cmd )
 
-        Deactivated (Err f) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+                ( keys, Err f ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed f model.dialog }, Cmd.none )
 
         Reactivate account ->
-            write "reactivate" "POST" (userPath account "/reactivate") (versionOf account) Reactivated { model | attempt = Nothing, flash = Nothing }
+            write ctx "POST" (userPath account "/reactivate") (versionOf account) Reactivated { model | flash = Nothing }
 
-        Reactivated (Ok account) ->
-            ( put account { model | attempt = Nothing, flash = Just ( Theme.Success, account.name ++ ": " ++ Words.word ctx.locale "active" ) }, Cmd.none )
+        Reactivated reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok account ) ->
+                    ( put account { model | keys = keys, flash = Just ( Theme.Success, account.name ++ ": " ++ Words.word ctx.locale "active" ) }, Cmd.none )
 
-        Reactivated (Err f) ->
-            ( { model | attempt = Ui.attemptAnswered (Just f) model.attempt, flash = Just ( Theme.Danger, Failure.text ctx.locale f ) }, Cmd.none )
+                ( keys, Err f ) ->
+                    ( { model | keys = keys, flash = Just ( Theme.Danger, Failure.text ctx.locale f ) }, Cmd.none )
 
 
 {-| The account form or the new password is open with something typed.
@@ -444,9 +435,13 @@ closeForms model =
 
 openForm : String -> Maybe Account -> Form.State () -> Model -> ( Model, Cmd Msg )
 openForm opener account state model =
+    let
+        ( openings, formKeys ) =
+            KlarApi.newKeys model.openings
+    in
     Modal.open opener (Modal.setInitialFocus [ Form.domId fields.name ] model.modal)
         |> Tuple.mapBoth
-            (\modal -> { model | modal = modal, editing = account, form = Form.markClean state, attempt = Nothing, flash = Nothing })
+            (\modal -> { model | modal = modal, editing = account, form = Form.markClean state, flash = Nothing, openings = openings, formKeys = formKeys })
             (Cmd.map ModalMsg)
 
 
@@ -470,10 +465,10 @@ save ctx model =
             in
             (case model.editing of
                 Just account ->
-                    write "user" "PUT" (userPath account "") body (Saved request.ticket) next
+                    writeForm ctx "PUT" (userPath account "") body (Saved request.ticket) next
 
                 Nothing ->
-                    write "user" "POST" "/api/users" body (Saved request.ticket) next
+                    writeForm ctx "POST" "/api/users" body (Saved request.ticket) next
             )
                 |> Tuple.mapSecond (\cmd -> Cmd.batch [ Cmd.map FormMsg step.cmd, cmd ])
 

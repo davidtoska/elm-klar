@@ -227,18 +227,18 @@ func TestRequestSweepAndKeyExpiring(t *testing.T) {
 	if n := ts.count("api_requests"); n != 0 {
 		t.Errorf("%d rows older than seven days are left", n)
 	}
-	before := ts.count("notifications")
+	before := ts.count("klar_notifications")
 	for i := 0; i < 2; i++ {
 		if err := stepKeyExpiring(ts.store.db, testNow, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := ts.count("notifications"); got <= before {
+	if got := ts.count("klar_notifications"); got <= before {
 		t.Error("no key-expiring notification (Nordlys has a key that ends in 6 days)")
 	}
-	once := ts.count("notifications")
+	once := ts.count("klar_notifications")
 	_ = stepKeyExpiring(ts.store.db, testNow, nil)
-	if ts.count("notifications") != once {
+	if ts.count("klar_notifications") != once {
 		t.Error("the same key was announced twice")
 	}
 }

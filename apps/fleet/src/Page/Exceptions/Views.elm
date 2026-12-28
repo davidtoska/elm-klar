@@ -1,65 +1,78 @@
-module Page.Exceptions.Views exposing (Model, Msg, failure, init, load, statusParam, update, view)
+module Page.Exceptions.Views exposing (Model, Msg(..), failure, init, load, statusParam, update, view)
 
 {-| The saved views of the exception queue: a plain `SavedViews` beside the `WorkQueue` (the
 WorkQueue docs, "Saved views"), with no `ServerList` behind it. The queue's one filter is the
 status, kept as a rule (`StatusRule`) that the status control sets and an applied view replaces;
-the queue asks for the statuses the rule names. The server keeps the views per user under
-`/api/views/exceptions`.
+the queue asks for the statuses the rule names. The server keeps the views per user
+(`Klar.Api.views` and `saveViews`, the list `exceptions`), under the same rules as
+`Page.ListViews`: a save writes the whole list, so nothing is saved before the views have come,
+they are not read while a save is on its way or has failed, and only the answer to the latest
+question counts.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy.Bulk as BulkWords
 import Copy.Exceptions as Words
 import Html exposing (Html)
-import Json.Decode as D
-import Json.Encode as E
+import Klar.Api as KlarApi
+import Klar.ErrorState as ErrorState
 import Klar.Layout as Layout
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule exposing (Rule)
-import Klar.SavedViews as SavedViews
+import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.Select as Select
 import StatusRule
-import Time
+import Transport
+import Ui
 
 
+{-| `saving` is the latest save (`Loaded ()` from the start) and `turn` the number of the latest question.
+-}
 type alias Model =
     { views : SavedViews.State
     , rule : Rule
-    , remote : Remote ()
+    , stored : Remote (List SavedView)
+    , saving : Remote ()
+    , turn : Int
+    , keys : KlarApi.Keys
     , status : Select.State String
-    , saves : Int
     }
 
 
 type Msg
     = ViewsMsg SavedViews.Msg
     | Status (Select.Msg String)
-    | Got (Result Failure (List SavedViews.SavedView))
+    | Got Int (Result Remote.Problem (List SavedView))
     | Retry
-    | Saved (Result Failure ())
+    | SaveAgain
+    | Saved Int (KlarApi.Reply ())
 
 
-init : Model
-init =
+{-| The seed is the page's.
+-}
+init : String -> Model
+init seed =
     { views = SavedViews.init "exceptions-views"
     , rule = Rule.emptyGroup
-    , remote = Remote.NotAsked
+    , stored = Remote.NotAsked
+    , saving = Remote.Loaded ()
+    , turn = 0
+    , keys = KlarApi.keys (seed ++ "-views")
     , status = Select.init "exceptions-status"
-    , saves = 0
     }
 
 
 {-| The failure that may end the session (a 401 is handled by Main).
 -}
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
-        Got (Err f) ->
+        Got _ (Err f) ->
             Just f
 
-        Saved (Err f) ->
-            Just f
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -77,17 +90,47 @@ statusParam model =
             "open,acknowledged"
 
 
-{-| Asks for the user's views once.
+{-| Asks for the person's views the first time, and after a failure.
 -}
-load : Model -> ( Model, Cmd Msg )
-load model =
-    if Remote.isLoaded model.remote || Remote.isLoading model.remote then
-        ( model, Cmd.none )
+load : Context -> Model -> ( Model, Cmd Msg )
+load ctx model =
+    if model.stored == Remote.NotAsked || Remote.isFailed model.stored then
+        read ctx model
 
     else
-        ( { model | remote = Remote.Loading }
-        , Api.get "/api/views/exceptions" (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity)) Got
-        )
+        ( model, Cmd.none )
+
+
+read : Context -> Model -> ( Model, Cmd Msg )
+read ctx model =
+    let
+        turn =
+            model.turn + 1
+    in
+    ( { model | stored = Remote.Loading, turn = turn }
+    , Transport.send ctx.locale (KlarApi.views "exceptions" []) (Got turn)
+    )
+
+
+{-| Stores the whole list, unless the person's views have not come: the list would take their place.
+-}
+save : Context -> List SavedView -> Model -> ( Model, Cmd Msg )
+save ctx all model =
+    case model.stored of
+        Remote.Loaded _ ->
+            let
+                turn =
+                    model.turn + 1
+
+                ( keys, request ) =
+                    KlarApi.saveViews "exceptions" all model.keys
+            in
+            ( { model | keys = keys, saving = Remote.Loading, turn = turn }
+            , Transport.send ctx.locale request (Saved turn)
+            )
+
+        _ ->
+            ( model, Cmd.none )
 
 
 {-| A step of the views, and whether the status the queue asks for changed (the page then reads
@@ -101,9 +144,6 @@ update ctx msg model =
                 ( views, cmd ) =
                     SavedViews.update inner model.views
 
-                stored =
-                    not (List.isEmpty (SavedViews.changes (SavedViews.views model.views) (SavedViews.views views)))
-
                 next =
                     if SavedViews.revision views /= SavedViews.revision model.views then
                         -- a view was applied (or reset): its rule is the queue's filter now
@@ -116,22 +156,15 @@ update ctx msg model =
                     else
                         { model | views = views }
 
-                saved =
-                    if stored then
-                        save ctx model.saves (SavedViews.views views)
+                ( stored, saving ) =
+                    if List.isEmpty (SavedViews.changes (SavedViews.views model.views) (SavedViews.views views)) then
+                        ( next, Cmd.none )
 
                     else
-                        Cmd.none
+                        save ctx (SavedViews.views views) next
             in
-            ( { next
-                | saves =
-                    if stored then
-                        next.saves + 1
-
-                    else
-                        next.saves
-              }
-            , Cmd.batch [ Cmd.map ViewsMsg cmd, saved ]
+            ( stored
+            , Cmd.batch [ Cmd.map ViewsMsg cmd, saving ]
             , statusParam next /= statusParam model
             )
 
@@ -153,31 +186,49 @@ update ctx msg model =
             ( next, Cmd.map Status cmd, changed )
 
         Retry ->
+            read ctx model |> quiet
+
+        Got turn result ->
+            ( if turn == model.turn then
+                { model
+                    | stored = Remote.settle model.stored result
+                    , views = result |> Result.map (\views -> SavedViews.setViews views model.views) |> Result.withDefault model.views
+                }
+
+              else
+                model
+            , Cmd.none
+            , False
+            )
+
+        SaveAgain ->
+            save ctx (SavedViews.views model.views) model |> quiet
+
+        Saved turn reply ->
             let
-                ( next, cmd ) =
-                    load { model | remote = Remote.NotAsked }
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
-            ( next, cmd, False )
+            ( { model
+                | keys = keys
+                , saving =
+                    if turn == model.turn then
+                        Remote.settle Remote.Loading result
 
-        Got (Ok views) ->
-            ( { model | remote = Remote.Loaded (), views = SavedViews.setViews views model.views }, Cmd.none, False )
-
-        Got (Err f) ->
-            ( { model | remote = Remote.Failed (Api.failureProblem f) }, Cmd.none, False )
-
-        Saved (Err f) ->
-            ( { model | remote = Remote.Failed (Api.failureProblem f) }, Cmd.none, False )
-
-        Saved (Ok ()) ->
-            ( model, Cmd.none, False )
-
-
-save : Context -> Int -> List SavedViews.SavedView -> Cmd Msg
-save ctx n views =
-    Api.send "PUT" "/api/views/exceptions" (Just ("exceptions-views-" ++ String.fromInt (Time.posixToMillis ctx.now) ++ "-" ++ String.fromInt n)) (Just (E.list SavedViews.encode views)) (D.succeed ()) Saved
+                    else
+                        model.saving
+              }
+            , Cmd.none
+            , False
+            )
 
 
-{-| The views button and the status control.
+quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Bool )
+quiet ( model, cmd ) =
+    ( model, cmd, False )
+
+
+{-| The views button and the status control, and while the last save has failed what happened and a retry.
 -}
 view : Context -> Model -> Html Msg
 view ctx model =
@@ -192,7 +243,7 @@ view ctx model =
         [ SavedViews.view ViewsMsg
             [ SavedViews.label (BulkWords.viewsLabel locale)
             , SavedViews.currentRule model.rule
-            , SavedViews.remote (Remote.map (\_ -> []) model.remote)
+            , SavedViews.remote model.stored
             , SavedViews.onRetry Retry
             , SavedViews.settings settings
             ]
@@ -205,4 +256,12 @@ view ctx model =
             , Select.settings settings
             ]
             model.status
+        , case model.saving of
+            Remote.Failed problem ->
+                ErrorState.view
+                    [ ErrorState.compact, ErrorState.onRetry SaveAgain, ErrorState.settings settings ]
+                    (Remote.withTitle (BulkWords.viewsNotSaved locale) problem)
+
+            _ ->
+                Html.text ""
         ]

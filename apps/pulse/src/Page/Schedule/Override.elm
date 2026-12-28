@@ -5,13 +5,12 @@ also has Delete, behind a question. A shift of the rotation, a gap, and an overr
 server's rule for an engineer, or one that is over) open as facts to read.
 -}
 
-import Api
 import Api.OnCall as OnCall exposing (Override, Schedule)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
-import Json.Decode as D
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DateTimePicker as DateTimePicker
@@ -88,7 +87,7 @@ type alias Model =
     , form : Form.State ()
     , theirs : Maybe Override
     , ask : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
@@ -97,13 +96,13 @@ type Msg
     | Close
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Override)
+    | Saved Submission.Ticket (KlarApi.Reply Override)
     | UseTheirs
     | KeepMine
     | AskDelete
     | AskMsg ConfirmDialog.Msg
     | DeleteConfirmed Int
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
     | Focused
 
 
@@ -119,14 +118,14 @@ type alias Place =
     { id : Int, schedule : Remote Schedule, mine : Bool }
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { subject = New
     , dialog = Modal.init "override-dialog"
     , form = Form.init form
     , theirs = Nothing
     , ask = ConfirmDialog.init "override-delete"
-    , counter = 0
+    , keys = KlarApi.keys (seed ++ "-override")
     }
 
 
@@ -149,7 +148,7 @@ openNew ctx model =
     Form.init form
         |> times ctx { startsAt = Time.millisToPosix start, endsAt = Time.millisToPosix (start + 4 * hourMs) }
         |> Form.markClean
-        |> show "new-override" New model
+        |> show ctx "new-override" New model
 
 
 {-| An event of the grid; `opener` is its DOM id, for the focus when the dialog closes.
@@ -159,22 +158,22 @@ openEntry ctx place opener entry model =
     case entry of
         Shifts.OverrideEntry o ->
             if mayChange ctx place o then
-                show opener (Change o) model (fill ctx o)
+                show ctx opener (Change o) model (fill ctx o)
 
             else
-                show opener (Read entry) model (Form.init form)
+                show ctx opener (Read entry) model (Form.init form)
 
         _ ->
-            show opener (Read entry) model (Form.init form)
+            show ctx opener (Read entry) model (Form.init form)
 
 
-show : String -> Subject -> Model -> Form.State () -> ( Model, Cmd Msg )
-show opener subject model state =
+show : Context -> String -> Subject -> Model -> Form.State () -> ( Model, Cmd Msg )
+show ctx opener subject model state =
     let
         ( dialog, cmd ) =
             Modal.open opener model.dialog
     in
-    ( { model | subject = subject, dialog = dialog, form = state, theirs = Nothing }, Cmd.map DialogMsg cmd )
+    ( { model | subject = subject, keys = KlarApi.keys (ctx.keySeed ++ "-override"), dialog = dialog, form = state, theirs = Nothing }, Cmd.map DialogMsg cmd )
 
 
 times : Context -> { time | startsAt : Time.Posix, endsAt : Time.Posix } -> Form.State () -> Form.State ()
@@ -232,32 +231,8 @@ update ctx place msg model =
         Save ->
             save ctx place model |> quiet
 
-        Saved ticket (Ok saved) ->
-            let
-                text =
-                    named "Override saved for " "Vaktbytte lagret for " l ++ personOf saved.user
-
-                ( state, cmd ) =
-                    Form.finish ticket (Ok text) form model.form
-
-                ( closed, closeCmd ) =
-                    close { model | form = state, theirs = Nothing }
-            in
-            ( closed, Cmd.batch [ Cmd.map FormMsg cmd, closeCmd ], ( [ Notify Theme.Success text ], True ) )
-
-        Saved ticket (Err failure) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
-
-                theirs =
-                    if failure.code == "conflict" then
-                        Maybe.andThen (D.decodeValue OnCall.overrideDecoder >> Result.toMaybe) failure.current
-
-                    else
-                        Nothing
-            in
-            ( { model | form = state, theirs = theirs }, Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict "override-conflict" Focused theirs ], ( Teams.ended failure, theirs /= Nothing ) )
+        Saved ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasSaved l ticket result { model | keys = keys })
 
         UseTheirs ->
             quiet
@@ -280,12 +255,23 @@ update ctx place msg model =
             ConfirmDialog.update inner model.ask |> Tuple.mapBoth (\c -> { model | ask = c }) (Cmd.map AskMsg) |> quiet
 
         DeleteConfirmed id ->
-            quiet
-                ( { model | ask = ConfirmDialog.setBusy model.ask, counter = model.counter + 1 }
-                , OnCall.deleteOverride l (key ctx "override-delete" model) id Deleted
-                )
+            let
+                ( keys, cmd ) =
+                    OnCall.deleteOverride l id Deleted model.keys
+            in
+            quiet ( { model | ask = ConfirmDialog.setBusy model.ask, keys = keys }, cmd )
 
-        Deleted (Ok ()) ->
+        Deleted reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> deleted l result { model | keys = keys })
+
+        Focused ->
+            quiet ( model, Cmd.none )
+
+
+deleted : Locale -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, ( List Out, Changed ) )
+deleted l result model =
+    case result of
+        Ok () ->
             let
                 ( ask, askCmd ) =
                     ConfirmDialog.close model.ask
@@ -299,21 +285,44 @@ update ctx place msg model =
             , ( [ Notify Theme.Success (named "Override deleted." "Vaktbyttet er slettet." l) ], True )
             )
 
-        Deleted (Err failure) ->
-            ( { model | ask = ConfirmDialog.setFailed (Api.toProblem failure) model.ask }, Cmd.none, ( Teams.ended failure, False ) )
+        Err failure ->
+            ( { model | ask = ConfirmDialog.setFailed failure model.ask }, Cmd.none, ( Teams.ended failure, False ) )
 
-        Focused ->
-            quiet ( model, Cmd.none )
+
+wasSaved : Locale -> Submission.Ticket -> Result Remote.Problem Override -> Model -> ( Model, Cmd Msg, ( List Out, Changed ) )
+wasSaved l ticket result model =
+    case result of
+        Ok saved ->
+            let
+                text =
+                    named "Override saved for " "Vaktbytte lagret for " l ++ personOf saved.user
+
+                ( state, cmd ) =
+                    Form.finish ticket (Ok text) form model.form
+
+                ( closed, closeCmd ) =
+                    close { model | form = state, theirs = Nothing }
+            in
+            ( closed, Cmd.batch [ Cmd.map FormMsg cmd, closeCmd ], ( [ Notify Theme.Success text ], True ) )
+
+        Err failure ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
+
+                theirs =
+                    if KlarApi.code failure == "conflict" then
+                        Remote.extension "current" OnCall.overrideDecoder failure
+
+                    else
+                        Nothing
+            in
+            ( { model | form = state, theirs = theirs }, Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict "override-conflict" Focused theirs ], ( Teams.ended failure, theirs /= Nothing ) )
 
 
 close : Model -> ( Model, Cmd Msg )
 close model =
     Modal.close model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d }) (Cmd.map DialogMsg)
-
-
-key : Context -> String -> Model -> String
-key ctx what model =
-    ctx.keySeed ++ "-" ++ what ++ "-" ++ String.fromInt model.counter
 
 
 save : Context -> Place -> Model -> ( Model, Cmd Msg )
@@ -340,14 +349,15 @@ save ctx place model =
             in
             case model.subject of
                 Change o ->
-                    OnCall.updateOverride l (key ctx "override-edit" model) o.id (draft o.version) (Saved request.ticket)
+                    OnCall.updateOverride l o.id (draft o.version) (Saved request.ticket)
 
                 _ ->
-                    OnCall.createOverride l (key ctx "override" model) place.id (draft 0) (Saved request.ticket)
+                    OnCall.createOverride l place.id (draft 0) (Saved request.ticket)
+
+        ( keys, cmd ) =
+            attempt.request |> Maybe.map (\request -> send request model.keys) |> Maybe.withDefault ( model.keys, Cmd.none )
     in
-    ( { model | form = attempt.state, counter = model.counter + 1 }
-    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-    )
+    ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ] )
 
 
 personOf : Maybe OnCall.Person -> String

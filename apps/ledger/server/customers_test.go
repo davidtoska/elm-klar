@@ -168,24 +168,35 @@ func TestExportCsvRowsAndGuard(t *testing.T) {
 
 func TestSavedViewsPerUser(t *testing.T) {
 	h := newHarness(t, 25)
-	if r := h.get("accountant", "/api/views/customers"); r.status != 200 || r.body["views"] != nil {
+	if r := h.get("accountant", "/api/saved-views/customers"); r.status != 200 || r.body["views"] != nil {
 		t.Fatalf("empty: %d %v", r.status, r.body)
 	}
 	body := map[string]any{"views": []map[string]any{{"id": "v1", "name": "Overdue NO", "query": "country=NO&overdue=true"}}}
-	if r := h.send("accountant", "PUT", "/api/views/customers", body); r.status != 200 {
+	if r := h.send("accountant", "PUT", "/api/saved-views/customers", body); r.status != 200 {
 		t.Fatalf("put: %d %v", r.status, r.body)
 	}
-	mine := h.get("accountant", "/api/views/customers")
+	mine := h.get("accountant", "/api/saved-views/customers")
 	if v, _ := mine.body["views"].([]any); len(v) != 1 {
 		t.Fatalf("mine: %v", mine.body)
 	}
-	if other := h.get("controller", "/api/views/customers"); other.body["views"] != nil {
+	// A fixed view as the default is kept by its name.
+	body["default"] = "awaiting-me"
+	if r := h.send("accountant", "PUT", "/api/saved-views/bills", body); r.status != 200 || h.get("accountant", "/api/saved-views/bills").str("default") != "awaiting-me" {
+		t.Fatalf("the default: %d %v", r.status, r.body)
+	}
+	if other := h.get("controller", "/api/saved-views/customers"); other.body["views"] != nil {
 		t.Fatalf("another user sees them: %v", other.body)
 	}
-	if r := h.send("accountant", "PUT", "/api/views/secrets", body); r.status != 404 {
+	if r := h.send("accountant", "PUT", "/api/saved-views/secrets", body); r.status != 404 {
 		t.Fatalf("unknown list: %d", r.status)
 	}
-	if r := h.send("accountant", "PUT", "/api/views/customers", map[string]any{"nope": 1}); r.status != 400 {
-		t.Fatalf("no views: %d", r.status)
+	if r := h.send("accountant", "PUT", "/api/saved-views/customers", map[string]any{"nope": 1}); r.status != 400 {
+		t.Fatalf("an unknown key: %d", r.status)
+	}
+	if r := h.send("accountant", "PUT", "/api/saved-views/customers", map[string]any{"views": nil}); r.status != 422 || r.field("views") == "" {
+		t.Fatalf("no views: %d %v", r.status, r.body)
+	}
+	if v, _ := h.get("accountant", "/api/saved-views/customers").body["views"].([]any); len(v) != 1 {
+		t.Fatal("a refused save changed them")
 	}
 }

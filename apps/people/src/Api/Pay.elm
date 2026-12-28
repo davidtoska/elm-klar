@@ -16,13 +16,15 @@ the compa-ratio, the totals per currency, and the bands of one currency. Amounts
 where the row is decoded, never a `Float`.
 -}
 
-import Api exposing (Failure, andMap)
+import Api exposing (andMap)
 import Dict
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 
 
@@ -210,9 +212,9 @@ bandsBody currency versionOf rows =
 {-| The cells a 422 names: place in the request, column name (`min`, `mid`, `max`), message.
 In the order of the grid, so the first is where the focus goes.
 -}
-problemsOf : Failure -> List ( Int, String, String )
+problemsOf : Remote.Problem -> List ( Int, String, String )
 problemsOf failure =
-    Dict.toList failure.fields
+    Dict.toList (KlarApi.fields failure)
         |> List.filterMap
             (\( key, message ) ->
                 case String.split "." key of

@@ -3,18 +3,32 @@ module ConflictTest exposing (suite)
 {-| A save that was refused because somebody else changed the record meanwhile (409).
 -}
 
-import Dict
 import Expect
 import Json.Decode as Decode
+import Klar.Api as KlarApi
 import Klar.Form.Submission as Submission
 import Klar.Locale as Locale
+import Klar.Remote as Remote
 import Page.People.Hours as Hours
 import Test exposing (Test, describe, test)
 
 
-failure : Int -> String -> { status : Int, code : String, message : String, fields : Dict.Dict String String, current : String }
+failure : Int -> String -> Remote.Problem
 failure status current =
-    { status = status, code = "conflict", message = "Changed meanwhile.", fields = Dict.empty, current = current }
+    let
+        body =
+            if current == "" then
+                """{"code":"conflict","message":"Changed meanwhile."}"""
+
+            else
+                """{"code":"conflict","message":"Changed meanwhile.","current":""" ++ current ++ "}"
+    in
+    case KlarApi.read (Decode.fail "no good answer") (KlarApi.Answered status body) of
+        Err problem ->
+            problem
+
+        Ok () ->
+            Remote.problem Remote.unknown
 
 
 suite : Test

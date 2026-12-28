@@ -5,7 +5,6 @@ term, what is new), the child page (`Page.PortalChild`) and "Report absence" (`P
 One page for Main: the route says which of the three is open.
 -}
 
-import Api
 import Api.Portal as Portal exposing (Child, Family)
 import Context exposing (Context)
 import Copy
@@ -38,7 +37,7 @@ type Model
 
 
 type Msg
-    = Got (Result Api.Failure Family)
+    = Got (Result Remote.Problem Family)
     | Reload
     | ChildMsg Page.PortalChild.Msg
     | AbsenceMsg Page.PortalAbsence.Msg

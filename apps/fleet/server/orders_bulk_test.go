@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -82,20 +83,34 @@ func TestOrderBulkAllMatching(t *testing.T) {
 func TestSavedViewsPerUser(t *testing.T) {
 	app := newServer(t)
 	c := app.manager()
-	expect(t, c.get("/api/views/nothing"), 404)
-	views := []map[string]any{{"v": 1, "name": "Mine", "rule": map[string]any{}}}
-	expect(t, c.write("PUT", "/api/views/orders", views), 200)
-	r := c.get("/api/views/orders")
+	expect(t, c.get("/api/saved-views/nothing"), 404)
+	r := c.get("/api/saved-views/orders")
 	expect(t, r, 200)
-	if len(r.raw) < 10 {
-		t.Errorf("views: %s", r.raw)
+	if v, ok := r.body["views"]; !ok || v != nil {
+		t.Errorf("never saved is null: %s", r.raw)
 	}
-	other := app.dispatcher()
-	r = other.get("/api/views/orders")
-	expect(t, r, 200)
-	if string(r.raw) == string(c.get("/api/views/orders").raw) {
-		t.Error("another user sees the manager's views")
+	names := func(r reply) string {
+		t.Helper()
+		expect(t, r, 200)
+		var out []string
+		for _, v := range r.body["views"].([]any) {
+			out = append(out, v.(map[string]any)["name"].(string))
+		}
+		return strings.Join(out, ",")
 	}
-	expect(t, c.write("PUT", "/api/views/orders", []map[string]any{{"name": "A"}, {"name": "A"}}), 422)
-	expect(t, c.write("PUT", "/api/views/orders", []map[string]any{{"note": "no name"}}), 422)
+	save := func(views ...map[string]any) reply {
+		t.Helper()
+		return c.write("PUT", "/api/saved-views/orders", map[string]any{"views": views, "default": nil})
+	}
+	expect(t, save(map[string]any{"v": 1, "name": "Mine", "rule": map[string]any{}}), 200)
+	if got := names(c.get("/api/saved-views/orders")); got != "Mine" {
+		t.Errorf("views: %s", got)
+	}
+	if got := names(app.dispatcher().get("/api/saved-views/orders")); got != "Unplanned orders" {
+		t.Errorf("another user sees %s", got)
+	}
+	expect(t, save(map[string]any{"note": "no name"}), 422)
+	if got := names(c.get("/api/saved-views/orders")); got != "Mine" {
+		t.Errorf("a refused save stored %s", got)
+	}
 }

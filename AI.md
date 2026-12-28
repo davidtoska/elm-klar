@@ -15,7 +15,7 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
 4. Use the [standalone applications](apps/README.md) for complete consumer wiring: [Kitchen Sink](apps/kitchen-sink/README.md)
    (broad API), [Calendar](apps/calendar/README.md), [RealWorld](apps/realworld/README.md) and
    [Harbor](apps/harbor/README.md), each with an Elm client, a Go HTTP server and SQLite.
-5. A Go server: `klar-go` in this checkout has sign-in, permissions, writes, lists and errors; start with `klar-go/doc.go`, and with "A klar-go server" in the [HTTP guide](website/HTTP.md) for the Elm side.
+5. A full-stack application: `klar-go` in this checkout is the Go server (sign-in, permissions, writes, lists, errors, preferences, saved views, notifications). Read `klar-go/README.md` (a whole small server), then `klar-go/doc.go`. The Elm side is `Klar.Api`: "A klar-go server" in the [HTTP guide](website/HTTP.md). Copy from [Ledger](apps/ledger/README.md): `src/Transport.elm`, `src/Page/ListViews.elm`, `server/routes.go`.
 
 Do not depend on library internals or copy its implementation. For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
 the [HTTP boundary guide](website/HTTP.md) (queries, uploads, the `Idempotency-Key` of a write) and the [recipes for common screens](website/RECIPES.md).
@@ -27,7 +27,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - A list of records: `Table` (group with `Table.groupBy`; millions of server rows by scrolling: `Table.serverScroll`); server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid` (removable rows: `DataGrid.onRemove`); a percentage or a series per row: `Table.progress`, `Table.trend`
 - Loading, failure and retry for any data: `Remote` and `RemoteView`
 - Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
-- Details beside a list: `Drawer`, `Modal` (a form in one: recipe 29), `ConfirmDialog`; notices `Toast`, `Alert`
+- Details beside a list: `Drawer`, `Modal` (a form in one: recipe 29), `ConfirmDialog`; notices `Toast`, `Alert`; a bell with the person's notices: `Indicator.count` around a `Popover` in `AppShell.actions`, `NotificationCenter` inside it, data from `Klar.Api.inbox` (copy `bell` in Ledger's `src/Frame.elm`)
 - A hierarchy (regions, folders): `Tree`; a pick from a hierarchy inside a form: `TreeSelect`
 - Numbers and charts on a dashboard: `Stat`, `Chart` (line, bar, combo, scatter, heat map; dates on a time axis), `Card`, `Layout`, `Text`
 - Fields and values of one record: `DescriptionList`; badges and tags: `Badge`, `Tag`
@@ -63,8 +63,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   Start a request with `Remote.refresh`; finish with `Remote.settle old result` (or `Remote.refreshWith old result at` when recording the answer's time).
   `Remote.Kept` preserves data during refresh and after a failed refresh.
   Never replace retained data with `Remote.fromResult` or separate stale/loading flags.
-- Klar sends no requests. Map transport failures to `Remote.Problem` once at the
-  application boundary (`Remote.problem Remote.network`; a fake `Api.elm` is in recipe 3).
+- Klar sends no requests. `Klar.Api` makes them and reads the answers to a `Remote.Problem`; one module of yours, `Transport` in the HTTP guide, sends them.
+  `Api.write` for what adds something or carries a revision, `Api.writeAnew` for a press that sets a state. No JSON server: map failures once (`Remote.problem Remote.network`, recipe 3).
   Start a list you request in `init` as `Remote.Loading`. Correlate replies with the request.
 - Use `ServerList` for a server table with filters and saved views (it owns queries and
   reply tickets; outside filters go through `setRule`, recipe 11 in `website/RECIPES.md`, whose first
@@ -137,7 +137,7 @@ For users, build with `--optimize` and serve `main.js` compressed (klar-go does 
 and 1.0 to 1.3 MB with gzip. Judge the size by what is transferred; add no minifier.
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
 Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file.
-The HTML page, with a file `start.js` that holds the one line `Elm.Main.init();` (Klar supplies the page styles):
+The HTML page, with a file `start.js` that holds the one line `Elm.Main.init();` (with `Klar.Api` it gives flags: copy it from [HTTP.md](website/HTTP.md#the-idempotency-key-of-a-write); Klar supplies the page styles):
 
     <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Orders</title>
     <meta name="viewport" content="width=device-width, initial-scale=1"></head>

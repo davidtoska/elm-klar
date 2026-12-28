@@ -1,10 +1,10 @@
 module CalibrationTest exposing (suite)
 
-import Api
 import Api.Calibration as Calibration exposing (Row)
-import Dict
 import Expect
 import Json.Decode as D
+import Klar.Remote as Remote
+import Refused
 import Test exposing (Test, describe, test)
 import Ui.Calibration as Numbers
 
@@ -85,13 +85,13 @@ suite =
                     |> Expect.equal [ Nothing, Just 0, Just 0, Just 1, Just 2, Just 2 ]
         , test "a refused save carries the stale row with the other value and its version" <|
             \_ ->
-                Api.current Calibration.savedDecoder
+                Refused.problem
                     { status = 409
                     , code = "conflict"
-                    , message = "x"
-                    , fields = Dict.empty
+                    , fields = []
                     , current = """{"rows":[{"employeeId":3,"name":"P","level":3,"tenureMonths":30,"managerId":10,"managerName":"M","proposed":5,"final":4,"potential":"high","note":"","version":7}]}"""
                     }
+                    |> Remote.extension "current" Calibration.savedDecoder
                     |> Maybe.map (List.map (\r -> ( r.employeeId, r.final, r.version )))
                     |> Expect.equal (Just [ ( 3, 4, 7 ) ])
         , test "a save is named after what it changed: ratings, notes or some of each" <|

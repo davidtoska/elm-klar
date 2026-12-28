@@ -13,9 +13,9 @@ import Context exposing (Context, Out(..))
 import Copy.OnCall as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Json.Decode as D
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Card as Card
@@ -248,7 +248,7 @@ type alias Model =
     , people : Remote (List Person)
     , sortables : Dict String (Sortable.State Int)
     , calendar : Calendar.State
-    , counter : Int
+    , keys : KlarApi.Keys
     , theirs : Maybe ScheduleDetail
     , gaps : List Edit.Gap
     }
@@ -258,12 +258,12 @@ type Msg
     = FormMsg Form.Msg
     | OrderMsg LayerFields Sortable.Msg
     | CalendarMsg Calendar.Msg
-    | GotSchedule (Result Api.Failure ScheduleDetail)
-    | GotPeople (Result Api.Failure (List Person))
+    | GotSchedule (Result Remote.Problem ScheduleDetail)
+    | GotPeople (Result Remote.Problem (List Person))
     | RetryPeople
     | Retry
     | Save
-    | Replied Submission.Ticket (Result Api.Failure ScheduleDetail)
+    | Replied Submission.Ticket (KlarApi.Reply ScheduleDetail)
     | UseTheirs
     | Focused
     | Cancel
@@ -302,7 +302,7 @@ init ctx editing =
       , people = Remote.Loading
       , sortables = Dict.empty
       , calendar = Calendar.init "handoff-calendar" |> Calendar.setToday day |> Calendar.showDate day
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       , theirs = Nothing
       , gaps = []
       }
@@ -381,7 +381,7 @@ update ctx msg model =
             ( put d model, Cmd.none, [] )
 
         GotSchedule (Err failure) ->
-            ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, Teams.ended failure )
+            ( { model | loaded = Remote.Failed failure }, Cmd.none, Teams.ended failure )
 
         GotPeople result ->
             let
@@ -410,17 +410,32 @@ update ctx msg model =
 
                 send request =
                     Edit.saveSchedule l
-                        (ctx.keySeed ++ "-schedule-" ++ String.fromInt model.counter)
                         model.editing
                         (draft model request.values)
                         (Replied request.ticket)
-            in
-            ( { model | form = attempt.state, counter = model.counter + 1, gaps = [] }
-            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-            , []
-            )
 
-        Replied ticket (Ok saved) ->
+                ( keys, cmd ) =
+                    attempt.request |> Maybe.map (\request -> send request model.keys) |> Maybe.withDefault ( model.keys, Cmd.none )
+            in
+            ( { model | form = attempt.state, keys = keys, gaps = [] }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
+
+        Replied ticket reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> replied l ticket result { model | keys = keys })
+
+        UseTheirs ->
+            ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.name |> Cmd.map FormMsg, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
+
+        Cancel ->
+            ( model, Cmd.none, [ Go (Maybe.map Route.Schedule model.editing |> Maybe.withDefault Route.OnCall) ] )
+
+
+replied : Locale -> Submission.Ticket -> Result Remote.Problem ScheduleDetail -> Model -> ( Model, Cmd Msg, List Out )
+replied l ticket result model =
+    case result of
+        Ok saved ->
             let
                 ( state, cmd ) =
                     Form.finish ticket (Ok (Copy.saved l)) form model.form
@@ -438,27 +453,18 @@ update ctx msg model =
                 , [ Notify Theme.Success (Copy.savedNamed l saved.name) ]
                 )
 
-        Replied ticket (Err failure) ->
+        Err failure ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+                    Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
 
                 theirs =
-                    Maybe.andThen (D.decodeValue Edit.scheduleDecoder >> Result.toMaybe) failure.current
+                    Remote.extension "current" Edit.scheduleDecoder failure
             in
             ( { model | form = state, theirs = theirs }
             , Cmd.batch [ Cmd.map FormMsg cmd, Teams.showConflict Teams.conflictId Focused theirs ]
             , Teams.ended failure
             )
-
-        UseTheirs ->
-            ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.name |> Cmd.map FormMsg, [] )
-
-        Focused ->
-            ( model, Cmd.none, [] )
-
-        Cancel ->
-            ( model, Cmd.none, [ Go (Maybe.map Route.Schedule model.editing |> Maybe.withDefault Route.OnCall) ] )
 
 
 draft : Model -> Values -> Edit.ScheduleDraft

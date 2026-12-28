@@ -2,7 +2,7 @@ module Page.ServiceForm exposing (Model, Msg, Values, fill, form, init, update, 
 
 {-| Screen 5: a new service (`/services/new`) or an edited one (`/services/:key/edit`), on
 `Klar.Form` with one `Spec`. The server's field problems (a taken key, a loop of dependencies)
-come back through `Api.toSubmission`; an edit sends the version it was loaded at.
+come back through `KlarApi.submissionError`; an edit sends the version it was loaded at.
 -}
 
 import Api
@@ -12,9 +12,9 @@ import Copy
 import Copy.Catalogue as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConflictResolver as Conflict
 import Klar.Form as Form
@@ -39,7 +39,6 @@ import Klar.Validate as Validate
 import Merge
 import Route
 import Teams
-import Url
 
 
 
@@ -156,7 +155,7 @@ type alias Model =
     , version : Int
     , modes : Dict String ( String, Bool )
     , services : Remote (List (Select.Option String))
-    , counter : Int
+    , keys : KlarApi.Keys
     , base : Maybe Values
     , conflict : Maybe ServiceDetail
     , resolver : Conflict.State
@@ -165,12 +164,12 @@ type alias Model =
 
 type Msg
     = FormMsg Form.Msg
-    | GotService String (Result Api.Failure ServiceDetail)
-    | GotServices String (Result Api.Failure (ServerList.Answer Catalogue.ServiceRow))
+    | GotService String (Result Remote.Problem ServiceDetail)
+    | GotServices String (Result Remote.Problem (ServerList.Answer Catalogue.ServiceRow))
     | Retry
     | RetryServices
     | Save
-    | Replied Submission.Ticket String (Result Api.Failure ServiceDetail)
+    | Replied Submission.Ticket String (KlarApi.Reply ServiceDetail)
     | Cancel
     | ConflictMsg Conflict.Msg
     | ConflictShown
@@ -202,7 +201,7 @@ init ctx editing =
       , version = 0
       , modes = Dict.empty
       , services = Remote.Loading
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       , base = Nothing
       , conflict = Nothing
       , resolver = Conflict.init "service-conflict"
@@ -221,7 +220,7 @@ searchServices : Locale -> String -> Cmd Msg
 searchServices l q =
     Api.get l
         (Catalogue.pickerUrl q)
-        (Catalogue.answerDecoder Catalogue.serviceRowDecoder)
+        (KlarApi.pageDecoder Catalogue.serviceRowDecoder)
         (GotServices q)
 
 
@@ -269,7 +268,7 @@ update ctx msg model =
                     )
 
                 ( Err failure, True ) ->
-                    failed failure ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                    failed failure ( { model | loaded = Remote.Failed failure }, Cmd.none, [] )
 
         GotServices q result ->
             if q /= Form.query fields.dependsOn model.form then
@@ -282,7 +281,7 @@ update ctx msg model =
                         ( { model | services = Remote.Loaded (List.map (\r -> Select.option r.key r.name) answer.rows) }, Cmd.none, [] )
 
                     Err failure ->
-                        failed failure ( { model | services = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+                        failed failure ( { model | services = Remote.Failed failure }, Cmd.none, [] )
 
         Retry ->
             ( { model | loaded = Remote.Loading }, Maybe.map (load ctx) model.editing |> Maybe.withDefault Cmd.none, [] )
@@ -295,25 +294,25 @@ update ctx msg model =
                 attempt =
                     Form.submit l form model.form
 
-                key =
-                    ctx.keySeed ++ "-service-" ++ String.fromInt model.counter
+                ( keys, cmd ) =
+                    attempt.request
+                        |> Maybe.map (\request -> send ctx model request.ticket request.values)
+                        |> Maybe.withDefault ( model.keys, Cmd.none )
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Maybe.map (\request -> send ctx model key request.ticket request.values) attempt.request |> Maybe.withDefault Cmd.none
-                ]
-            , []
-            )
+            ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
 
-        Replied ticket key result ->
+        Replied ticket key reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok saved ->
                     let
                         ( state, cmd ) =
                             Form.finish ticket (Ok (pick l "Saved." "Lagret.")) form model.form
                     in
-                    ( { model | form = state, version = saved.row.version }
+                    ( { model | form = state, version = saved.row.version, keys = keys }
                     , Cmd.map FormMsg cmd
                     , [ Notify Theme.Success (pick l ("Saved " ++ saved.row.name ++ ".") ("Lagret " ++ saved.row.name ++ ".")), NamesWanted, Go (Route.Service key) ]
                     )
@@ -321,17 +320,17 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( state, cmd ) =
-                            Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+                            Form.finish ticket (Err (KlarApi.submissionError failure)) form model.form
                     in
-                    case ( failure.code, Maybe.andThen (D.decodeValue Catalogue.serviceDecoder >> Result.toMaybe) failure.current ) of
+                    case ( KlarApi.code failure, Remote.extension "current" Catalogue.serviceDecoder failure ) of
                         ( "conflict", Just theirs ) ->
-                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver }
+                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver, keys = keys }
                             , Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "service-conflict" ConflictShown ]
                             , []
                             )
 
                         _ ->
-                            failed failure ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+                            failed failure ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, [] )
 
         ConflictMsg inner ->
             let
@@ -416,17 +415,17 @@ modesOf d =
     Dict.fromList (List.map (\dep -> ( dep.key, ( dep.mode, dep.critical ) )) d.dependsOn)
 
 
-failed : Api.Failure -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+failed : Remote.Problem -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
 failed failure ( model, cmd, outs ) =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         ( model, cmd, outs ++ [ SessionEnded ] )
 
     else
         ( model, cmd, outs )
 
 
-send : Context -> Model -> String -> Submission.Ticket -> Values -> Cmd Msg
-send ctx model idempotency ticket v =
+send : Context -> Model -> Submission.Ticket -> Values -> ( KlarApi.Keys, Cmd Msg )
+send ctx model ticket v =
     let
         optional =
             Maybe.withDefault ""
@@ -462,7 +461,7 @@ send ctx model idempotency ticket v =
                 Nothing ->
                     ( "POST", "/services" )
     in
-    Api.send (Settings.locale ctx.settings) method path idempotency (Just body) Catalogue.serviceDecoder (Replied ticket v.key)
+    Api.send (Settings.locale ctx.settings) method path (Just body) Catalogue.serviceDecoder (Replied ticket v.key) model.keys
 
 
 pick : Locale -> String -> String -> String

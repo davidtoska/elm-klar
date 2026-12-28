@@ -9,11 +9,12 @@ The server's names: `title`, `orgNumber`, `segment`, `email`, `paymentTerms` (da
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Detail, Outcome)
 import Dict
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Remote as Remote
 
 
 type alias Site =
@@ -77,12 +78,12 @@ siteDecoder =
 
 {-| The people of the organisation who may be made responsible for something.
 -}
-getColleagues : (String -> String) -> (Result Failure (List { id : String, label : String }) -> msg) -> Cmd msg
+getColleagues : (String -> String) -> (Result Remote.Problem (List { id : String, label : String }) -> msg) -> Cmd msg
 getColleagues scope toMsg =
     Api.get (scope "lookup/colleagues") (D.field "items" (D.list (D.map2 (\id label -> { id = id, label = label }) (D.field "id" D.string) (D.field "label" D.string)))) toMsg
 
 
-getCustomer : (String -> String) -> String -> (Result Failure Detail -> msg) -> Cmd msg
+getCustomer : (String -> String) -> String -> (Result Remote.Problem Detail -> msg) -> Cmd msg
 getCustomer scope id toMsg =
     Api.get (scope ("customers/" ++ id)) Api.Records.detailDecoder toMsg
 
@@ -90,9 +91,9 @@ getCustomer scope id toMsg =
 {-| One customer command: `create` (no id), `edit` or `set-sites`. The command id is also the
 Idempotency-Key, so a retry after a lost answer changes nothing twice.
 -}
-send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Failure Outcome -> msg) -> Cmd msg
+send : (String -> String) -> { key : String, id : String, revision : Int, action : String, fields : List ( String, String ) } -> (Result Remote.Problem Outcome -> msg) -> Cmd msg
 send scope command toMsg =
-    Api.command command.key
+    Api.repeatable command.key
         (scope
             (if command.id == "" then
                 "customers"
@@ -101,12 +102,9 @@ send scope command toMsg =
                 "customers/" ++ command.id ++ "/commands"
             )
         )
-        (E.object
-            [ ( "id", E.string command.key )
-            , ( "action", E.string command.action )
-            , ( "revision", E.int command.revision )
-            , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
-            ]
-        )
+        [ ( "action", E.string command.action )
+        , ( "revision", E.int command.revision )
+        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) command.fields) )
+        ]
         Api.Records.outcomeDecoder
         toMsg

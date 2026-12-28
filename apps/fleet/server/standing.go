@@ -236,6 +236,9 @@ func (s *Server) standingUpdate(c *Ctx) (any, error) {
 		in.AddressID = &cur.AddressID
 	}
 	active := in.Active == nil || *in.Active
+	if !active && !cur.Active {
+		return c.asItIs(map[string]any{"standing": cur, "made": []string{}}, nil)
+	}
 	if active { // stopping one never fails on a rule that has changed since
 		if err := c.checkStanding(&in); err != nil {
 			return nil, err

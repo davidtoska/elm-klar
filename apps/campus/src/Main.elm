@@ -12,10 +12,12 @@ import Browser.Navigation as Nav
 import Chrome
 import Clock
 import Context exposing (Context)
-import Enter exposing (apply, cleanGuard, enter, nextKey, signedOut)
+import Copy.Shell as Copy
+import Enter exposing (apply, cleanGuard, endSession, enter, signedOut)
 import Flags
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
@@ -68,7 +70,8 @@ import Page.Timetable
 import Route exposing (Route)
 import Task
 import Time
-import Types exposing (Auth(..), Model, Msg(..), Page(..), clockOf, env, permissions)
+import Transport
+import Types exposing (Auth(..), Mark, Model, Msg(..), Page(..), clockOf, env, isOfPageLeft, isOfWindow, permissions)
 import Ui exposing (Effect(..))
 import Url exposing (Url)
 import View
@@ -107,6 +110,7 @@ init raw url key =
             Route.parse url
     in
     ( { route = route
+      , browser = flags.browser
       , settings = flags.settings
       , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings []) (Route.section route)
       , navKey = key
@@ -119,10 +123,14 @@ init raw url key =
       , demoUsers = []
       , signIn = Page.SignIn.init
       , userMenu = Menu.init "user-menu"
-      , chrome = Chrome.init
+      , chrome = Chrome.init flags.seed
       , students = Page.Students.init
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , page = NoPage
+      , keys = KlarApi.keys flags.seed
+      , resume = Nothing
+      , leaving = False
+      , mark = { person = 0, signIns = 0, opened = 0 }
       }
     , Cmd.batch
         [ Api.get (Context.language flags.settings) "/api/session" Api.Session.sessionDecoder GotSession
@@ -133,9 +141,85 @@ init raw url key =
     )
 
 
+{-| Every command is marked with the person and the sign-in it was sent in, so that `late` can tell what comes back
+after another sign-in. An answer to a page that was left says nothing of the page that is open now: it must not mark
+another form as saved, or leave it.
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            step msg model
+    in
+    ( next, Cmd.map (From next.mark) cmd )
+
+
+{-| An answer to what was asked before the last sign-in, or before a sign-out. It must be neither shown to the next
+person nor saved as theirs, and the end of that session is not the end of this one. A page that was open is gone, also
+for the same person, so its answers are dropped. The draft of a student form was kept, and gets its answer.
+-}
+late : Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
+    case msg of
+        GotSignOut reply ->
+            -- that session was over before this answer came, and somebody may have signed in since
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+        PreferencesSaved reply ->
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+        StudentFormMsg _ ->
+            if mark.person == model.mark.person then
+                let
+                    ( next, cmd ) =
+                        step msg model
+                in
+                case ( model.auth, next.auth ) of
+                    ( SignedIn _ _, SignedOut ) ->
+                        ( { model | page = next.page }, Cmd.none )
+
+                    _ ->
+                        ( next, cmd )
+
+            else
+                ( model, Cmd.none )
+
+        _ ->
+            if isOfWindow msg then
+                step msg model
+
+            else
+                ( model, Cmd.none )
+
+
+{-| The mark of the page of an address. A change of the query alone keeps the page.
+-}
+opening : Route -> Model -> Mark
+opening route model =
+    let
+        mark =
+            model.mark
+    in
+    if route == model.route then
+        mark
+
+    else
+        { mark | opened = mark.opened + 1 }
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
     case ( msg, model.page ) of
+        ( From mark inner, _ ) ->
+            if mark.opened /= model.mark.opened && isOfPageLeft inner then
+                ( model, Cmd.none )
+
+            else if mark.person == model.mark.person && mark.signIns == model.mark.signIns then
+                step inner model
+
+            else
+                late mark inner model
+
         ( LinkClicked request, _ ) ->
             case request of
                 Browser.Internal url ->
@@ -190,7 +274,8 @@ update msg model =
                             ( next, enterCmd ) =
                                 enter
                                     { held
-                                        | route = Route.parse url
+                                        | mark = opening (Route.parse url) model
+                                        , route = Route.parse url
                                         , query = Route.queryOf url
                                         , guard = cleanGuard guard
                                         , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section (Route.parse url)) shell
@@ -235,7 +320,7 @@ update msg model =
         ( SignInMsg inner, _ ) ->
             let
                 ( form, cmd, session ) =
-                    Page.SignIn.update model.settings model.seed inner model.signIn
+                    Page.SignIn.update model.settings inner model.signIn
             in
             case session of
                 Just signedIn ->
@@ -250,27 +335,52 @@ update msg model =
         ( GotSwitched (Ok session), _ ) ->
             Enter.switched session model
 
-        ( GotSwitched (Err _), _ ) ->
+        ( GotSwitched (Err problem), _ ) ->
             ( model, Cmd.none )
+                |> apply (Caution (Copy.notSwitched (Settings.locale model.settings)) (Api.reason (Settings.locale model.settings) problem))
 
         ( SignOutClicked, _ ) ->
             let
-                ( key, keyed ) =
-                    nextKey model
+                -- a later sign-out ends another session, so it is another write
+                ( keys, sending ) =
+                    Api.writeAnew
+                        { language = Context.language model.settings
+                        , method = "DELETE"
+                        , path = "/api/session"
+                        , body = Nothing
+                        , decoder = Decode.succeed ()
+                        , toMsg = GotSignOut
+                        }
+                        model.keys
             in
-            ( keyed
-            , Api.signOut (Context.language model.settings) key GotSignOut
-            )
+            ( { model | keys = keys, leaving = True }, sending )
 
-        ( GotSignOut _, _ ) ->
-            ( signedOut model, Cmd.none )
-
-        ( PreferencesSaved result, _ ) ->
+        ( GotSignOut reply, _ ) ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                next =
+                    { model | keys = keys, leaving = False }
+            in
+            case ( result, Ui.ended result ) of
+                ( Err problem, NoEffect ) ->
+                    -- the session is still open on the server, so the page stays
+                    ( next, Cmd.none )
+                        |> apply (Caution (Copy.stillSignedIn (Settings.locale model.settings)) (Api.reason (Settings.locale model.settings) problem))
+
+                _ ->
+                    ( signedOut next, Cmd.none )
+
+        ( PreferencesSaved reply, _ ) ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( chrome, cmd ) =
                     Chrome.saved model.settings result model.chrome
             in
-            ( { model | chrome = chrome }, Cmd.map ChromeMsg cmd )
+            apply (Ui.ended result) ( { model | chrome = chrome, keys = keys }, Cmd.map ChromeMsg cmd )
 
         ( ChromeMsg inner, _ ) ->
             let
@@ -285,47 +395,50 @@ update msg model =
                     goTo route ( next, Cmd.batch [ Cmd.map ChromeMsg cmd, Nav.pushUrl model.navKey (Route.href route) ] ) next
 
                 Just (Chrome.Step n) ->
-                    update (TimetableMsg (Page.Timetable.stepKey n)) next
+                    step (TimetableMsg (Page.Timetable.stepKey n)) next
                         |> Tuple.mapSecond (\stepping -> Cmd.batch [ Cmd.map ChromeMsg cmd, stepping ])
 
                 Just Chrome.Changed ->
-                    update (StartMsg Page.Start.refresh) next
+                    step (StartMsg Page.Start.refresh) next
                         |> Tuple.mapSecond (\refreshing -> Cmd.batch [ Cmd.map ChromeMsg cmd, refreshing ])
 
                 Just Chrome.Undone ->
-                    update (AbsenceLogMsg Page.AbsenceLog.refresh) next
+                    step (AbsenceLogMsg Page.AbsenceLog.refresh) next
                         |> Tuple.mapSecond (\refreshing -> Cmd.batch [ Cmd.map ChromeMsg cmd, refreshing ])
 
                 Just Chrome.SaveForm ->
                     (case model.page of
                         RegisterPage _ ->
-                            update (RegisterMsg Page.Register.save) next
+                            step (RegisterMsg Page.Register.save) next
 
                         CourseFormPage _ ->
-                            update (CourseFormMsg Page.CourseForm.save) next
+                            step (CourseFormMsg Page.CourseForm.save) next
 
                         ApplicationFormPage _ ->
-                            update (ApplicationFormMsg Page.ApplicationForm.save) next
+                            step (ApplicationFormMsg Page.ApplicationForm.save) next
 
                         GradebookPage _ ->
-                            update (GradebookMsg Page.Gradebook.save) next
+                            step (GradebookMsg Page.Gradebook.save) next
 
                         FeesPage _ ->
-                            update (FeesMsg Page.Fees.save) next
+                            step (FeesMsg Page.Fees.save) next
 
                         GradebookSetupPage _ ->
-                            update (GradebookSetupMsg Page.GradebookSetup.save) next
+                            step (GradebookSetupMsg Page.GradebookSetup.save) next
 
                         _ ->
-                            update (StudentFormMsg Page.StudentForm.save) next
+                            step (StudentFormMsg Page.StudentForm.save) next
                     )
                         |> Tuple.mapSecond (\saving -> Cmd.batch [ Cmd.map ChromeMsg cmd, saving ])
+
+                Just Chrome.Ended ->
+                    ( endSession next, Cmd.map ChromeMsg cmd )
 
                 Nothing ->
                     ( next, Cmd.map ChromeMsg cmd )
 
         ( StudentFormMsg inner, StudentFormPage page ) ->
-            withContext model
+            withDraftContext model
                 (\context ->
                     let
                         ( next, cmd, effect ) =
@@ -569,19 +682,17 @@ update msg model =
                 settings =
                     Page.Settings.update inner model.settings
 
-                ( key, keyed ) =
-                    nextKey model
-
-                preferences =
-                    Settings.encodePreferences settings
+                ( keys, request ) =
+                    KlarApi.savePreferences settings model.keys
             in
-            ( { keyed
+            ( { model
                 | settings = settings
+                , keys = keys
                 , shell = AppShell.setPage (Navigation.entries settings (permissions model)) (Route.section model.route) model.shell
               }
             , Cmd.batch
-                [ savePreferences (Encode.encode 0 preferences)
-                , Api.putPreferences (Context.language settings) key preferences PreferencesSaved
+                [ savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
+                , Transport.send (Context.language settings) request PreferencesSaved
                 ]
             )
 
@@ -611,16 +722,24 @@ goTo route proceed model =
 
 
 {-| A session arrived (the first check or a sign-in): build the school clock and the settings
-(the person's stored preferences win over the browser's), then open the page of the address.
+(the person's stored preferences win over the browser's), then open the page of the address. After a session that
+ended, somebody else gets nothing of the one before.
 -}
 startSession : Session -> Time.Posix -> Model -> ( Model, Cmd Msg )
-startSession session now model =
+startSession session now before =
     let
+        model =
+            if before.resume |> Maybe.map (\ended -> ended.user.id /= session.user.id) |> Maybe.withDefault False then
+                signedOut before
+
+            else
+                before
+
         clock =
             Clock.fromSession now session
 
         stored =
-            Clock.startSettings session model.settings
+            Clock.startSettings model.browser session model.settings
 
         settings =
             Clock.apply (Just clock) now stored
@@ -632,18 +751,17 @@ startSession session now model =
                     , settings = settings
                     , browserNow = now
                     , signIn = Page.SignIn.init
+                    , resume = Nothing
+                    , leaving = False
+                    , mark = { person = model.mark.person, signIns = model.mark.signIns + 1, opened = model.mark.opened }
                 }
     in
     ( entered
     , Cmd.batch
         [ cmd
         , Cmd.map ChromeMsg Chrome.focusShell
-        , Cmd.map ChromeMsg (Chrome.start (env entered))
-        , if settings /= model.settings && Settings.locale settings /= Settings.locale model.settings then
-            savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
-
-          else
-            Cmd.none
+        , Cmd.map ChromeMsg (Chrome.start (env entered) entered.chrome)
+        , savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
         ]
     )
 
@@ -652,10 +770,23 @@ withContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
 withContext model run =
     case model.auth of
         SignedIn session _ ->
-            run (Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow)
+            run (Context.fromSession model.settings session |> Context.withNarrow model.narrow)
 
         _ ->
             ( model, Cmd.none )
+
+
+{-| The draft of a student form is kept while the person signs in again, and an answer that comes then is still its own:
+a form that never hears of its save stays closed for the next one.
+-}
+withDraftContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+withDraftContext model run =
+    case ( model.auth, model.resume ) of
+        ( SignedOut, Just session ) ->
+            run (Context.fromSession model.settings session |> Context.withNarrow model.narrow)
+
+        _ ->
+            withContext model run
 
 
 {-| Put the answer of a page's `update` in the model: its model, its command, and what it asked of Main.

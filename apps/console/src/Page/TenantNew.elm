@@ -1,4 +1,4 @@
-module Page.TenantNew exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.TenantNew exposing (Model, Msg, enter, init, isDirty, kept, update, view)
 
 {-| New tenant: a four-step wizard (recipe 5). The slug is checked against the server while it is
 typed (`Form.awaiting` / `Form.answered`), the plan step shows each plan's price in the tenant's
@@ -19,6 +19,7 @@ import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.CopyField as CopyField
 import Klar.DescriptionList as DescriptionList
@@ -40,7 +41,9 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Ports
 import Route
+import Transport
 import Ui
+import Url.Builder
 
 
 type Step
@@ -169,7 +172,7 @@ type alias Model =
     , created : Maybe Created
     , linkField : CopyField.State
     , estimate : Remote Billing.FirstInvoice
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -177,12 +180,12 @@ type Msg
     = FormMsg Form.Msg
     | Next
     | Previous
-    | GotPlans (Result Api.Failure (List Plan))
-    | SlugAnswered String (Result Api.Failure { available : Bool, suggestion : String })
-    | Submitted (Result Api.Failure Created)
+    | GotPlans (Result Remote.Problem (List Plan))
+    | SlugAnswered String (Result Remote.Problem { available : Bool, suggestion : String })
+    | Submitted (KlarApi.Reply Created)
     | RetryPlans
     | LinkMsg CopyField.Msg
-    | GotEstimate (Result Api.Failure Billing.FirstInvoice)
+    | GotEstimate (Result Remote.Problem Billing.FirstInvoice)
 
 
 init : Model
@@ -193,7 +196,7 @@ init =
     , created = Nothing
     , linkField = CopyField.init "new-tenant-link"
     , estimate = Remote.NotAsked
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -205,17 +208,17 @@ isDirty model =
     model.created == Nothing && Form.isDirty model.form
 
 
+{-| The draft of a session that ended. The answer to a "Create" on its way does not come back to it, so the
+page stops waiting: the same write, with the same key, is sent when the person presses again.
+-}
+kept : Model -> Model
+kept model =
+    { model | submitting = False }
+
+
 fetchPlans : Context -> Cmd Msg
 fetchPlans context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/plans"
-        , key = ""
-        , body = Nothing
-        , decoder = New.plansDecoder
-        , toMsg = GotPlans
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/plans" New.plansDecoder) GotPlans
 
 
 {-| A finished wizard starts again; one with entries is kept (the draft survives a sign-in).
@@ -235,15 +238,9 @@ enter context model =
 
 askSlug : Context -> String -> Cmd Msg
 askSlug context slug =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/tenants/slug-available?slug=" ++ slug
-        , key = ""
-        , body = Nothing
-        , decoder = New.slugDecoder
-        , toMsg = SlugAnswered slug
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.get (Url.Builder.absolute [ "api", "tenants", "slug-available" ] [ Url.Builder.string "slug" slug ]) New.slugDecoder)
+        (SlugAnswered slug)
 
 
 {-| The first invoice of the organisation as it will be made: the server prices it with the same
@@ -251,25 +248,20 @@ function as the bill run, from the plan, the seats, the currency and the country
 -}
 askEstimate : Context -> Fields -> Form.State Step -> Cmd Msg
 askEstimate context f state =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = "/api/tenants/estimate"
-        , key = ""
-        , body =
-            Just
-                (Encode.object
-                    [ ( "planKey", Encode.string (Maybe.withDefault "" (Form.get f.planKey state)) )
-                    , ( "seats", Encode.int (round (Maybe.withDefault 1 (Form.get f.seats state))) )
-                    , ( "currency", Encode.string (currencyOf f state) )
-                    , ( "country", Encode.string (Maybe.withDefault "NO" (Form.get f.country state)) )
-                    , ( "vatId", Encode.string (Form.get f.vatId state) )
-                    , ( "interval", Encode.string (Maybe.withDefault "month" (Form.get f.interval state)) )
-                    ]
-                )
-        , decoder = Billing.estimateDecoder
-        , toMsg = GotEstimate
-        }
+    Transport.send (Settings.locale context.settings)
+        (KlarApi.query "/api/tenants/estimate"
+            (Encode.object
+                [ ( "planKey", Encode.string (Maybe.withDefault "" (Form.get f.planKey state)) )
+                , ( "seats", Encode.int (round (Maybe.withDefault 1 (Form.get f.seats state))) )
+                , ( "currency", Encode.string (currencyOf f state) )
+                , ( "country", Encode.string (Maybe.withDefault "NO" (Form.get f.country state)) )
+                , ( "vatId", Encode.string (Form.get f.vatId state) )
+                , ( "interval", Encode.string (Maybe.withDefault "month" (Form.get f.interval state)) )
+                ]
+            )
+            Billing.estimateDecoder
+        )
+        GotEstimate
 
 
 currencyOf : Fields -> Form.State Step -> String
@@ -300,11 +292,11 @@ update context msg model =
                     ( { model | plans = Remote.Loaded plans }, Cmd.none, [] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { model | plans = Remote.settle model.plans (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                        ( { model | plans = Remote.settle model.plans (Err failure) }, Cmd.none, [] )
 
         RetryPlans ->
             ( { model | plans = Remote.refresh model.plans }, fetchPlans context, [] )
@@ -342,7 +334,7 @@ update context msg model =
                     -- The question could not be asked: the create asks the server again.
                     ( { model | form = Form.answered f.slug slug (Ok ()) model.form }
                     , Cmd.none
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else
@@ -368,11 +360,11 @@ update context msg model =
                 case next.submit of
                     Just values ->
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                create context model.keys (currencyOf f next.state) values
                         in
                         ( { model | form = next.state, submitting = True, keys = keys }
-                        , Cmd.batch [ Cmd.map FormMsg next.cmd, create locale key (currencyOf f next.state) values ]
+                        , Cmd.batch [ Cmd.map FormMsg next.cmd, Transport.send locale request Submitted ]
                         , []
                         )
 
@@ -390,11 +382,11 @@ update context msg model =
             ( { model | estimate = Remote.Loaded estimate }, Cmd.none, [] )
 
         GotEstimate (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | estimate = Remote.settle model.estimate (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                ( { model | estimate = Remote.settle model.estimate (Err failure) }, Cmd.none, [] )
 
         LinkMsg inner ->
             let
@@ -403,12 +395,15 @@ update context msg model =
             in
             ( { model | linkField = field }, Cmd.map LinkMsg cmd, [] )
 
-        Submitted result ->
+        Submitted reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | submitting = False, keys = Api.settleKey result model.keys }
+                    { model | submitting = False, keys = keys }
             in
-            case result of
+            case Api.secretLost (Texts.linkLost locale) result of
                 Ok created ->
                     ( { settled | created = Just created, form = Form.markClean settled.form }
                     , Cmd.none
@@ -416,14 +411,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
-                    else if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+                    else if Remote.kind failure == Remote.validation && not (Dict.isEmpty (KlarApi.fields failure)) then
                         let
                             ( state, cmd ) =
                                 Form.rejected
-                                    (Dict.toList failure.fields
+                                    (Dict.toList (KlarApi.fields failure)
                                         |> List.map (\( field, message ) -> { field = shownField f settled.form field, label = "", message = message, step = Nothing })
                                     )
                                     form
@@ -432,7 +427,7 @@ update context msg model =
                         ( { settled | form = state }, Cmd.map FormMsg cmd, [] )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message locale failure) ] )
 
 
 {-| A Norwegian postal code has a field of its own (four digits, masked); the server knows one name.
@@ -451,13 +446,11 @@ postalCodeOf norwegian other =
     Maybe.withDefault (Maybe.withDefault "" other) norwegian
 
 
-create : Locale -> String -> String -> Values -> Cmd Msg
-create locale key currency v =
-    Api.request
-        { locale = locale
-        , method = "POST"
-        , path = "/api/tenants"
-        , key = key
+create : Context -> KlarApi.Keys -> String -> Values -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply Created) )
+create context keys currency v =
+    Context.write context
+        { method = "POST"
+        , url = "/api/tenants"
         , body =
             Just
                 (New.encode
@@ -479,9 +472,9 @@ create locale key currency v =
                     , ownerEmail = v.ownerEmail
                     }
                 )
-        , decoder = New.createdDecoder
-        , toMsg = Submitted
         }
+        New.createdDecoder
+        keys
 
 
 priceText : Locale -> String -> Plan -> Maybe String

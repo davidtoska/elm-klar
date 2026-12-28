@@ -11,8 +11,11 @@ import Api.Round as Round
 import Json.Decode as D exposing (Decoder)
 
 
+{-| `event` is the newest thing that happened to the record behind the line; it goes back with the
+decision, so that the server can tell it from the same decision before the record was changed.
+-}
 type alias Item =
-    { key : String, id : Int, kind : Kind }
+    { key : String, id : Int, event : Int, kind : Kind }
 
 
 type Kind
@@ -79,7 +82,8 @@ decoder =
     D.map2 Tuple.pair (D.field "kind" D.string) (D.field "id" D.int)
         |> D.andThen
             (\( kind, id ) ->
-                D.map (Item (keyOf kind id) id)
+                D.map2 (Item (keyOf kind id) id)
+                    (D.field "event" D.int)
                     (case kind of
                         "leave" ->
                             D.map LeaveRequest leaveDecoder

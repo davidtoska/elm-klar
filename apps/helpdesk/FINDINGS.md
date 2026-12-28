@@ -571,3 +571,47 @@ Four findings, `helpdesk-g2-1` to `g2-4`, all real and all fixed. Browser cases 
 - An agent has only the active macros of the own queues in the list, so a rule showed the number of any other macro. It says "a macro that is not in your list", which is true of all of them.
 - The audit log says a plan's queue and subscription, its targets and the business hours with the words of their own pages. The targets had the same fault ("urgent.firstResponse: 60 → 90"). The stored rows and the CSV file keep the codes, so old rows read right too. The client makes one of "1 tickets", for every summary that is only counts.
 - The Norwegian word is "begrenset" everywhere. The server said "skjermet" in the audit log, in a run of a rule and in a clash of shifts.
+
+## The shared core of the server and the client (27 December 2026)
+
+The preferences moved to klar-go, and the `Idempotency-Key`s and the reading of answers to `Klar.Api`. The entries above that tell of keys made by a
+page or by a counter tell what was so then.
+
+What the app did wrong before, and does right now:
+
+- **Somebody else in the same tab met what the one before had left**: lists, drafts and answers still on their way. Another person starts from an empty
+  model, and an answer of another session is dropped. A 401 of a session that has ended does not end the next one, and a late answer to a sign-out only
+  settles its key (`browser-persons.test.mjs`).
+- **A late answer of the customer or organisation list wrote its address over the page that was open.** The address is written only while the list is
+  the page (`Answer.elm`).
+- **A press that sets a state could be answered as an older one.** Snooze (answer lost), woken by a colleague, Snooze again: the same key and the old
+  answer. Such presses use `Api.writeAnew`; what adds something, or carries a version, uses `Api.write`, and a form that is opened again takes new keys.
+
+- **A reply was sent twice when the answer to the first press was lost.** The ticket is read again every ten seconds, the reply said it had seen
+  the newest message, and that was now the reply itself: another body, so another key. The composer keeps what the first press had seen
+  until the server has answered or the text is changed (`against` in `Page/Ticket/Composer.elm`, `tests/SentOnceTest.elm`,
+  `browser-twice.test.mjs`). The draft that was kept in between is thrown away after such a send.
+- **A press that was repeated because its answer was lost was a second change**: two rows in the audit log, two lines in the ticket's history and a raised
+  version, so a colleague's open edit was refused for nothing. A handler behind `Api.writeAnew` looks first whether things are so already, and
+  answers with them as they are (`Ctx.asItIs` in `server/server.go`, `server/pressed_twice_test.go`). Asking again for a survey link that is there
+  writes no row either. "Solve incidents" with none left says so.
+- Opening a dialog took the keys of the page's own writes (archive a tag or a topic, a saved view) away. Those keep keys of their own (`Api.behind`).
+
+- **A notification whose dismissal failed stayed away** when the list could not be read again either. It is back at once, and the toast says that the
+  notifications were not changed, or, without an answer, that it is not certain (`Live.unmarked`, `tests/LiveTest.elm`).
+- **A save answered after its form was left** marked the next form of the same kind as saved and left it, so what was typed there was lost without a
+  question. An answer to a page that was left is dropped now (`Main.isOfForm`,
+  `browser-persons.test.mjs`).
+- **A sign-out that failed looked like one that was done**, while the session lived on. The page stays and says that the person is still signed in
+  (`browser-persons.test.mjs`). That, a failed demo switch and choices that were not saved were shown on the settings page only; elsewhere a toast says it.
+- A rule whose switch failed for any reason was said to be changed by somebody else. Only a conflict says so (`browser-automations.test.mjs`).
+- **Somebody who never chose a language got that of the one before** at the same machine, and the look too. They get the browser's
+  (`Types.withPreferences`).
+- The link of a survey holds a token, and the answer that made it was stored for a repeat. It is not any more (`NoReplay`).
+
+What the port met:
+
+- Some 409s of this server have a field for the program and not for a person: `merged` has `mergedInto` with a number, `problemUnsolved` has
+  `solveAnyway`. `Klar.Api` explained every refusal by the texts of its fields, so the page would have said "9". It does so only for a 422 now, and
+  the app's own `Api.conflictInFull` is gone.
+- Without an answer the page explains it in the library's words ("The server could not be reached.").

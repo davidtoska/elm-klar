@@ -4,7 +4,7 @@ module Quality exposing (Env, Model, Msg, Out(..), created, enter, init, isDirty
 pages and the form for a new return.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Counts as Counts exposing (Count, CountRow)
 import Api.Quality as Source exposing (Incident, IncidentRow, Return, ReturnRow)
 import Api.Records exposing (Action)
@@ -42,13 +42,13 @@ type alias Model =
 
 type Msg
     = ReturnsMsg (Listing.Msg ReturnRow)
-    | ReturnReply String (Result Failure Return)
+    | ReturnReply String (Result Remote.Problem Return)
     | ReturnMsg Page.Return.Msg
     | ReturnFormMsg Page.ReturnForm.Msg
     | IncidentsMsg (Listing.Msg IncidentRow)
-    | IncidentReply String (Result Failure Incident)
+    | IncidentReply String (Result Remote.Problem Incident)
     | CountsMsg (Listing.Msg CountRow)
-    | CountReply String (Result Failure Count)
+    | CountReply String (Result Remote.Problem Count)
     | CountMsg Page.Count.Msg
 
 
@@ -56,7 +56,7 @@ type Out
     = Stay
     | Open String
     | Replace String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =
@@ -221,7 +221,7 @@ listed out =
             Stay
 
         Err () ->
-            SignedOut (Failure 401 "unauthenticated" "" Dict.empty)
+            SignedOut (Api.problem Remote.unauthorized { code = "unauthenticated", message = "", fields = Dict.empty })
 
 
 fresh : (a -> String) -> String -> Remote a -> Remote a
@@ -324,7 +324,7 @@ update env msg model =
 
 {-| A reply for the record of the address; one for another record is dropped.
 -}
-answered : Env -> String -> (Remote a -> Model) -> Model -> Remote a -> Result Failure a -> ( Model, Cmd Msg, Out )
+answered : Env -> String -> (Remote a -> Model) -> Model -> Remote a -> Result Remote.Problem a -> ( Model, Cmd Msg, Out )
 answered env id put model current result =
     if id /= env.record then
         ( model, Cmd.none, Stay )
@@ -332,11 +332,11 @@ answered env id put model current result =
     else
         case result of
             Err failure ->
-                if failure.status == 401 then
+                if Api.endsSession failure then
                     ( model, Cmd.none, SignedOut failure )
 
                 else
-                    ( put (Remote.settle current (Err (Api.failureProblem failure))), Cmd.none, Stay )
+                    ( put (Remote.settle current (Err failure)), Cmd.none, Stay )
 
             Ok value ->
                 ( put (Remote.Loaded value), Cmd.none, Stay )

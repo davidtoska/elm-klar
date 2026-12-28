@@ -7,8 +7,10 @@ the changes a team lead makes.
 import Api
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Date as Date exposing (Date)
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Time
 
 
@@ -59,7 +61,7 @@ shift =
         (D.field "version" D.int)
 
 
-week : Locale -> String -> (Result Api.Failure Week -> msg) -> Cmd msg
+week : Locale -> String -> (Result Remote.Problem Week -> msg) -> Cmd msg
 week l query receive =
     Api.get l
         ("/api/shifts" ++ query)
@@ -73,7 +75,7 @@ week l query receive =
         receive
 
 
-coverage : Locale -> String -> (Result Api.Failure Coverage -> msg) -> Cmd msg
+coverage : Locale -> String -> (Result Remote.Problem Coverage -> msg) -> Cmd msg
 coverage l query receive =
     Api.get l
         ("/api/shifts/coverage" ++ query)
@@ -86,8 +88,8 @@ coverage l query receive =
         receive
 
 
-save : Locale -> String -> Input -> (Result Api.Failure Shift -> msg) -> Cmd msg
-save l key input receive =
+save : Locale -> Input -> (KlarApi.Reply Shift -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+save l input =
     let
         body =
             E.object
@@ -100,12 +102,12 @@ save l key input receive =
     in
     case input.id of
         Just id ->
-            Api.write l "PUT" key ("/api/shifts/" ++ String.fromInt id) body shift receive
+            Api.write l { method = "PUT", url = "/api/shifts/" ++ String.fromInt id, body = Just body } shift
 
         Nothing ->
-            Api.write l "POST" key "/api/shifts" body shift receive
+            Api.write l { method = "POST", url = "/api/shifts", body = Just body } shift
 
 
-remove : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
-remove l key id receive =
-    Api.write l "DELETE" key ("/api/shifts/" ++ String.fromInt id) (E.object []) (D.succeed ()) receive
+remove : Locale -> Int -> (KlarApi.Reply () -> msg) -> { state | keys : KlarApi.Keys } -> ( { state | keys : KlarApi.Keys }, Cmd msg )
+remove l id =
+    Api.write l { method = "DELETE", url = "/api/shifts/" ++ String.fromInt id, body = Nothing } Api.empty

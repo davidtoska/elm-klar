@@ -18,6 +18,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Accordion as Accordion
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -27,6 +28,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -35,6 +37,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 import ViewAs
 
@@ -47,26 +50,26 @@ type alias Model =
     , roleBusy : Bool
     , dialog : ConfirmDialog.State
     , action : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , sections : Accordion.State String
     , viewAs : ViewAs.Model
     }
 
 
 type Msg
-    = Got Int Int (Result Api.Failure Detail)
+    = Got Int Int (Result Remote.Problem Detail)
     | Retry
     | SectionsMsg (Accordion.Msg String)
     | RoleMsg (Select.Msg Int)
-    | RoleSaved Int (Result Api.Failure Detail)
+    | RoleSaved Int (KlarApi.Reply Detail)
     | UndoRole RoleUndo
-    | UndoFetched RoleUndo (Result Api.Failure Detail)
-    | UndoSaved (Result Api.Failure Detail)
+    | UndoFetched RoleUndo (Result Remote.Problem Detail)
+    | UndoSaved (KlarApi.Reply Detail)
     | Ask String String
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | CancelDialog
-    | Done String (Result Api.Failure ())
+    | Done String (KlarApi.Reply ())
     | OpenViewAs
     | ViewAsMsg ViewAs.Msg
 
@@ -80,7 +83,7 @@ init =
     , roleBusy = False
     , dialog = ConfirmDialog.init "member-action-dialog"
     , action = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , sections = Accordion.init "member-sections"
     , viewAs = ViewAs.init "member-view-as-dialog"
     }
@@ -98,17 +101,9 @@ path tenantId id =
     "/api/tenants/" ++ String.fromInt tenantId ++ "/members/" ++ String.fromInt id
 
 
-fetch : Context -> Int -> Int -> (Result Api.Failure Detail -> Msg) -> Cmd Msg
-fetch context tenantId id toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId id
-        , key = ""
-        , body = Nothing
-        , decoder = MemberApi.decoder
-        , toMsg = toMsg
-        }
+fetch : Context -> Int -> Int -> (Result Remote.Problem Detail -> Msg) -> Cmd Msg
+fetch context tenantId id =
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path tenantId id) MemberApi.decoder)
 
 
 enter : Context -> Int -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -119,7 +114,7 @@ enter context tenantId id model =
                 model
 
             else
-                { init | tenantId = tenantId, id = id, keys = Api.initKeys }
+                { init | tenantId = tenantId, id = id, keys = KlarApi.keys "" }
     in
     ( { base | detail = Remote.refresh base.detail }, fetch context tenantId id (Got tenantId id), [] )
 
@@ -138,32 +133,25 @@ withDetail detail model =
     }
 
 
-put : Context -> Model -> { version : Int, name : String, roleId : Int } -> (Result Api.Failure Detail -> Msg) -> ( Model, Cmd Msg )
+put : Context -> Model -> { version : Int, name : String, roleId : Int } -> (KlarApi.Reply Detail -> Msg) -> ( Model, Cmd Msg )
 put context model change toMsg =
     let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
+        ( keys, request ) =
+            Context.write context
+                { method = "PUT", url = path model.tenantId model.id, body = Just (MemberApi.encodeUpdate change) }
+                MemberApi.decoder
+                model.keys
     in
-    ( { model | keys = keys }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "PUT"
-        , path = path model.tenantId model.id
-        , key = key
-        , body = Just (MemberApi.encodeUpdate change)
-        , decoder = MemberApi.decoder
-        , toMsg = toMsg
-        }
-    )
+    ( { model | keys = keys }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -183,11 +171,11 @@ update context msg model =
                         ( withDetail detail model, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, fetch context model.tenantId model.id (Got model.tenantId model.id), [] )
@@ -225,10 +213,14 @@ update context msg model =
                 _ ->
                     ( { model | role = select }, Cmd.map RoleMsg cmd, [] )
 
-        RoleSaved previous result ->
+        RoleSaved previous reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok detail ->
-                    ( withDetail detail { model | keys = Api.settleKey result model.keys }
+                    ( withDetail detail { model | keys = keys }
                     , Cmd.none
                     , [ NotifyUndoRole (Texts.roleChanged locale detail.member.name (Copy.tenantRoleName locale detail.member.roleName))
                             { tenantId = model.tenantId, memberId = model.id, roleId = previous }
@@ -238,7 +230,7 @@ update context msg model =
                 Err failure ->
                     let
                         settled =
-                            { model | keys = Api.settleKey result model.keys, roleBusy = False }
+                            { model | keys = keys, roleBusy = False }
 
                         back =
                             case Remote.toMaybe model.detail of
@@ -249,12 +241,12 @@ update context msg model =
                                     settled
                     in
                     ( back
-                    , if failure.status == 409 && failure.code == "conflict" then
+                    , if KlarApi.code failure == "conflict" then
                         fetch context model.tenantId model.id (Got model.tenantId model.id)
 
                       else
                         Cmd.none
-                    , failed failure
+                    , failed locale failure
                     )
 
         UndoRole undo ->
@@ -264,32 +256,33 @@ update context msg model =
             case result of
                 Ok detail ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "PUT"
+                                , url = path undo.tenantId undo.memberId
+                                , body = Just (MemberApi.encodeUpdate { version = detail.version, name = detail.member.name, roleId = undo.roleId })
+                                }
+                                MemberApi.decoder
+                                model.keys
                     in
                     ( { model | keys = keys }
-                    , Api.request
-                        { locale = locale
-                        , method = "PUT"
-                        , path = path undo.tenantId undo.memberId
-                        , key = key
-                        , body = Just (MemberApi.encodeUpdate { version = detail.version, name = detail.member.name, roleId = undo.roleId })
-                        , decoder = MemberApi.decoder
-                        , toMsg = UndoSaved
-                        }
+                    , Transport.send locale request UndoSaved
                     , []
                     )
 
                 Err failure ->
-                    ( model, Cmd.none, failed failure )
+                    ( model, Cmd.none, failed locale failure )
 
-        UndoSaved result ->
+        UndoSaved reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | keys = keys }
+            in
             case result of
                 Ok detail ->
-                    let
-                        settled =
-                            { model | keys = Api.settleKey result model.keys }
-                    in
                     ( if detail.member.id == model.id then
                         withDetail detail settled
 
@@ -300,7 +293,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { model | keys = Api.settleKey result model.keys }, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
         Ask opener action ->
             let
@@ -324,27 +317,22 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            address =
+                                path model.tenantId model.id
 
-                            ( method, suffix ) =
-                                case action of
-                                    "revoke" ->
-                                        ( "DELETE", "/sessions" )
+                            ( keys, request ) =
+                                Context.writeAnew context
+                                    (if action == "revoke" then
+                                        { method = "DELETE", url = address ++ "/sessions", body = Just (Encode.object []) }
 
-                                    _ ->
-                                        ( "POST", "/" ++ action )
+                                     else
+                                        { method = "POST", url = address ++ "/" ++ action, body = Just (Encode.object []) }
+                                    )
+                                    (Decode.succeed ())
+                                    model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                        , Api.request
-                            { locale = locale
-                            , method = method
-                            , path = path model.tenantId model.id ++ suffix
-                            , key = key
-                            , body = Just (Encode.object [])
-                            , decoder = Decode.succeed ()
-                            , toMsg = Done action
-                            }
+                        , Transport.send locale request (Done action)
                         , []
                         )
 
@@ -385,16 +373,19 @@ update context msg model =
             else
                 closeDialog model
 
-        Done action result ->
+        Done action reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }
                     , Cmd.none
-                    , if failure.status == 401 then
+                    , if KlarApi.sessionEnded failure then
                         [ SessionEnded ]
 
                       else

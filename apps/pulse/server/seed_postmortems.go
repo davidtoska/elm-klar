@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Area 11 of the seed (plan 3.4): postmortems of the resolved SEV1-2 incidents, newest first and at most
@@ -174,7 +176,9 @@ ORDER BY i.resolved_at DESC,i.id DESC LIMIT ? OFFSET 1`, aisha, maxSeedPostmorte
 			if _, err = tx.Exec(`INSERT INTO postmortem_comments(postmortem_id,author_id,body_md,at) VALUES(?,?,?,?)`, id, emma, "Can we say how many customers this touched? Support will be asked.", stamp(now.Add(-18*time.Hour))); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(`INSERT INTO notifications(user_id,kind,title,body,entity,entity_id,at) VALUES(?,'postmortem.review',?,?,'postmortem',?,?)`, marcus, "Review requested: "+incidentLabel(int64(p.number)), p.title, fmtID(id), stamp(now.Add(-20*time.Hour))); err != nil {
+			// The seed's first notice: every other one is written later, at the seed's own now (an error that came back).
+			if err = klar.Notify(tx, now.Add(-20*time.Hour), klar.Notification{Kind: "postmortem.review", Entity: "postmortem", EntityID: id,
+				Params: map[string]any{"incident": incidentLabel(int64(p.number)), "postmortem": p.title}}, marcus); err != nil {
 				return err
 			}
 		case "published":

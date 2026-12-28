@@ -51,9 +51,11 @@ type Ctx[U Account] struct {
 	key           string // the change's Idempotency-Key; "" for a change that is not stored
 	changing      bool   // the request is a change (Route other than GET, or Upload)
 	lang          string
+	stored        string // the locale the user has stored (storedLanguage)
 	audited       bool
 	noAudit       bool  // Ctx.NoAudit
 	noReplay      bool  // Ctx.NoReplay
+	signedOut     bool  // the handler ended the session (SignOut)
 	loginRow      int64 // the auth.login row SignIn wrote in this request, 0 for none
 	authUser      int64 // the user the handler's last "auth." audit row is about
 	refused       []func() error
@@ -64,18 +66,16 @@ type Ctx[U Account] struct {
 // Now is the application's clock (Config.Now).
 func (c *Ctx[U]) Now() time.Time { return c.app.cfg.Now() }
 
-// Say picks the text in the language of the request: what Config.Language answers for a
-// signed-in user, else the Accept-Language header (Norwegian Bokmål for nb, no and nn,
-// English otherwise). The answer names it in Content-Language.
+// Say picks the text in the language of the request: for a signed-in user the
+// locale they stored with App.ServePreferences, else the Accept-Language header (Norwegian Bokmål for nb, no and nn, English otherwise).
+// The answer names it in Content-Language.
 func (c *Ctx[U]) Say(en, nb string) string { return say(c.lang, en, nb) }
 
 // setLanguage settles the language of the request for the user it has now.
 func (c *Ctx[U]) setLanguage() {
 	c.lang = langOf(c.R)
-	if c.signedIn && c.app.cfg.Language != nil {
-		if l := c.app.cfg.Language(c); l == "en" || l == "nb" {
-			c.lang = l
-		}
+	if c.signedIn && c.stored != "" {
+		c.lang = c.stored
 	}
 	c.W.Header().Set("Content-Language", c.lang)
 }

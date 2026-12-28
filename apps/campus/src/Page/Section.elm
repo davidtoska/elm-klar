@@ -12,6 +12,7 @@ import Copy
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -27,7 +28,6 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -71,13 +71,13 @@ type alias Model =
     , dropping : Maybe RosterRow
     , sortable : Sortable.State Int
     , orderFailure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Section)
-    | GotRoster (Result Api.Failure Roster)
+    = Got (Result Remote.Problem Section)
+    | GotRoster (Result Remote.Problem Roster)
     | Reload
     | TabsMsg (Tabs.Msg Tab)
     | EnrolledMsg Table.Msg
@@ -87,15 +87,15 @@ type Msg
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Section)
+    | Saved Submission.Ticket (KlarApi.Reply Section)
     | StatusMsg SectionStatus.Msg
     | AskDrop String RosterRow
     | DropMsg ConfirmDialog.Msg
     | ConfirmDrop
     | CancelDrop
-    | Dropped (Result Api.Failure (List Api.Sections.Promotion))
+    | Dropped (KlarApi.Reply (List Api.Sections.Promotion))
     | SortMsg Sortable.Msg
-    | OrderSaved (Result Api.Failure Roster)
+    | OrderSaved (KlarApi.Reply Roster)
 
 
 capacityForm : Form.Form () CapacityFields Int
@@ -128,7 +128,7 @@ init context nonce query id =
         , dropping = Nothing
         , sortable = Sortable.init "section-waiting-order"
         , orderFailure = Nothing
-        , keys = Api.initKeys nonce
+        , keys = KlarApi.keys nonce
         }
         |> Tuple.mapSecond (\cmd -> Cmd.batch [ load context id, loadRoster context id, cmd ])
 
@@ -260,31 +260,31 @@ update context msg model =
                         attempt =
                             Form.submit (Settings.locale context.settings) capacityForm model.form
 
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.whenValid attempt.request (\r -> SectionStatus.put context s r.values s.status (Saved r.ticket)) model.keys
                     in
                     if saving model then
                         ( model, Cmd.none, NoEffect )
 
                     else
                         ( { model | form = attempt.state, keys = keys }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg attempt.cmd
-                            , attempt.request |> Maybe.map (\r -> SectionStatus.put context key s r.values s.status (Saved r.ticket)) |> Maybe.withDefault Cmd.none
-                            ]
+                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                         , NoEffect
                         )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) capacityForm model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) capacityForm model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok s ->
@@ -301,17 +301,13 @@ update context msg model =
                     ( settled
                     , Cmd.batch
                         [ Cmd.map FormMsg cmd
-                        , if failure.status == 409 then
+                        , if Remote.kind failure == Remote.conflict then
                             load context model.id
 
                           else
                             Cmd.none
                         ]
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
         AskDrop opener row ->
@@ -343,29 +339,29 @@ update context msg model =
             case model.dropping of
                 Just row ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language context.settings
+                                , method = "POST"
+                                , path = "/api/enrolments/" ++ String.fromInt row.id ++ "/drop"
+                                , body = Just (Encode.object [ ( "version", Encode.int row.version ) ])
+                                , decoder = Api.Sections.promotionsDecoder
+                                , toMsg = Dropped
+                                }
+                                model.keys
                     in
-                    ( { model | dropDialog = ConfirmDialog.setBusy model.dropDialog, keys = keys }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/enrolments/" ++ String.fromInt row.id ++ "/drop"
-                        , key = key
-                        , body = Just (Encode.object [ ( "version", Encode.int row.version ) ])
-                        , decoder = Api.Sections.promotionsDecoder
-                        , toMsg = Dropped
-                        }
-                    , NoEffect
-                    )
+                    ( { model | dropDialog = ConfirmDialog.setBusy model.dropDialog, keys = keys }, sending, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Dropped result ->
+        Dropped reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
 
                 locale =
                     Settings.locale context.settings
@@ -394,17 +390,13 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | dropDialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dropDialog }
-                    , if failure.status == 409 then
+                    ( { settled | dropDialog = ConfirmDialog.setFailed failure model.dropDialog }
+                    , if Remote.kind failure == Remote.conflict then
                         Cmd.batch [ load context model.id, loadRoster context model.id ]
 
                       else
                         Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
         SortMsg inner ->
@@ -423,44 +415,41 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey model.keys
+                            ( keys, sending ) =
+                                Api.write
+                                    { language = Context.language context.settings
+                                    , method = "PUT"
+                                    , path = "/api/sections/" ++ String.fromInt model.id ++ "/waitlist"
+                                    , body = Just (Encode.object [ ( "version", Encode.int roster.version ), ( "order", Encode.list (.id >> Encode.int) reordered ) ])
+                                    , decoder = Api.Sections.rosterDecoder
+                                    , toMsg = OrderSaved
+                                    }
+                                    model.keys
 
                             numbered =
                                 List.indexedMap (\i r -> { r | position = Just (i + 1) }) reordered
                         in
                         ( { model | sortable = sortable, keys = keys, orderFailure = Nothing, roster = Remote.Loaded { roster | waiting = numbered } }
-                        , Cmd.batch
-                            [ Cmd.map SortMsg cmd
-                            , Api.request
-                                { language = Context.language context.settings
-                                , method = "PUT"
-                                , path = "/api/sections/" ++ String.fromInt model.id ++ "/waitlist"
-                                , key = key
-                                , body = Just (Encode.object [ ( "version", Encode.int roster.version ), ( "order", Encode.list (.id >> Encode.int) reordered ) ])
-                                , decoder = Api.Sections.rosterDecoder
-                                , toMsg = OrderSaved
-                                }
-                            ]
+                        , Cmd.batch [ Cmd.map SortMsg cmd, sending ]
                         , NoEffect
                         )
 
                 _ ->
                     ( { model | sortable = sortable }, Cmd.map SortMsg cmd, NoEffect )
 
-        OrderSaved result ->
+        OrderSaved reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
             case result of
                 Ok roster ->
-                    ( { model | roster = Remote.Loaded roster, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+                    ( { model | roster = Remote.Loaded roster, keys = keys }, Cmd.none, NoEffect )
 
                 Err failure ->
-                    ( { model | orderFailure = Just (Api.reason (Settings.locale context.settings) failure), sortable = Sortable.init "section-waiting-order", keys = Api.settleKey result model.keys }
+                    ( { model | orderFailure = Just (Api.reason (Settings.locale context.settings) failure), sortable = Sortable.init "section-waiting-order", keys = keys }
                     , loadRoster context model.id
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.ended result
                     )
 
         StatusMsg inner ->

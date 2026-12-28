@@ -14,6 +14,7 @@ import Dict
 import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Budget as Budget
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -45,19 +46,19 @@ type alias Model =
     , refused : List String
     , conflict : Bool
     , saved : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Budget)
+    = Got (Result Remote.Problem Budget)
     | IncomeMsg Budget.Msg
     | CostsMsg Budget.Msg
     | YearChosen String
     | Fill String
-    | Proposed (Result Api.Failure Budget)
+    | Proposed (Result Remote.Problem Budget)
     | Save
-    | Saved (Result Api.Failure Budget)
+    | Saved (KlarApi.Reply Budget)
     | Reload
 
 
@@ -74,7 +75,7 @@ init seed requested =
       , refused = []
       , conflict = False
       , saved = False
-      , keys = Api.initKeys (seed ++ "-budget")
+      , keys = KlarApi.keys (seed ++ "-budget")
       }
     , load requested
     )
@@ -196,18 +197,18 @@ update settings msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey model.keys
+                            ( keys, send ) =
+                                Ui.write (Settings.locale settings)
+                                    { method = "PUT"
+                                    , url = "/api/budgets/" ++ String.fromInt budget.year
+                                    , body = Just (ApiBudget.encodeSave budget.version lines)
+                                    }
+                                    ApiBudget.budgetDecoder
+                                    Saved
+                                    model.keys
                         in
                         ( { model | busy = True, keys = keys, sent = List.map Tuple.first lines, refused = [], conflict = False, saved = False }
-                        , Api.requestIn (Settings.locale settings)
-                            { method = "PUT"
-                            , path = "/api/budgets/" ++ String.fromInt budget.year
-                            , key = key
-                            , body = Just (ApiBudget.encodeSave budget.version lines)
-                            , decoder = ApiBudget.budgetDecoder
-                            , toMsg = Saved
-                            }
+                        , send
                         , NoEffect
                         )
 
@@ -217,17 +218,17 @@ update settings msg model =
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Saved result ->
+        Saved reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok budget ->
                     ( loaded settings budget { model | data = Remote.settle model.data (Ok budget), busy = False, keys = keys, saved = True }, Cmd.none, NoEffect )
 
                 Err failure ->
-                    ( { model | busy = False, keys = keys, conflict = failure.status == 409, refused = refusedLines (Settings.locale settings) model.sent failure }
+                    ( { model | busy = False, keys = keys, conflict = Remote.kind failure == Remote.conflict, refused = refusedLines (Settings.locale settings) model.sent failure }
                     , Cmd.none
                     , Ui.unauthorized failure
                     )
@@ -243,31 +244,35 @@ shownYear model =
             model.requested
 
 
-{-| The lines a 422 names (`lines.N.account`), by line number and account code.
+{-| The lines the server refused (`lines.N.account`), by line number and account code, or else what it
+said. A conflict has its own alert.
 -}
-refusedLines : Locale -> List String -> Api.Failure -> List String
+refusedLines : Locale -> List String -> Remote.Problem -> List String
 refusedLines locale sent failure =
-    if failure.status /= 422 then
-        if failure.status == 409 then
-            []
+    let
+        lines =
+            Dict.toList (KlarApi.fields failure)
+                |> List.filterMap
+                    (\( field, message ) ->
+                        case String.split "." field of
+                            [ "lines", n, "account" ] ->
+                                String.toInt n
+                                    |> Maybe.map (\i -> ( i, B.lineProblem locale (i + 1) (sent |> List.drop i |> List.head |> Maybe.withDefault "") message ))
 
-        else
-            [ Api.explain locale failure ]
+                            _ ->
+                                Nothing
+                    )
+                |> List.sortBy Tuple.first
+                |> List.map Tuple.second
+    in
+    if Remote.kind failure == Remote.conflict then
+        []
+
+    else if List.isEmpty lines then
+        [ Api.explain locale failure ]
 
     else
-        Dict.toList failure.fields
-            |> List.filterMap
-                (\( field, message ) ->
-                    case String.split "." field of
-                        [ "lines", n, "account" ] ->
-                            String.toInt n
-                                |> Maybe.map (\i -> ( i, B.lineProblem locale (i + 1) (sent |> List.drop i |> List.head |> Maybe.withDefault "") message ))
-
-                        _ ->
-                            Nothing
-                )
-            |> List.sortBy Tuple.first
-            |> List.map Tuple.second
+        lines
 
 
 

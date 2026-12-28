@@ -205,8 +205,17 @@ func TestSavedViewsPerUser(t *testing.T) {
 	if r := a.do("PUT", "/api/saved-views/Bad_List", body, opts{cookie: c}); r.status != 404 {
 		t.Errorf("bad list: %d", r.status)
 	}
-	if r := a.do("PUT", "/api/saved-views/students", map[string]any{"views": "x"}, opts{cookie: c}); r.status != 400 {
-		t.Errorf("bad body: %d", r.status)
+	if r := a.do("PUT", "/api/saved-views/students", map[string]any{"views": "x"}, opts{cookie: c}); r.status != 422 || r.json()["fields"].(map[string]any)["views"] == nil {
+		t.Errorf("bad body: %d %s", r.status, r.body)
+	}
+	if r := a.get("/api/saved-views/sections", c); r.status != 404 {
+		t.Errorf("a list the server does not keep: %d", r.status)
+	}
+	if r := a.do("PUT", "/api/saved-views/absence-log", map[string]any{"views": []any{}, "default": nil}, opts{cookie: c}); r.status != 200 {
+		t.Errorf("the absence log: %d %s", r.status, r.body)
+	}
+	if r := a.do("GET", "/api/audit?action=savedViews.update", nil, opts{cookie: a.admin(), lang: "nb"}); len(r.items()) != 2 || r.items()[0].(map[string]any)["summary"] != "Lagrede visninger endret: fraværsloggen" || r.items()[1].(map[string]any)["summary"] != "Lagrede visninger endret: elever" {
+		t.Errorf("the audit log: %s", r.body)
 	}
 	if r := a.get("/api/saved-views/students", ""); r.status != 401 {
 		t.Errorf("signed out: %d", r.status)

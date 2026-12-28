@@ -32,9 +32,11 @@ module Copy.Shell exposing
     , signInFailed
     , signInIntro
     , signOut
+    , signOutFailed
     , signedInAs
     , signingIn
     , switchDemoUser
+    , switchFailed
     )
 
 {-| The texts of the frame: sign-in, the user menu, settings and the two status pages.
@@ -61,6 +63,18 @@ switchDemoUser locale =
 signOut : Locale -> String
 signOut locale =
     Locale.pick locale { nb = "Logg ut", en = "Sign out" }
+
+
+{-| Also when no answer came: then the server may have done it, or not.
+-}
+signOutFailed : Locale -> String
+signOutFailed locale =
+    Locale.pick locale { nb = "Du kan fortsatt være innlogget. Prøv å logge ut igjen.", en = "You may still be signed in. Try to sign out again." }
+
+
+switchFailed : Locale -> String
+switchFailed locale =
+    Locale.pick locale { nb = "Kunne ikke bytte bruker", en = "Could not switch user" }
 
 
 signInIntro : Locale -> String

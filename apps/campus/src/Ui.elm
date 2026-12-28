@@ -3,6 +3,7 @@ module Ui exposing
     , changed
     , date
     , day
+    , ended
     , get
     , loadAgain
     , pageHeader
@@ -24,6 +25,7 @@ import Copy.People as People
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Date as Date
@@ -109,27 +111,32 @@ todayLine settings =
             ""
 
 
-get : Settings -> String -> Decoder a -> (Result Api.Failure a -> msg) -> Cmd msg
+get : Settings -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 get settings path decoder toMsg =
     Api.get (Context.language settings) path decoder toMsg
 
 
 {-| Settle a load into its `Remote`; a 401 also asks to leave the session.
 -}
-settle : Remote a -> Result Api.Failure a -> ( Remote a, Effect )
+settle : Remote a -> Result Remote.Problem a -> ( Remote a, Effect )
 settle old result =
-    case result of
-        Ok value ->
-            ( Remote.settle old (Ok value), NoEffect )
+    ( Remote.settle old result, ended result )
 
+
+{-| Asks to leave the session when an answer says that it is over.
+-}
+ended : Result Remote.Problem a -> Effect
+ended result =
+    case result of
         Err failure ->
-            ( Remote.settle old (Err (Api.toProblem failure))
-            , if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 Unauthorized
 
-              else
+            else
                 NoEffect
-            )
+
+        Ok _ ->
+            NoEffect
 
 
 {-| The value of a changed field: a day and an amount are stored as the server counts (`2026-12-14`, `100000` øre)

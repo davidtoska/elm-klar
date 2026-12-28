@@ -42,9 +42,9 @@ type alias Model =
 
 
 type Msg
-    = GotNow (Result Api.Failure (List NowItem))
-    | GotPolicies (Result Api.Failure (List Policy))
-    | GotMine (Result Api.Failure (List Mine))
+    = GotNow (Result Remote.Problem (List NowItem))
+    | GotPolicies (Result Remote.Problem (List Policy))
+    | GotMine (Result Remote.Problem (List Mine))
     | CalendarMsg Calendar.Msg
     | Retry
 

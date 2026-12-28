@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Calendar as Calendar
@@ -40,7 +41,7 @@ type alias Model =
     , missing : Remote (List String)
     , onlyMissing : Bool
     , table : Table.State Int
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , reminding : Bool
     , note : Maybe String
     }
@@ -48,13 +49,13 @@ type alias Model =
 
 type Msg
     = CalendarMsg Calendar.Msg
-    | GotDay (Result Api.Failure DayAnswer)
-    | GotMissing (Result Api.Failure (List String))
+    | GotDay (Result Remote.Problem DayAnswer)
+    | GotMissing (Result Remote.Problem (List String))
     | TableMsg Table.Msg
     | OnlyMissing Bool
     | Retry
     | Remind
-    | Reminded (Result Api.Failure Attendance.Reminded)
+    | Reminded (KlarApi.Reply Attendance.Reminded)
 
 
 init : Context -> String -> ( Model, Cmd Msg )
@@ -80,7 +81,7 @@ init context nonce =
       , missing = Remote.Loading
       , onlyMissing = False
       , table = Table.init "registers-table"
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       , reminding = False
       , note = Nothing
       }
@@ -147,43 +148,44 @@ update context msg model =
 
         Remind ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
                 due =
                     Remote.toMaybe model.day |> Maybe.map (\d -> List.filter (\l -> l.state == "missing") d.items) |> Maybe.withDefault []
+
+                -- the server passes over a teacher it reminded in the last half hour, so two presses are one
+                -- reminder; a press later in the day is a new one, though it names the same lessons
+                ( keys, sending ) =
+                    Api.writeAnew
+                        { language = Context.language context.settings
+                        , method = "POST"
+                        , path = "/api/attendance/remind"
+                        , body = Just (Encode.object [ ( "lessonIds", Encode.list (.id >> Encode.int) due ) ])
+                        , decoder = Attendance.remindedDecoder
+                        , toMsg = Reminded
+                        }
+                        model.keys
             in
             ( { model | keys = keys, reminding = True, note = Nothing }
-            , Api.request
-                { language = Context.language context.settings
-                , method = "POST"
-                , path = "/api/attendance/remind"
-                , key = key
-                , body = Just (Encode.object [ ( "lessonIds", Encode.list (.id >> Encode.int) due ) ])
-                , decoder = Attendance.remindedDecoder
-                , toMsg = Reminded
-                }
+            , sending
             , NoEffect
             )
 
-        Reminded result ->
+        Reminded reply ->
             let
                 locale =
                     Settings.locale context.settings
+
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                note =
+                    case result of
+                        Ok done ->
+                            remindText locale done
+
+                        Err _ ->
+                            text locale "Kunne ikke sende påminnelser" "Could not send the reminders"
             in
-            case result of
-                Ok done ->
-                    ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (remindText locale done) }, Cmd.none, NoEffect )
-
-                Err failure ->
-                    ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (text locale "Kunne ikke sende påminnelser" "Could not send the reminders") }
-                    , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+            ( { model | reminding = False, keys = keys, note = Just note }, Cmd.none, Ui.ended result )
 
         Retry ->
             ( { model | day = Remote.refresh model.day, missing = Remote.refresh model.missing }

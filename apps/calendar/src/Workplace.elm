@@ -1,4 +1,4 @@
-module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, commentId, field, init, isNewProject, left, load, openTask, problem, update, withClock)
+module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, commentId, field, init, isNewProject, left, load, openTask, problem, update)
 
 {-| An independent Klar consumer: only generated public references were used.
 The server owns permissions, SQL pages, versions and approval transitions.
@@ -10,6 +10,7 @@ import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Autocomplete as Autocomplete
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -21,7 +22,6 @@ import Klar.Select as Select
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Url.Builder as Url
-import WriteKey
 
 
 type Section
@@ -128,17 +128,18 @@ type alias Model =
     , calendar : Select.State String
     , submission : Submission.State
     , lastWrite : Maybe ( String, E.Value )
-    , writeKey : WriteKey.State
+    , keys : KlarApi.Keys
+    , unanswered : Maybe { wish : String, body : E.Value }
     , editing : Maybe Employee
     , table : Table.State String
     , employeeTable : Table.State String
     }
 
 
-{-| The page of one sign-in, by its number (the keys of its writes need it).
+{-| The page of one sign-in; the keys of its writes begin with the seed.
 -}
-init : Int -> Model
-init session =
+init : String -> Model
+init seed =
     { data = Remote.NotAsked
     , tabs = Tabs.init "workplace-sections" Overview
     , query = ""
@@ -162,7 +163,8 @@ init session =
     , calendar = Select.init "work-calendar"
     , submission = Submission.init "work-save"
     , lastWrite = Nothing
-    , writeKey = WriteKey.init ("workplace" ++ String.fromInt session)
+    , keys = KlarApi.keys (seed ++ "-workplace")
+    , unanswered = Nothing
     , editing = Nothing
     , table = Table.init "work-tasks" |> Table.setPageSize 25
     , employeeTable = Table.init "work-employees"
@@ -192,7 +194,7 @@ type Msg
     | Act Task String
     | Check Task Int Bool
     | RetryWrite
-    | Written Submission.Ticket (Result Problem ())
+    | Written Submission.Ticket (KlarApi.Reply ())
     | SubmissionMsg Submission.Msg
     | EditEmployee Employee
     | SaveEmployee
@@ -326,13 +328,6 @@ checklist l model =
     Dict.get "checklist" model.draft |> Maybe.withDefault (Copy.checklistStart l)
 
 
-{-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
--}
-withClock : Int -> Model -> Model
-withClock millis model =
-    { model | writeKey = WriteKey.start millis model.writeKey }
-
-
 load : Model -> ( Model, Cmd Msg )
 load model =
     let
@@ -402,29 +397,80 @@ writeReady path body model =
         attempt =
             Submission.begin (Ok ()) model.submission
 
-        ( writeKey, key ) =
-            WriteKey.for path body model.writeKey
+        ( keys, cmd ) =
+            case attempt.request of
+                Just request ->
+                    writeOf path body (D.succeed ()) (Written request.ticket) model.keys
+
+                Nothing ->
+                    ( model.keys, Cmd.none )
     in
-    ( { model | submission = attempt.state, lastWrite = Just ( path, body ), writeKey = writeKey }
-    , Cmd.batch
-        [ Cmd.map SubmissionMsg attempt.cmd
-        , attempt.request
-            |> Maybe.map (\r -> Api.workplaceWrite key path body (D.succeed ()) (Written r.ticket))
-            |> Maybe.withDefault Cmd.none
-        ]
+    ( { model | submission = attempt.state, lastWrite = Just ( path, body ), keys = keys }
+    , Cmd.batch [ Cmd.map SubmissionMsg attempt.cmd, cmd ]
     )
 
 
+{-| A new task is made once, and a change of a task goes with its version. The role and the department of a
+person are set as they shall be, whatever they were between two presses.
+-}
+writeOf : String -> E.Value -> D.Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+writeOf path =
+    if path == employeesPath then
+        Api.workplaceWriteAnew path
+
+    else
+        Api.workplaceWrite path
+
+
+employeesPath : String
+employeesPath =
+    "/employees"
+
+
+{-| The version is the one that was on the page when the action was first sent, until an answer comes: a comment
+whose answer was lost is the same comment, also when the task has been read again since.
+-}
 taskWrite : Task -> String -> List ( String, E.Value ) -> Model -> ( Model, Cmd Msg )
 taskWrite task action extras model =
-    write ("/tasks/" ++ task.id)
-        (E.object ([ ( "version", E.int task.version ), ( "action", E.string action ) ] ++ extras))
-        (if busy model then
-            model
+    let
+        path =
+            "/tasks/" ++ task.id
 
-         else
-            { model | acted = action }
-        )
+        rest =
+            ( "action", E.string action ) :: extras
+
+        wish =
+            path ++ E.encode 0 (E.object rest)
+
+        body =
+            case model.unanswered of
+                Just open ->
+                    if open.wish == wish then
+                        open.body
+
+                    else
+                        E.object (( "version", E.int task.version ) :: rest)
+
+                Nothing ->
+                    E.object (( "version", E.int task.version ) :: rest)
+    in
+    if busy model then
+        ( model, Cmd.none )
+
+    else
+        writeReady path body { model | acted = action, unanswered = Just { wish = wish, body = body } }
+
+
+{-| Whether the server may have done what was asked, although no answer says so.
+-}
+leavesOpen : Result Problem () -> Bool
+leavesOpen result =
+    case result of
+        Ok () ->
+            False
+
+        Err failure ->
+            List.member (Remote.kind failure) [ Remote.network, Remote.timeout, Remote.server, Remote.unknown, Remote.unauthorized ]
 
 
 update : Locale -> Msg -> Model -> ( Model, Cmd Msg )
@@ -660,20 +706,24 @@ update l msg model =
         RetryWrite ->
             model.lastWrite |> Maybe.map (\( path, body ) -> write path body model) |> Maybe.withDefault ( model, Cmd.none )
 
-        Written ticket result ->
+        Written ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( submission, cmd ) =
                     Submission.finish ticket (result |> Result.map (\_ -> Copy.saved l) |> Result.mapError Submission.Failed) model.submission
 
                 next =
                     { model
                         | submission = submission
-                        , writeKey =
-                            if Result.toMaybe result == Just () then
-                                WriteKey.confirm model.writeKey
+                        , keys = keys
+                        , unanswered =
+                            if leavesOpen result then
+                                model.unanswered
 
                             else
-                                model.writeKey
+                                Nothing
                     }
 
                 ( loaded, request ) =
@@ -697,7 +747,7 @@ update l msg model =
                     ( model, Cmd.none )
 
                 Just e ->
-                    write "/employees"
+                    write employeesPath
                         (E.object
                             [ ( "email", E.string e.email )
                             , ( "role", E.string (field "role" model) )

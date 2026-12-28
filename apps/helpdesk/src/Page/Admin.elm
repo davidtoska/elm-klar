@@ -4,7 +4,9 @@ module Page.Admin exposing (Msg, Out(..), State, init, open, overlays, update, v
 One state and one message for the three routes, so `Main` wires them once.
 -}
 
+import Api
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
@@ -41,9 +43,19 @@ type Msg
     | TopicsMsg Topics.Msg
 
 
-init : Locale -> State
-init l =
-    { users = Users.init l, edit = UserEdit.init l, roles = Roles.init, queues = Queues.init l, tags = Tags.init l, topics = Topics.init }
+init : KlarApi.Keys -> Locale -> State
+init before l =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
+    { users = Users.init keys l
+    , edit = UserEdit.init (part "user") l
+    , roles = Roles.init
+    , queues = Queues.init (part "queue") l
+    , tags = Tags.init (part "tag") l
+    , topics = Topics.init (part "topic")
+    }
 
 
 open : Locale -> Route -> State -> ( State, Cmd Msg, Out )
@@ -104,20 +116,20 @@ out expired =
         Stay
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         UsersMsg inner ->
             let
                 ( users, cmd, expired ) =
-                    Users.update l seed inner state.users
+                    Users.update l inner state.users
             in
             ( { state | users = users }, Cmd.map UsersMsg cmd, out expired )
 
         EditMsg inner ->
             let
                 ( edit, cmd, expired ) =
-                    UserEdit.update l seed inner state.edit
+                    UserEdit.update l inner state.edit
             in
             ( { state | edit = edit }, Cmd.map EditMsg cmd, out expired )
 
@@ -131,21 +143,21 @@ update l seed msg state =
         QueuesMsg inner ->
             let
                 ( queues, cmd, expired ) =
-                    Queues.update l seed inner state.queues
+                    Queues.update l inner state.queues
             in
             ( { state | queues = queues }, Cmd.map QueuesMsg cmd, out expired )
 
         TagsMsg inner ->
             let
                 ( tags, cmd, expired ) =
-                    Tags.update l seed inner state.tags
+                    Tags.update l inner state.tags
             in
             ( { state | tags = tags }, Cmd.map TagsMsg cmd, out expired )
 
         TopicsMsg inner ->
             let
                 ( topics, cmd, expired ) =
-                    Topics.update l seed inner state.topics
+                    Topics.update l inner state.topics
             in
             ( { state | topics = topics }, Cmd.map TopicsMsg cmd, out expired )
 

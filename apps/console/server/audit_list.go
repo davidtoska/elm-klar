@@ -192,5 +192,6 @@ func getChanges(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"latest": latest, "entities": entities}, nil
+	unread, newest, err := c.Unread()
+	return map[string]any{"latest": latest, "entities": entities, "unread": unread, "newestNotification": newest}, err
 }

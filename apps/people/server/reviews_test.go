@@ -65,6 +65,20 @@ func TestLaunchCreatesFormsForAudience(t *testing.T) {
 	}
 }
 
+// A page that is behind says which phase it is at, and moves the cycle past no phase it never showed.
+func TestACycleMovesOnFromThePhaseThatWasSeen(t *testing.T) {
+	_, r := setup(t)
+	path := fmt.Sprintf("/api/review-cycles/%d/advance", newCycle(t, r, ""))
+	for _, want := range []struct{ from, now string }{{"draft", "self"}, {"self", "manager"}} {
+		if got := r.hr.write("POST", path, map[string]any{"force": false, "from": want.from}); got.status != 200 || got.body["status"] != want.now {
+			t.Fatalf("on from %s: %d %s", want.from, got.status, got.raw)
+		}
+		if got := r.hr.write("POST", path, map[string]any{"force": true, "from": want.from}); got.status != 409 || got.body["code"] != "wrongPhase" {
+			t.Fatalf("on from %s again: %d %s", want.from, got.status, got.raw)
+		}
+	}
+}
+
 func TestPhasesForwardOnly(t *testing.T) {
 	_, r := setup(t)
 	id := newCycle(t, r, "")

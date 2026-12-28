@@ -26,10 +26,11 @@ module Copy.Tenants exposing
     , regionName
     , removeTag
     , searchPlaceholder
-    , sharedViewName
     , tableLabel
     , tagMissing
+    , viewTopMrr
     , viewsLabel
+    , viewsNotSaved
     )
 
 {-| The texts of the Tenants list.
@@ -152,22 +153,14 @@ viewsLabel locale =
     Locale.pick locale { nb = "Visninger", en = "Views" }
 
 
-{-| A shared view's name in the person's language; an unknown key keeps the server's name.
--}
-sharedViewName : Locale -> String -> String -> String
-sharedViewName locale key name =
-    case key of
-        "trials" ->
-            Locale.pick locale { nb = "Prøveperioder", en = "Trials" }
+viewsNotSaved : Locale -> String
+viewsNotSaved locale =
+    Locale.pick locale { nb = "Visningene ble ikke lagret", en = "The views were not saved" }
 
-        "suspended" ->
-            Locale.pick locale { nb = "Suspendert", en = "Suspended" }
 
-        "top-mrr" ->
-            Locale.pick locale { nb = "Høyest MRR", en = "Top MRR" }
-
-        _ ->
-            name
+viewTopMrr : Locale -> String
+viewTopMrr locale =
+    Locale.pick locale { nb = "Høyest MRR", en = "Top MRR" }
 
 
 quickTrials : Locale -> String

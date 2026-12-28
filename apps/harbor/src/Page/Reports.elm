@@ -5,7 +5,7 @@ period and the grouping are the address' query (`#/harbor/reports/sales?from=&to
 report can be sent to a colleague; the picker follows what the server used.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Report as Report exposing (Data(..))
 import Context exposing (Context)
 import Copy
@@ -41,7 +41,7 @@ type alias Model =
 
 
 type Msg
-    = Got String String (Result Failure Data)
+    = Got String String (Result Remote.Problem Data)
     | PeriodMsg DateRangePicker.Msg
     | SetGroup String
     | TableMsg Table.Msg
@@ -56,7 +56,7 @@ type Out
     = Stay
     | Query String
     | Open String String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -105,9 +105,9 @@ update scope msg model =
             else
                 case result of
                     Err failure ->
-                        ( { model | data = Remote.settle model.data (Err (Api.failureProblem failure)) }
+                        ( { model | data = Remote.settle model.data (Err failure) }
                         , Cmd.none
-                        , if failure.status == 401 then
+                        , if Api.endsSession failure then
                             SignedOut failure
 
                           else

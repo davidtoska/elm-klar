@@ -389,7 +389,8 @@ func (s *Server) putLines(q *req, db DB) (any, error) {
 }
 
 // submitRound sends a round for approval when it is inside the budget of every currency
-// and every raise that ends outside its band has a note.
+// and every raise that ends outside its band has a note. It reads no body, as applyRound: the client
+// sends the version it saw in it, which every step of the round raises (events.go says why).
 func (s *Server) submitRound(q *req, db DB) (any, error) {
 	r, err := s.roundToRun(q, db)
 	if err != nil {
@@ -576,7 +577,7 @@ func (s *Server) applyRound(q *req, db DB) (any, error) {
 		}
 		_, err = s.scheduleChange(q, db, e, &changeInput{EffectiveFrom: r.Effective, PayReason: "merit", SalaryMinor: &proposed, OutsideBand: true, Note: note}, false)
 		var problem *apiErr
-		if errors.As(localized(q.R, err), &problem) {
+		if errors.As(localized(norwegian(q), err), &problem) {
 			skipped = append(skipped, meritSkip{l.Name, problemText(problem)})
 			continue
 		}

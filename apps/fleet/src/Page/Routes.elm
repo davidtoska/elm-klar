@@ -22,14 +22,13 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote
-import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Lists
+import Page.ListViews as ListViews
 import RouteState
 import StatusRule
 import Ui
@@ -58,13 +57,7 @@ view config =
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
             ]
-        , ServerList.viewSavedViews (config.toMsg << Lists.Table)
-            [ SavedViews.label (BulkWords.viewsLabel locale)
-            , SavedViews.remote (Remote.map (\_ -> []) config.page.views)
-            , SavedViews.onRetry (config.toMsg Lists.RetryViews)
-            , SavedViews.settings settings
-            ]
-            config.page.list
+        , ListViews.view { label = BulkWords.viewsLabel, list = config.toMsg << Lists.Table, views = config.toMsg << Lists.ViewsMsg } settings config.page.views config.page.list
         , Select.view (config.toMsg << Lists.Status)
             [ Select.label (OrderWords.statusFilter locale)
             , Select.placeholder (OrderWords.allStatuses locale)

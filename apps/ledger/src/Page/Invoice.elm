@@ -6,7 +6,6 @@ confirmation), register a payment (a modal with the bank account), credit it (`P
 use an advance or write it off (`Page.InvoiceMoney`), print.
 -}
 
-import Api
 import Api.Invoices
 import Context exposing (Context)
 import Copy.Credits as Credits
@@ -15,6 +14,7 @@ import Copy.Invoices as T
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -64,13 +64,14 @@ type alias Model =
     , accounts : Remote (List Api.Invoices.BankAccount)
     , today : Maybe Date.Date
     , refocus : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotInvoice (Result Api.Failure Api.Invoices.Invoice)
-    | GotAccounts (Result Api.Failure (List Api.Invoices.BankAccount))
+    = GotInvoice (Result Remote.Problem Api.Invoices.Invoice)
+    | GotAccounts (Result Remote.Problem (List Api.Invoices.BankAccount))
     | Reload
     | LinesMsg Table.Msg
     | PaymentsMsg Table.Msg
@@ -78,7 +79,7 @@ type Msg
     | Issue
     | CancelIssue
     | ConfirmMsg ConfirmDialog.Msg
-    | Issued (Result Api.Failure Api.Invoices.Invoice)
+    | Issued (KlarApi.Reply Api.Invoices.Invoice)
     | DeleteMsg Page.InvoiceDelete.Msg
     | RemindersMsg Page.InvoiceReminders.Msg
     | OpenPay
@@ -86,7 +87,7 @@ type Msg
     | ClosePay
     | PayMsg Form.Msg
     | Pay
-    | Paid Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
+    | Paid Submission.Ticket (KlarApi.Reply Api.Invoices.Invoice)
     | MoneyMsg Page.InvoiceMoney.Msg
     | NoOp
 
@@ -110,7 +111,8 @@ init seed settings id =
       , accounts = Remote.NotAsked |> Remote.refresh
       , today = today
       , refocus = False
-      , keys = Api.initKeys seed
+      , keys = KlarApi.keys seed
+      , openings = KlarApi.keys seed
       }
     , Cmd.batch [ load id, Ui.get "/api/meta" Api.Invoices.bankAccountsDecoder GotAccounts ]
     )
@@ -139,17 +141,6 @@ freshPay today invoice =
 load : Int -> Cmd Msg
 load id =
     Ui.get ("/api/invoices/" ++ String.fromInt id) Api.Invoices.invoiceDecoder GotInvoice
-
-
-post : Settings -> String -> Api.Keys -> Encode.Value -> (Result Api.Failure Api.Invoices.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
-post settings path keys body toMsg =
-    let
-        ( key, next ) =
-            Api.takeKey keys
-    in
-    ( Api.requestIn (Settings.locale settings) { method = "POST", path = path, key = key, body = Just body, decoder = Api.Invoices.invoiceDecoder, toMsg = toMsg }
-    , next
-    )
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -247,15 +238,15 @@ update settings msg model =
 
             else
                 let
-                    ( cmd, keys ) =
-                        post settings (base ++ "/issue") model.keys (Encode.object []) Issued
+                    ( keys, cmd ) =
+                        Ui.write locale { method = "POST", url = base ++ "/issue", body = Just (Encode.object []) } Api.Invoices.invoiceDecoder Issued model.keys
                 in
                 ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, NoEffect )
 
-        Issued result ->
+        Issued reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok invoice ->
@@ -274,9 +265,9 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }
                     , Cmd.none
-                    , failed failure
+                    , Ui.unauthorized failure
                     )
 
         DeleteMsg inner ->
@@ -318,10 +309,13 @@ update settings msg model =
 
         OpenPay ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     Modal.open "invoice-pay" model.payDialog
             in
-            ( { model | payDialog = dialog }, Cmd.map PayDialogMsg cmd, NoEffect )
+            ( { model | payDialog = dialog, keys = keys, openings = openings }, Cmd.map PayDialogMsg cmd, NoEffect )
 
         ClosePay ->
             let
@@ -349,14 +343,10 @@ update settings msg model =
                 attempt =
                     Form.submit locale payForm model.pay
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
                 send r =
-                    Api.requestIn locale
+                    Ui.write locale
                         { method = "POST"
-                        , path = base ++ "/payments"
-                        , key = key
+                        , url = base ++ "/payments"
                         , body =
                             Just
                                 (Encode.object
@@ -365,25 +355,29 @@ update settings msg model =
                                     , ( "bankAccountId", Encode.int (String.toInt r.values.account |> Maybe.withDefault 0) )
                                     ]
                                 )
-                        , decoder = Api.Invoices.invoiceDecoder
-                        , toMsg = Paid r.ticket
                         }
+                        Api.Invoices.invoiceDecoder
+                        (Paid r.ticket)
+                        model.keys
+
+                ( keys, sent ) =
+                    Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
             in
             ( { model | pay = attempt.state, keys = keys }
-            , Cmd.batch [ Cmd.map PayMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+            , Cmd.batch [ Cmd.map PayMsg attempt.cmd, sent ]
             , NoEffect
             )
 
-        Paid ticket result ->
+        Paid ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> C.paymentSaved locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> C.paymentSaved locale) |> Result.mapError KlarApi.submissionError)
                         payForm
                         model.pay
-
-                keys =
-                    Api.settleKey result model.keys
             in
             case result of
                 Ok invoice ->
@@ -402,16 +396,7 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | pay = state, keys = keys }, Cmd.map PayMsg cmd, failed failure )
-
-
-failed : Api.Failure -> Effect
-failed failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
+                    ( { model | pay = state, keys = keys }, Cmd.map PayMsg cmd, Ui.unauthorized failure )
 
 
 {-| The bank account of a payment starts as the operating account (1920), or the first one of the chart.

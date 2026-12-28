@@ -52,6 +52,7 @@ export async function startPulse({ args = [], fixedClock = clock } = {}) {
   });
   return {
     url,
+    db: path.join(data, 'pulse.sqlite'),
     async close() {
       if (child.exitCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
       try { removeUnderTmp(data); } catch (error) { console.warn(`Could not remove ${data}: ${error.message}`); }

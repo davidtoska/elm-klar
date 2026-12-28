@@ -1,5 +1,6 @@
 module Copy.Settings exposing
     ( appearanceIntro
+    , appearanceLocked
     , colCreated
     , colDevice
     , colIp
@@ -118,6 +119,14 @@ appearanceIntro locale =
     Locale.pick locale
         { nb = "Språk, lys eller mørk, tetthet, tema og tidssone. Valget følger deg."
         , en = "Language, light or dark, density, theme and time zone. The choice follows you."
+        }
+
+
+appearanceLocked : Locale -> String
+appearanceLocked locale =
+    Locale.pick locale
+        { nb = "Dette kan du endre når du har avsluttet visningen."
+        , en = "You can change these when you have stopped viewing."
         }
 
 

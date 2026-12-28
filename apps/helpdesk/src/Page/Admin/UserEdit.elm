@@ -15,6 +15,7 @@ import Html.Attributes
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -77,8 +78,8 @@ type alias State =
     , queues : Remote (List (Select.Option Int))
     , confirm : ConfirmDialog.State
     , notice : Maybe String
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     , password : Password.State
     }
 
@@ -87,30 +88,34 @@ type Msg
     = Focused
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Admin.Saved)
-    | GotPerson Int (Result Api.Failure Admin.Person)
-    | GotQueues (Result Api.Failure (List { id : Int, name : String }))
+    | Saved Submission.Ticket (KlarApi.Reply Admin.Saved)
+    | GotPerson Int (Result Remote.Problem Admin.Person)
+    | GotQueues (Result Remote.Problem (List { id : Int, name : String }))
     | AskDeactivate
     | ConfirmMsg ConfirmDialog.Msg
     | Deactivate
     | CancelDeactivate
     | Reactivate
-    | Changed (Result Api.Failure Admin.Saved)
+    | Changed (KlarApi.Reply Admin.Saved)
     | PasswordMsg Password.Msg
     | Retry
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init before l =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { id = 0
     , form = Form.init (form l)
     , loaded = Remote.NotAsked
     , queues = Remote.NotAsked
     , confirm = ConfirmDialog.init "deactivate-user"
     , notice = Nothing
-    , key = Nothing
-    , writes = 0
-    , password = Password.init
+    , keys = keys
+    , forms = keys
+    , password = Password.init (part "password")
     }
 
 
@@ -118,9 +123,9 @@ open : Locale -> Int -> State -> ( State, Cmd Msg )
 open l id state =
     let
         fresh =
-            init l
+            init state.forms l |> Api.newKeys
     in
-    ( { fresh | id = id, loaded = Remote.Loading, queues = Remote.Loading, writes = state.writes, password = Password.reopened state.password }
+    ( { fresh | id = id, loaded = Remote.Loading, queues = Remote.Loading, password = Password.reopened state.password }
     , Cmd.batch
         [ Api.get l ("/api/users/" ++ String.fromInt id) Admin.person (GotPerson id)
         , Api.get l "/api/queues" Admin.queues GotQueues
@@ -146,8 +151,8 @@ fill l p state =
 
 {-| The third part is `True` when the session ended.
 -}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
+update l msg state =
     case msg of
         Focused ->
             ( state, Cmd.none, False )
@@ -157,7 +162,7 @@ update l seed msg state =
                 ( next, cmd ) =
                     Form.update (form l) inner state.form
             in
-            ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd, False )
+            ( { state | form = next }, Cmd.map FormMsg cmd, False )
 
         Save ->
             let
@@ -170,25 +175,25 @@ update l seed msg state =
 
                 Just request ->
                     let
-                        ( key, writes ) =
-                            nextKey seed "save" state
+                        ( next, cmd ) =
+                            put l (Just request.values) Nothing (Saved request.ticket) state
                     in
-                    ( { state | form = attempt.state, key = Just key, writes = writes, notice = Nothing }
-                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, put l key state (Just request.values) Nothing (Saved request.ticket) ]
-                    , False
-                    )
+                    ( { next | form = attempt.state, notice = Nothing }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], False )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Brukeren er lagret." "User saved.") |> Result.mapError Api.toSubmission) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Brukeren er lagret." "User saved.") |> Result.mapError KlarApi.submissionError) (form l) settled.form
             in
             case result of
                 Ok saved ->
-                    ( { state | form = fill l saved.person next, loaded = Remote.Loaded saved.person, key = Nothing }, Cmd.map FormMsg cmd, False )
+                    ( { settled | form = fill l saved.person next, loaded = Remote.Loaded saved.person }, Cmd.map FormMsg cmd, False )
 
                 Err error ->
-                    ( { state | form = next }, Cmd.map FormMsg cmd, Api.expired error )
+                    ( { settled | form = next }, Cmd.map FormMsg cmd, KlarApi.sessionEnded error )
 
         GotPerson id result ->
             if id /= state.id then
@@ -200,13 +205,13 @@ update l seed msg state =
                         ( { state | loaded = Remote.settle state.loaded (Ok person), form = fill l person state.form }, Cmd.none, False )
 
                     Err error ->
-                        ( { state | loaded = Remote.settle state.loaded (Err error.problem) }, Cmd.none, Api.expired error )
+                        ( { state | loaded = Remote.settle state.loaded (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         GotQueues (Ok queues) ->
             ( { state | queues = Remote.settle state.queues (Ok (List.map (\q -> Select.option q.id q.name) queues)) }, Cmd.none, False )
 
         GotQueues (Err error) ->
-            ( { state | queues = Remote.settle state.queues (Err error.problem) }, Cmd.none, Api.expired error )
+            ( { state | queues = Remote.settle state.queues (Err error) }, Cmd.none, KlarApi.sessionEnded error )
 
         AskDeactivate ->
             let
@@ -224,10 +229,10 @@ update l seed msg state =
 
         Deactivate ->
             let
-                ( key, writes ) =
-                    nextKey seed "off" state
+                ( next, cmd ) =
+                    put l Nothing (Just False) Changed state
             in
-            ( { state | confirm = ConfirmDialog.setBusy state.confirm, writes = writes }, put l key state Nothing (Just False) Changed, False )
+            ( { next | confirm = ConfirmDialog.setBusy state.confirm }, cmd, False )
 
         CancelDeactivate ->
             if ConfirmDialog.isBusy state.confirm then
@@ -242,48 +247,50 @@ update l seed msg state =
 
         Reactivate ->
             let
-                ( key, writes ) =
-                    nextKey seed "on" state
+                ( next, cmd ) =
+                    put l Nothing (Just True) Changed state
             in
-            ( { state | writes = writes }, put l key state Nothing (Just True) Changed, False )
+            ( next, cmd, False )
 
-        Changed (Ok saved) ->
-            let
-                ( closed, cmd ) =
-                    ConfirmDialog.close state.confirm
-            in
-            ( { state
-                | confirm = closed
-                , loaded = Remote.Loaded saved.person
-                , form = fill l saved.person state.form
-                , notice =
-                    if saved.person.active then
-                        Just (Copy.p l "Brukeren er aktiv igjen." "The user is active again.")
+        Changed reply ->
+            case Api.settle reply state of
+                ( next, Ok saved ) ->
+                    let
+                        ( closed, cmd ) =
+                            ConfirmDialog.close next.confirm
+                    in
+                    ( { next
+                        | confirm = closed
+                        , loaded = Remote.Loaded saved.person
+                        , form = fill l saved.person next.form
+                        , notice =
+                            if saved.person.active then
+                                Just (Copy.p l "Brukeren er aktiv igjen." "The user is active again.")
 
-                    else
-                        Just (returned l saved.unassigned)
-              }
-            , Cmd.batch
-                [ Cmd.map ConfirmMsg cmd
-                , Klar.focus
-                    (if saved.person.active then
-                        "user-deactivate"
+                            else
+                                Just (returned l saved.unassigned)
+                      }
+                    , Cmd.batch
+                        [ Cmd.map ConfirmMsg cmd
+                        , Klar.focus
+                            (if saved.person.active then
+                                "user-deactivate"
 
-                     else
-                        "user-reactivate"
+                             else
+                                "user-reactivate"
+                            )
+                            Focused
+                        ]
+                    , False
                     )
-                    Focused
-                ]
-            , False
-            )
 
-        Changed (Err error) ->
-            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, Api.expired error )
+                ( next, Err error ) ->
+                    ( { next | confirm = ConfirmDialog.setFailed error next.confirm }, Cmd.none, KlarApi.sessionEnded error )
 
         PasswordMsg inner ->
             let
                 ( password, cmd, expired ) =
-                    Password.update l seed (Password.Person state.id) inner state.password
+                    Password.update l (Password.Person state.id) inner state.password
             in
             ( { state | password = password }, Cmd.map PasswordMsg cmd, expired )
 
@@ -295,19 +302,14 @@ update l seed msg state =
             ( next, cmd, False )
 
 
-nextKey : String -> String -> State -> ( String, Int )
-nextKey seed what state =
-    ( seed ++ "-user-" ++ what ++ "-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
-
 {-| `PUT /api/users/:id` with the form's values (or the loaded ones) and, to deactivate or
 reactivate, the `active` flag.
 -}
-put : Locale -> String -> State -> Maybe Values -> Maybe Bool -> (Result Api.Failure Admin.Saved -> Msg) -> Cmd Msg
-put l key state values active receive =
+put : Locale -> Maybe Values -> Maybe Bool -> (KlarApi.Reply Admin.Saved -> Msg) -> State -> ( State, Cmd Msg )
+put l values active receive state =
     case Remote.toMaybe state.loaded of
         Nothing ->
-            Cmd.none
+            ( state, Cmd.none )
 
         Just person ->
             let
@@ -322,17 +324,16 @@ put l key state values active receive =
                             }
             in
             Api.write l
-                "PUT"
-                key
-                ("/api/users/" ++ String.fromInt state.id)
-                (E.object
-                    ([ ( "name", E.string shown.name )
-                     , ( "role", E.string shown.role )
-                     , ( "availability", E.string shown.availability )
-                     , ( "capacity", E.int (round shown.capacity) )
-                     , ( "queues", E.list E.int shown.queues )
-                     , ( "version", E.int person.version )
-                     ]
+                { method = "PUT"
+                , url = "/api/users/" ++ String.fromInt state.id
+                , body =
+                    [ ( "name", E.string shown.name )
+                    , ( "role", E.string shown.role )
+                    , ( "availability", E.string shown.availability )
+                    , ( "capacity", E.int (round shown.capacity) )
+                    , ( "queues", E.list E.int shown.queues )
+                    , ( "version", E.int person.version )
+                    ]
                         ++ (case active of
                                 Just on ->
                                     [ ( "active", E.bool on ) ]
@@ -340,10 +341,12 @@ put l key state values active receive =
                                 Nothing ->
                                     []
                            )
-                    )
-                )
+                        |> E.object
+                        |> Just
+                }
                 Admin.saved
                 receive
+                state
 
 
 returned : Locale -> Int -> String

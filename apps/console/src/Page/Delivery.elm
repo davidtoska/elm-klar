@@ -14,6 +14,7 @@ import Copy.Deliveries as Texts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.CodeBlock as CodeBlock
@@ -23,6 +24,7 @@ import Klar.Icon as Icon
 import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -32,6 +34,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
+import Transport
 import Ui
 
 
@@ -52,12 +55,12 @@ type alias Model =
     , eventViewer : JsonViewer.State
     , raw : Bool
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got String (Result Api.Failure Detail)
+    = Got String (Result Remote.Problem Detail)
     | Retry
     | Pick Int
     | SplitterMsg Splitter.Msg
@@ -66,7 +69,7 @@ type Msg
     | EventMsg JsonViewer.Msg
     | ToggleRaw
     | Resend
-    | Resent (Result Api.Failure Detail)
+    | Resent (KlarApi.Reply Detail)
 
 
 init : Model
@@ -81,7 +84,7 @@ init =
     , eventViewer = JsonViewer.expandAll (JsonViewer.init "delivery-event")
     , raw = False
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -98,7 +101,7 @@ enter context tenant id model =
         )
 
     else
-        ( { init | tenant = tenant, id = id, detail = Remote.Loading, keys = Api.initKeys }
+        ( { init | tenant = tenant, id = id, detail = Remote.Loading, keys = KlarApi.keys "" }
         , fetch context tenant id
         , []
         )
@@ -106,24 +109,16 @@ enter context tenant id model =
 
 fetch : Context -> Maybe Int -> String -> Cmd Msg
 fetch context tenant id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Deliveries.detailPath tenant id
-        , key = ""
-        , body = Nothing
-        , decoder = Deliveries.detailDecoder
-        , toMsg = Got id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (Deliveries.detailPath tenant id) Deliveries.detailDecoder) (Got id)
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -143,11 +138,11 @@ update context msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | detail = Remote.Loading }, fetch context model.tenant model.id, [] )
@@ -192,30 +187,31 @@ update context msg model =
 
             else
                 let
-                    ( taken, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = Deliveries.detailPath model.tenant model.id ++ "/resend"
+                            , body = Just (Encode.object [])
+                            }
+                            Deliveries.detailDecoder
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = Deliveries.detailPath model.tenant model.id ++ "/resend"
-                    , key = taken
-                    , body = Just (Encode.object [])
-                    , decoder = Deliveries.detailDecoder
-                    , toMsg = Resent
-                    }
+                , Transport.send locale request Resent
                 , []
                 )
 
-        Resent result ->
+        Resent reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
                 Ok detail ->
                     let

@@ -5,7 +5,6 @@ with their projection, the next invoice, the rows this role can act on, and for 
 organisation a setup checklist with its progress.
 -}
 
-import Api
 import Api.Billing exposing (Next(..))
 import Api.Home as Home exposing (Attention, Checklist, ChecklistItem, Home)
 import Context exposing (Context, Out(..))
@@ -13,6 +12,7 @@ import Copy.Change as ChangeTexts
 import Copy.Dashboard as Texts
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Api as KlarApi
 import Klar.Card as Card
 import Klar.Format as Format
 import Klar.Icon as Icon
@@ -28,6 +28,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Usage as Usage
 import Route exposing (Route)
+import Transport
 import Ui
 
 
@@ -38,7 +39,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Home)
+    = Got (Result Remote.Problem Home)
     | Retry
 
 
@@ -62,15 +63,7 @@ enter context tenantId model =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context tenantId =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/tenants/" ++ String.fromInt tenantId ++ "/home"
-        , key = ""
-        , body = Nothing
-        , decoder = Home.decoder
-        , toMsg = Got
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/tenants/" ++ String.fromInt tenantId ++ "/home") Home.decoder) Got
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -80,9 +73,9 @@ update context msg model =
             ( { model | home = Remote.settle model.home (Ok home) }, Cmd.none, [] )
 
         Got (Err failure) ->
-            ( { model | home = Remote.settle model.home (Err (Api.toProblem failure)) }
+            ( { model | home = Remote.settle model.home (Err failure) }
             , Cmd.none
-            , if failure.status == 401 then
+            , if KlarApi.sessionEnded failure then
                 [ SessionEnded ]
 
               else

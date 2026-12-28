@@ -6,7 +6,6 @@ others read). A save on a product someone else changed is refused, and the drawe
 version. While there is unsaved typing only Cancel and the close button close the drawer.
 -}
 
-import Api
 import Api.Products exposing (Editor, Product)
 import Context exposing (Context)
 import Copy
@@ -16,6 +15,7 @@ import Copy.Setup as S
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -159,14 +159,15 @@ type alias Model =
     , editing : Maybe Product
     , form : Form.State ()
     , theirs : Maybe Product
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Product)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Product))
-    | GotEditor (Result Api.Failure Editor)
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Product))
+    | GotEditor (Result Remote.Problem Editor)
     | ReloadEditor
     | New
     | Edit Product
@@ -174,7 +175,7 @@ type Msg
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Product)
+    | Saved Submission.Ticket (KlarApi.Reply Product)
     | LoadTheirs Product
 
 
@@ -187,7 +188,8 @@ init seed =
     , editing = Nothing
     , form = Form.init form
     , theirs = Nothing
-    , keys = Api.initKeys (seed ++ "-products")
+    , keys = KlarApi.keys (seed ++ "-products")
+    , openings = KlarApi.keys (seed ++ "-products")
     }
 
 
@@ -344,10 +346,7 @@ update settings msg model =
                     attempt =
                         Form.submit locale form model.form
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
-                    ( method, path, version ) =
+                    ( method, url, version ) =
                         case model.editing of
                             Just product ->
                                 ( "PUT", "/api/products/" ++ String.fromInt product.id, product.revision )
@@ -356,24 +355,33 @@ update settings msg model =
                                 ( "POST", "/api/products", 0 )
 
                     send r =
-                        Api.requestIn locale
-                            { method = method, path = path, key = key, body = Just (encode version r.values), decoder = Api.Products.productDecoder, toMsg = Saved r.ticket }
+                        Ui.write locale
+                            { method = method, url = url, body = Just (encode version r.values) }
+                            Api.Products.productDecoder
+                            (Saved r.ticket)
+                            model.keys
+
+                    ( keys, sent ) =
+                        Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
                 in
                 ( { model | form = attempt.state, keys = keys, theirs = Nothing }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, formCmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> S.saved locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> S.saved locale) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 next =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok _ ->
@@ -389,8 +397,8 @@ update settings msg model =
                 Err failure ->
                     ( { next
                         | theirs =
-                            if failure.status == 409 then
-                                Api.current Api.Products.productDecoder failure
+                            if Remote.kind failure == Remote.conflict then
+                                Remote.extension "current" Api.Products.productDecoder failure
 
                             else
                                 Nothing
@@ -406,10 +414,13 @@ update settings msg model =
 open : String -> Maybe Product -> Form.State () -> Model -> ( Model, Cmd Msg, Effect )
 open opener editing state model =
     let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         ( drawer, cmd ) =
             Drawer.open opener model.drawer
     in
-    ( { model | drawer = drawer, editing = editing, form = state, theirs = Nothing }, Cmd.map DrawerMsg cmd, NoEffect )
+    ( { model | drawer = drawer, keys = keys, openings = openings, editing = editing, form = state, theirs = Nothing }, Cmd.map DrawerMsg cmd, NoEffect )
 
 
 saving : Model -> Bool

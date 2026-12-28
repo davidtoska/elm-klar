@@ -129,7 +129,7 @@ func stepKeyExpiring(db DB, now time.Time, _ *rand.Rand) error {
 	rows, err := db.Query(`SELECT k.id,k.tenant_id,k.name,k.prefix,k.expires_at FROM api_keys k
 WHERE k.status='active' AND k.expires_at IS NOT NULL AND k.expires_at > ? AND k.expires_at <= ?
 AND EXISTS (SELECT 1 FROM users o WHERE o.tenant_id=k.tenant_id AND o.kind='member' AND o.active=1 AND o.role_id=1)
-AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind=? AND n.entity='apiKey' AND n.entity_id=k.id) ORDER BY k.id LIMIT 100`,
+AND NOT EXISTS (SELECT 1 FROM klar_notifications n WHERE n.kind=? AND n.entity='apiKey' AND n.entity_id=k.id) ORDER BY k.id LIMIT 100`,
 		stamp(now), stamp(now.Add(7*24*time.Hour)), kindKeyExpiring)
 	if err != nil {
 		return err

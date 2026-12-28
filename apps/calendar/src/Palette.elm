@@ -8,7 +8,7 @@ What an item does is an `Action`; the shell carries it out.
 
 -}
 
-import Api exposing (Failure, User)
+import Api exposing (User)
 import Api.Search as Search exposing (Hits)
 import Context exposing (Context)
 import Copy.Search as Copy
@@ -20,7 +20,7 @@ import Klar.Icon as Icon
 import Klar.Icon.Calendar as CalendarIcon
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
@@ -46,7 +46,7 @@ type alias Model =
 
 type Msg
     = PaletteMsg CommandPalette.Msg
-    | Got String (Result Failure Hits)
+    | Got String (Result Problem Hits)
     | Pick Action
     | Ask String
     | Retry
@@ -92,7 +92,7 @@ update msg model =
 
         Got text result ->
             if text == CommandPalette.query model.palette then
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.toProblem result) }, Cmd.none, Nothing )
+                ( { model | hits = Remote.settle model.hits result }, Cmd.none, Nothing )
 
             else
                 ( model, Cmd.none, Nothing )

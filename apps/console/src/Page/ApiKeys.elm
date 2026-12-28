@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as Json
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.ConfirmDialog as ConfirmDialog
@@ -45,6 +46,7 @@ import Page.ApiKeys.Filter as Filter
 import Route
 import SecretDialog
 import Time
+import Transport
 import Ui
 import Url
 
@@ -62,7 +64,7 @@ type alias Model =
     , checking : Bool
     , checkValue : String
     , checkResult : Maybe Keys.Check
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , drawer : Drawer.State
     , openId : Maybe Int
     , detail : Remote Keys.Trail
@@ -70,17 +72,17 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Api.Failure Keys.Listing)
+    = Got Int (Result Remote.Problem Keys.Listing)
     | Retry
     | Pill String
     | TableMsg Table.Msg
     | Rotate ApiKey Int
-    | Rotated (Result Api.Failure Keys.Made)
+    | Rotated (KlarApi.Reply Keys.Made)
     | Ask ApiKey
     | DialogMsg ConfirmDialog.Msg
     | ConfirmRevoke
     | CancelRevoke
-    | Revoked (Result Api.Failure ApiKey)
+    | Revoked (KlarApi.Reply ApiKey)
     | AskRotate ApiKey
     | RotateMsg Ask.Msg
     | SecretMsg SecretDialog.Msg
@@ -88,10 +90,10 @@ type Msg
     | CheckMsg Modal.Msg
     | CheckInput String
     | RunCheck
-    | Checked (Result Api.Failure Keys.Check)
+    | Checked (Result Remote.Problem Keys.Check)
     | CloseCheck
     | Open ApiKey
-    | GotDetail Int (Result Api.Failure Keys.Trail)
+    | GotDetail Int (Result Remote.Problem Keys.Trail)
     | DrawerMsg Drawer.Msg
     | CloseDrawer
 
@@ -110,7 +112,7 @@ init =
     , checking = False
     , checkValue = ""
     , checkResult = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , drawer = Drawer.init "api-key-drawer"
     , openId = Nothing
     , detail = Remote.NotAsked
@@ -131,15 +133,7 @@ path tenantId =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context tenantId =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path tenantId
-        , key = ""
-        , body = Nothing
-        , decoder = Keys.listingDecoder
-        , toMsg = Got tenantId
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path tenantId) Keys.listingDecoder) (Got tenantId)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -150,33 +144,27 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys }
+                { init | tenantId = tenantId, keys = KlarApi.keys "" }
     in
     ( { base | listing = Remote.refresh base.listing }, fetch context tenantId, [] )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
-post : Context -> Model -> String -> Encode.Value -> String -> (Result Api.Failure a -> Msg) -> Json.Decoder a -> ( Model, Cmd Msg )
-post context model suffix payload key toMsg decoder =
-    ( model
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = "POST"
-        , path = path model.tenantId ++ suffix
-        , key = key
-        , body = Just payload
-        , decoder = decoder
-        , toMsg = toMsg
-        }
-    )
+post : Context -> Model -> String -> Encode.Value -> (KlarApi.Reply a -> Msg) -> Json.Decoder a -> ( Model, Cmd Msg )
+post context model suffix payload toMsg decoder =
+    let
+        ( keys, request ) =
+            Context.write context { method = "POST", url = path model.tenantId ++ suffix, body = Just payload } decoder model.keys
+    in
+    ( { model | keys = keys }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -196,11 +184,11 @@ update context msg model =
                         ( { model | listing = Remote.Loaded listing }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | listing = Remote.settle model.listing (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | listing = Remote.settle model.listing (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | listing = Remote.refresh model.listing }, fetch context model.tenantId, [] )
@@ -217,15 +205,11 @@ update context msg model =
 
         Rotate key hours ->
             let
-                ( taken, keys ) =
-                    Api.takeKey context.keySeed model.keys
-
                 ( next, cmd ) =
                     post context
-                        { model | keys = keys }
+                        model
                         ("/" ++ String.fromInt key.id ++ "/rotate")
                         (Encode.object [ ( "graceHours", Encode.int hours ), ( "version", Encode.int key.version ) ])
-                        taken
                         Rotated
                         Keys.madeDecoder
             in
@@ -247,10 +231,13 @@ update context msg model =
                 ( rotating, cmd, Nothing ) ->
                     ( { model | rotating = rotating }, Cmd.map RotateMsg cmd, [] )
 
-        Rotated result ->
+        Rotated reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case Api.secretLost (Texts.secretLost locale) result of
                 Ok made ->
@@ -265,12 +252,12 @@ update context msg model =
 
                 Err failure ->
                     ( settled
-                    , if failure.status == 409 then
+                    , if Remote.kind failure == Remote.conflict then
                         fetch context settled.tenantId
 
                       else
                         Cmd.none
-                    , failed failure
+                    , failed locale failure
                     )
 
         Ask key ->
@@ -295,15 +282,11 @@ update context msg model =
 
                     else
                         let
-                            ( taken, keys ) =
-                                Api.takeKey context.keySeed model.keys
-
                             ( next, cmd ) =
                                 post context
-                                    { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
+                                    { model | dialog = ConfirmDialog.setBusy model.dialog }
                                     ("/" ++ String.fromInt key.id ++ "/revoke")
                                     (Encode.object [ ( "confirm", Encode.string key.name ), ( "version", Encode.int key.version ) ])
-                                    taken
                                     Revoked
                                     Keys.decoder
                         in
@@ -319,20 +302,23 @@ update context msg model =
             else
                 closeRevoke model
 
-        Revoked result ->
+        Revoked reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
-                    , if failure.status == 409 then
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }
+                    , if Remote.kind failure == Remote.conflict then
                         fetch context model.tenantId
 
                       else
                         Cmd.none
-                    , failed failure |> List.filter ((==) SessionEnded)
+                    , failed locale failure |> List.filter ((==) SessionEnded)
                     )
 
                 Ok key ->
@@ -371,32 +357,21 @@ update context msg model =
                 ( model, Cmd.none, [] )
 
             else
-                let
-                    ( taken, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                ( model
+                , Transport.send locale
+                    (KlarApi.query (path model.tenantId ++ "/check")
+                        (Encode.object [ ( "value", Encode.string (String.trim model.checkValue) ) ])
+                        Keys.checkDecoder
+                    )
+                    Checked
+                , []
+                )
 
-                    ( next, cmd ) =
-                        post context
-                            { model | keys = keys }
-                            "/check"
-                            (Encode.object [ ( "value", Encode.string (String.trim model.checkValue) ) ])
-                            taken
-                            Checked
-                            Keys.checkDecoder
-                in
-                ( next, cmd, [] )
+        Checked (Ok check) ->
+            ( { model | checkResult = Just check }, Cmd.none, [] )
 
-        Checked result ->
-            let
-                settled =
-                    { model | keys = Api.settleKey result model.keys }
-            in
-            case result of
-                Ok check ->
-                    ( { settled | checkResult = Just check }, Cmd.none, [] )
-
-                Err failure ->
-                    ( settled, Cmd.none, failed failure )
+        Checked (Err failure) ->
+            ( model, Cmd.none, failed locale failure )
 
         Open key ->
             let
@@ -406,15 +381,7 @@ update context msg model =
             ( { model | drawer = drawer, openId = Just key.id, detail = Remote.Loading }
             , Cmd.batch
                 [ Cmd.map DrawerMsg cmd
-                , Api.request
-                    { locale = locale
-                    , method = "GET"
-                    , path = path model.tenantId ++ "/" ++ String.fromInt key.id
-                    , key = ""
-                    , body = Nothing
-                    , decoder = Keys.trailDecoder
-                    , toMsg = GotDetail key.id
-                    }
+                , Transport.send locale (KlarApi.get (path model.tenantId ++ "/" ++ String.fromInt key.id) Keys.trailDecoder) (GotDetail key.id)
                 ]
             , []
             )
@@ -429,11 +396,11 @@ update context msg model =
                         ( { model | detail = Remote.Loaded trail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         DrawerMsg inner ->
             let

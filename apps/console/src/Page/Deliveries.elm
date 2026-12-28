@@ -1,4 +1,4 @@
-module Page.Deliveries exposing (Model, Msg, Scope(..), enter, init, overlays, refresh, update, view, viewTable)
+module Page.Deliveries exposing (Model, Msg, Scope(..), enter, fixedViews, init, overlays, refresh, reworded, update, view, viewTable)
 
 {-| The delivery log (screen 30) and, with a scope, the Deliveries tab of the Endpoint page and the
 organisation's own log: a `ServerList` with filters (status, event type, HTTP class, date), an
@@ -9,11 +9,12 @@ many). The platform log keeps its query in the address; a scoped list does not.
 
 import Api
 import Api.Deliveries as Deliveries exposing (Row)
-import Api.Json as Json
+import Api.Tenants
 import Api.Webhooks as Hooks
 import Context exposing (Context, Out(..))
 import Copy.Deliveries as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -24,15 +25,17 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
+import Klar.SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
-import Klar.Settings as Settings
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.ListViews as ListViews
 import Route
+import Transport
 import Ui
 
 
@@ -47,29 +50,26 @@ type alias Model =
     , list : ServerList.State Int Row
     , asked : Maybe ServerList.Request
     , types : List String
-    , views : Remote ()
-    , saves : Int
+    , views : ListViews.Model
     , dialog : ConfirmDialog.State
     , target : Maybe Deliveries.Target
     , count : Int
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Row))
-    | GotTypes (Result Api.Failure (List Hooks.EventType))
-    | ViewsLoaded (Result Api.Failure (List SavedViews.SavedView))
-    | ViewsSaved (Result Api.Failure (List SavedViews.SavedView))
-    | RetryViews
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
+    | GotTypes (Result Remote.Problem (List Hooks.EventType))
+    | ViewsMsg ListViews.Msg
     | Open Row
     | Ask
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | Cancel
-    | Done (Result Api.Failure Deliveries.BulkResult)
+    | Done (KlarApi.Reply Deliveries.BulkResult)
 
 
 listId : Scope -> String
@@ -96,13 +96,12 @@ fresh scope =
     , list = (ServerList.init (listId scope) []).state |> ServerList.setParamNames [ "tenant", "endpoint" ]
     , asked = Nothing
     , types = []
-    , views = Remote.NotAsked
-    , saves = 0
+    , views = ListViews.init
     , dialog = ConfirmDialog.init (listId scope ++ "-resend")
     , target = Nothing
     , count = 0
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -111,9 +110,16 @@ the list again. A scoped list ignores the address and is read again when its pag
 -}
 enter : Context -> Scope -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context scope query model =
-    if model.scope == scope && scope /= Platform && model.views /= Remote.NotAsked then
+    if model.scope == scope && scope /= Platform && opened model then
         if context.opened then
-            refresh context model
+            let
+                ( shown, viewsCmd ) =
+                    openViews context model
+
+                ( listed, cmd, out ) =
+                    refresh context shown
+            in
+            ( listed, Cmd.batch [ cmd, viewsCmd ], out )
 
         else
             ( model, Cmd.none, [] )
@@ -125,7 +131,7 @@ enter context scope query model =
                     model
 
                 else
-                    withKeys context scope (fresh scope)
+                    fresh scope
 
             step =
                 case scope of
@@ -135,15 +141,67 @@ enter context scope query model =
                     _ ->
                         Context.openList context query base.list
 
-            ( listed, cmd, out ) =
-                follow context base step
-        in
-        case listed.views of
-            Remote.NotAsked ->
-                ( { listed | views = Remote.Loading }, Cmd.batch [ cmd, loadViews context, loadTypes context ], out )
+            ( shown, viewsCmd ) =
+                openViews context base
 
-            _ ->
-                ( listed, cmd, out )
+            ( listed, cmd, out ) =
+                follow context shown step
+        in
+        ( listed
+        , Cmd.batch
+            [ cmd
+            , viewsCmd
+            , if opened base then
+                Cmd.none
+
+              else
+                loadTypes context
+            ]
+        , out
+        )
+
+
+{-| The list was opened before: its views were asked for then, and the event types with them.
+-}
+opened : Model -> Bool
+opened model =
+    model.views.stored /= Remote.NotAsked
+
+
+openViews : Context -> Model -> ( Model, Cmd Msg )
+openViews context =
+    askViews context.settings context.keySeed
+
+
+askViews : Settings -> String -> Model -> ( Model, Cmd Msg )
+askViews settings seed model =
+    ListViews.open viewsSource settings seed model.views
+        |> Tuple.mapBoth (\views -> { model | views = views }) (Cmd.map ViewsMsg)
+
+
+{-| The language changed after the page was opened: the fixed views get their names in the new one.
+-}
+reworded : Settings -> Model -> ( Model, Cmd Msg )
+reworded settings model =
+    if opened model then
+        askViews settings "" model
+
+    else
+        ( model, Cmd.none )
+
+
+viewsSource : ListViews.Source
+viewsSource =
+    { list = "deliveries", builtIn = fixedViews }
+
+
+{-| The views everybody has: locked, and with a key that never changes (see `Page.Tenants.fixedViews`).
+-}
+fixedViews : Locale -> List SavedView
+fixedViews locale =
+    [ Api.Tenants.sharedView (Texts.viewFailed locale) "failed" "status=failed"
+    , Api.Tenants.sharedView (Texts.viewRetrying locale) "retrying" "status=retrying"
+    ]
 
 
 {-| A delivery was made or sent again: ask for the page on the screen once more.
@@ -153,48 +211,18 @@ refresh context model =
     follow context model (ServerList.refresh model.list)
 
 
-withKeys : Context -> Scope -> Model -> Model
-withKeys context scope model =
-    { model | keys = Api.initKeys }
-
-
-loadViews : Context -> Cmd Msg
-loadViews context =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    Api.request
-        { locale = locale
-        , method = "GET"
-        , path = "/api/saved-views/deliveries"
-        , key = ""
-        , body = Nothing
-        , decoder = Deliveries.savedViewsDecoder (Texts.sharedViewName locale)
-        , toMsg = ViewsLoaded
-        }
-
-
 loadTypes : Context -> Cmd Msg
 loadTypes context =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/event-types"
-        , key = ""
-        , body = Nothing
-        , decoder = Hooks.eventTypesDecoder
-        , toMsg = GotTypes
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get "/api/event-types" Hooks.eventTypesDecoder) GotTypes
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -210,11 +238,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -225,24 +253,22 @@ update context msg model =
         GotTypes (Err failure) ->
             ( model, Cmd.none, [] )
 
-        ViewsLoaded (Ok views) ->
-            follow context { model | views = Remote.Loaded () } (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update viewsSource inner model.list model.views
 
-        ViewsLoaded (Err failure) ->
-            if failure.status == 401 then
-                ( { model | views = Remote.NotAsked }, Cmd.none, [ SessionEnded ] )
+                ( next, cmd, out ) =
+                    follow context { model | views = answer.views } answer.step
+            in
+            ( next
+            , Cmd.batch [ cmd, Cmd.map ViewsMsg answer.cmd ]
+            , if answer.ended then
+                [ SessionEnded ]
 
-            else
-                ( { model | views = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
-
-        RetryViews ->
-            ( { model | views = Remote.Loading }, loadViews context, [] )
-
-        ViewsSaved (Ok _) ->
-            ( model, Cmd.none, [] )
-
-        ViewsSaved (Err failure) ->
-            ( model, Cmd.none, failed failure )
+              else
+                out
+            )
 
         Open row ->
             ( model
@@ -292,8 +318,11 @@ update context msg model =
             case ( model.target, model.busy ) of
                 ( Just target, False ) ->
                     let
-                        ( taken, keys ) =
-                            Api.takeKey context.keySeed model.keys
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST", url = basePath model.scope ++ "/bulk-resend", body = Just (Deliveries.bulkBody target) }
+                                Deliveries.bulkDecoder
+                                model.keys
 
                         ( dialog, closeCmd ) =
                             ConfirmDialog.close model.dialog
@@ -301,15 +330,7 @@ update context msg model =
                     ( { model | busy = True, keys = keys, dialog = dialog }
                     , Cmd.batch
                         [ Cmd.map DialogMsg closeCmd
-                        , Api.request
-                            { locale = locale
-                            , method = "POST"
-                            , path = basePath model.scope ++ "/bulk-resend"
-                            , key = taken
-                            , body = Just (Deliveries.bulkBody target)
-                            , decoder = Deliveries.bulkDecoder
-                            , toMsg = Done
-                            }
+                        , Transport.send locale request Done
                         ]
                     , []
                     )
@@ -317,14 +338,17 @@ update context msg model =
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False, target = Nothing }
+                    { model | keys = keys, busy = False, target = Nothing }
             in
             case result of
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled, Cmd.none, failed locale failure )
 
                 Ok counts ->
                     let
@@ -339,6 +363,7 @@ update context msg model =
 
 openDialog : Model -> Deliveries.Target -> Int -> ( Model, Cmd Msg, List Out )
 openDialog model target count =
+    -- the keys stay: the dialog closes before the answer, so asking again after a lost one is the second try
     ConfirmDialog.open "" model.dialog
         |> (\( dialog, cmd ) -> ( { model | dialog = dialog, target = Just target, count = count }, Cmd.map DialogMsg cmd, [] ))
 
@@ -377,44 +402,25 @@ follow context model step =
         locale =
             Settings.locale context.settings
 
-        ( saves, store ) =
-            case step.save of
-                Just views ->
-                    ( model.saves + 1
-                    , [ Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = "/api/saved-views/deliveries"
-                            , key = "console-" ++ context.keySeed ++ "-delivery-views-" ++ String.fromInt model.saves
-                            , body = Just (Deliveries.encodeViews views)
-                            , decoder = Deliveries.savedViewsDecoder (Texts.sharedViewName locale)
-                            , toMsg = ViewsSaved
-                            }
-                      ]
-                    )
-
-                Nothing ->
-                    ( model.saves, [] )
+        ( views, viewsCmd ) =
+            ListViews.keep viewsSource step.save model.views
     in
     ( { model
         | list = step.state
-        , saves = saves
+        , views = views
         , asked = List.head (List.reverse step.requests) |> Maybe.map Just |> Maybe.withDefault model.asked
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: store
-            ++ List.map
+            :: Cmd.map ViewsMsg viewsCmd
+            :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl (String.dropLeft 5 (basePath model.scope)) (Deliveries.listParams (fields locale model.types) request ++ request.params) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Deliveries.rowDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get
+                            (Api.listUrl (String.dropLeft 5 (basePath model.scope)) (Deliveries.listParams (fields locale model.types) request ++ request.params) request)
+                            (KlarApi.pageDecoder Deliveries.rowDecoder)
+                        )
+                        (Answered request)
                 )
                 step.requests
         )
@@ -698,14 +704,7 @@ view context model =
             { title = Texts.logTitle locale
             , subtitle = Texts.logIntro locale
             , actions =
-                ServerList.viewSavedViews ListMsg
-                    [ SavedViews.remote model.views
-                    , SavedViews.onRetry RetryViews
-                    , SavedViews.label (Texts.viewsLabel locale)
-                    , SavedViews.alignEnd
-                    , SavedViews.settings context.settings
-                    ]
-                    model.list
+                ListViews.view { label = Texts.viewsLabel, list = ListMsg, views = ViewsMsg } context.settings model.views model.list
                     :: exportLink context model
             }
     , body = viewTable context model

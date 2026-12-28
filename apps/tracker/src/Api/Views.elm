@@ -20,10 +20,11 @@ it into a `SavedViews.SavedView` of Klar and back. The stored `json` is what
 read as one condition per parameter.
 -}
 
-import Api exposing (Failure)
+import Api
 import Dict
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Rule as Rule exposing (Operator(..))
 import Klar.SavedViews as SavedViews
 
@@ -140,9 +141,9 @@ navigation me records =
 -- REQUESTS
 
 
-create : String -> Scope -> SavedViews.SavedView -> (Result Failure Record -> msg) -> Cmd msg
-create key scope saved =
-    Api.send
+create : Scope -> SavedViews.SavedView -> (KlarApi.Reply Record -> msg) -> Api.Write model msg
+create scope saved =
+    Api.write
         { method = "POST"
         , path = "views"
         , body =
@@ -154,16 +155,15 @@ create key scope saved =
                     , ( "shared", E.bool saved.isShared )
                     ]
                 )
-        , key = Just key
         }
         recordDecoder
 
 
 {-| Save what Klar changed in a view: the name, the stored rule, the share switch.
 -}
-update : String -> Record -> SavedViews.SavedView -> (Result Failure Record -> msg) -> Cmd msg
-update key record saved =
-    Api.send
+update : Record -> SavedViews.SavedView -> (KlarApi.Reply Record -> msg) -> Api.Write model msg
+update record saved =
+    Api.write
         { method = "PUT"
         , path = "views/" ++ String.fromInt record.id
         , body =
@@ -175,49 +175,46 @@ update key record saved =
                     , ( "shared", E.bool saved.isShared )
                     ]
                 )
-        , key = Just key
         }
         recordDecoder
 
 
-remove : String -> Int -> (Result Failure () -> msg) -> Cmd msg
-remove key id =
-    Api.send { method = "DELETE", path = "views/" ++ String.fromInt id, body = Nothing, key = Just key } (D.succeed ())
+remove : Int -> (KlarApi.Reply () -> msg) -> Api.Write model msg
+remove id =
+    Api.write { method = "DELETE", path = "views/" ++ String.fromInt id, body = Nothing } (D.succeed ())
 
 
-reorder : String -> List Int -> (Result Failure (List Record) -> msg) -> Cmd msg
-reorder key ids =
-    Api.send { method = "PUT", path = "views/order", body = Just (E.object [ ( "ids", E.list E.int ids ) ]), key = Just key } listDecoder
+{-| The order as it shall be: harmless to send twice.
+-}
+reorder : List Int -> (KlarApi.Reply (List Record) -> msg) -> Api.Write model msg
+reorder ids =
+    Api.writeAnew { method = "PUT", path = "views/order", body = Just (E.object [ ( "ids", E.list E.int ids ) ]) } listDecoder
 
 
 {-| One change of Klar's list as a request, matched with the records by the key of the view.
-`step` numbers the Idempotency-Keys of a batch.
 -}
-applyChange : String -> Scope -> List Record -> SavedViews.Change -> (Result Failure () -> msg) -> Cmd msg
-applyChange keyBase scope records change toMsg =
+applyChange : Scope -> List Record -> SavedViews.Change -> (KlarApi.Reply Record -> msg) -> (KlarApi.Reply () -> msg) -> Api.Write model msg
+applyChange scope records change onSaved onRemoved model =
     let
         recordOf saved =
             saved.key |> Maybe.andThen String.toInt |> Maybe.andThen (\id -> List.filter (\r -> r.id == id) records |> List.head)
-
-        done =
-            Result.map (\_ -> ())
     in
     case change of
         SavedViews.Created saved ->
-            create (keyBase ++ "-c-" ++ saved.name) scope saved (done >> toMsg)
+            create scope saved onSaved model
 
         SavedViews.Updated saved ->
             case recordOf saved of
                 Just record ->
-                    update (keyBase ++ "-u-" ++ String.fromInt record.id ++ "-" ++ String.fromInt record.version) record saved (done >> toMsg)
+                    update record saved onSaved model
 
                 Nothing ->
-                    Cmd.none
+                    ( model, Cmd.none )
 
         SavedViews.Deleted key ->
             case String.toInt key of
                 Just id ->
-                    remove (keyBase ++ "-d-" ++ key) id toMsg
+                    remove id onRemoved model
 
                 Nothing ->
-                    Cmd.none
+                    ( model, Cmd.none )

@@ -12,8 +12,10 @@ import Html exposing (Html)
 import Json.Decode as D
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -77,7 +79,7 @@ first ctx =
     List.head ctx.user.teams |> Maybe.map .id
 
 
-fetchPeople : Locale -> (Result Api.Failure (List Person) -> msg) -> Cmd msg
+fetchPeople : Locale -> (Result Remote.Problem (List Person) -> msg) -> Cmd msg
 fetchPeople l toMsg =
     Api.get l
         "/users?active=1&pageSize=200&sort=name&dir=asc"
@@ -90,9 +92,9 @@ timeZones =
     [ "Europe/Oslo", "Europe/Stockholm", "Europe/Copenhagen", "Europe/Helsinki", "Europe/London", "Europe/Berlin", "UTC", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney" ]
 
 
-ended : Api.Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

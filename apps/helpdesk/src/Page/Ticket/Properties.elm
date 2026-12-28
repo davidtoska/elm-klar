@@ -24,6 +24,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Cascader as Cascader
@@ -76,7 +77,7 @@ type alias State =
     , cascade : Cascader.State Int
     , toasts : Toast.State Msg
     , rating : Rating.State
-    , writes : Int
+    , keys : KlarApi.Keys
     , queues : Remote (List Api.QueueInfo)
     , users : Remote (List Api.User)
     , tags : Remote (List Api.Tag)
@@ -88,8 +89,8 @@ type Msg
     = FormMsg Form.Msg
     | CascadeMsg (Cascader.Msg Int)
     | StatusEvent String
-    | Saved (Maybe Wanted) Wanted (Result Api.Failure Api.Detail)
-    | FollowersSaved { from : List Int, to : List Int } (Result Api.Failure Api.Detail)
+    | Saved (Maybe Wanted) Wanted (KlarApi.Reply Api.Detail)
+    | FollowersSaved { from : List Int, to : List Int } (KlarApi.Reply Api.Detail)
     | Undo { before : Wanted, mine : Wanted }
     | UndoFollowers { from : List Int, to : List Int }
     | KeepMine
@@ -97,17 +98,21 @@ type Msg
     | DismissError
     | ToastMsg Toast.Msg
     | RatingMsg Rating.Msg
-    | GotQueues (Result Api.Failure (List Api.QueueInfo))
-    | GotUsers (Result Api.Failure (List Api.User))
-    | GotTags (Result Api.Failure (List Api.Tag))
-    | GotTopics (Result Api.Failure (List Api.Topic))
+    | GotQueues (Result Remote.Problem (List Api.QueueInfo))
+    | GotUsers (Result Remote.Problem (List Api.User))
+    | GotTags (Result Remote.Problem (List Api.Tag))
+    | GotTopics (Result Remote.Problem (List Api.Topic))
     | Retry
     | FocusTags
     | Focused
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init before l =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { form = Form.init (form l)
     , ticket = Nothing
     , followers = []
@@ -117,8 +122,8 @@ init l =
     , error = Nothing
     , cascade = Cascader.init "ticket-topic"
     , toasts = Toast.init "ticket-prop-toasts"
-    , rating = Rating.init
-    , writes = 0
+    , rating = Rating.init (part "rate")
+    , keys = keys
     , queues = Remote.NotAsked
     , users = Remote.NotAsked
     , tags = Remote.NotAsked
@@ -292,8 +297,8 @@ keepLater l state sent base =
 {-| A save was answered: the ticket is the server's, and what was chosen meanwhile is saved
 now.
 -}
-settled : Locale -> String -> Api.Detail -> State -> ( State, Cmd Msg )
-settled l seed detail state =
+settled : Locale -> Api.Detail -> State -> ( State, Cmd Msg )
+settled l detail state =
     let
         ticket =
             detail.ticket
@@ -338,10 +343,10 @@ settled l seed detail state =
 
         ( next, cmd, _ ) =
             if merged /= server then
-                save l seed (Just server) merged ticket base
+                save l (Just server) merged ticket base
 
             else if followers /= ids then
-                saveFollowers l seed { from = sent.followers, to = followers } ticket base
+                saveFollowers l { from = sent.followers, to = followers } ticket base
 
             else
                 ( base, Cmd.none, Stay )
@@ -353,10 +358,8 @@ settled l seed detail state =
 -- UPDATE
 
 
-{-| `seed` starts the Idempotency-Key of every write; each write adds its own number.
--}
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         FormMsg inner ->
             let
@@ -369,11 +372,11 @@ update l seed msg state =
                 followers =
                     chosenFollowers l changed
             in
-            saveChanges l seed changed
+            saveChanges l changed
                 |> Maybe.withDefault
                     (case ( state.ticket, quiet state || followers == state.followers ) of
                         ( Just ticket, False ) ->
-                            saveFollowers l seed { from = state.followers, to = followers } ticket changed
+                            saveFollowers l { from = state.followers, to = followers } ticket changed
 
                         _ ->
                             ( changed, Cmd.none, Stay )
@@ -388,7 +391,7 @@ update l seed msg state =
                 changed =
                     { state | cascade = cascade }
             in
-            saveChanges l seed changed
+            saveChanges l changed
                 |> Maybe.withDefault ( changed, Cmd.none, Stay )
                 |> withCmd (Cmd.map CascadeMsg cmd)
 
@@ -405,7 +408,7 @@ update l seed msg state =
                         base =
                             wantedOf ticket
                     in
-                    save l seed (Just base) { base | status = target, waitingOn = "" } ticket state |> moved
+                    save l (Just base) { base | status = target, waitingOn = "" } ticket state |> moved
 
                 ( Just _, Just _ ) ->
                     ( { state | next = Just target }, Cmd.none, Stay )
@@ -413,59 +416,63 @@ update l seed msg state =
                 _ ->
                     ( state, Cmd.none, Stay )
 
-        Saved old wanted (Ok detail) ->
-            let
-                ( toasts, toastCmd ) =
-                    case old of
-                        Just before ->
+        Saved old wanted reply ->
+            case Api.settle reply state of
+                ( answered, Ok detail ) ->
+                    let
+                        ( toasts, toastCmd ) =
+                            case old of
+                                Just before ->
+                                    Toast.push
+                                        [ Toast.tone Theme.Success
+                                        , Toast.message (Props.saved l)
+                                        , Toast.action (Props.undo l) (Undo { before = wantedOf detail.ticket, mine = unlessStatusMoved wanted before })
+                                        , Toast.duration 15000
+                                        , Toast.key "ticket-prop-undo"
+                                        ]
+                                        answered.toasts
+
+                                Nothing ->
+                                    ( answered.toasts, Cmd.none )
+
+                        ( next, cmd ) =
+                            settled l detail { answered | toasts = toasts }
+                    in
+                    ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
+
+                ( answered, Err error ) ->
+                    failed l error answered
+
+        FollowersSaved { from, to } reply ->
+            case Api.settle reply state of
+                ( answered, Ok detail ) ->
+                    let
+                        ( toasts, toastCmd ) =
                             Toast.push
                                 [ Toast.tone Theme.Success
-                                , Toast.message (Props.saved l)
-                                , Toast.action (Props.undo l) (Undo { before = wantedOf detail.ticket, mine = unlessStatusMoved wanted before })
+                                , Toast.message (Props.followersSaved l)
+                                , Toast.action (Props.undo l) (UndoFollowers { from = to, to = from })
                                 , Toast.duration 15000
-                                , Toast.key "ticket-prop-undo"
+                                , Toast.key "ticket-follower-undo"
                                 ]
-                                state.toasts
+                                answered.toasts
 
-                        Nothing ->
-                            ( state.toasts, Cmd.none )
+                        ( next, cmd ) =
+                            settled l detail { answered | toasts = toasts }
+                    in
+                    ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
 
-                ( next, cmd ) =
-                    settled l seed detail { state | toasts = toasts }
-            in
-            ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
+                ( answered, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        ( answered, Cmd.none, Expired )
 
-        Saved _ _ (Err error) ->
-            failed l error state
-
-        FollowersSaved { from, to } (Ok detail) ->
-            let
-                ( toasts, toastCmd ) =
-                    Toast.push
-                        [ Toast.tone Theme.Success
-                        , Toast.message (Props.followersSaved l)
-                        , Toast.action (Props.undo l) (UndoFollowers { from = to, to = from })
-                        , Toast.duration 15000
-                        , Toast.key "ticket-follower-undo"
-                        ]
-                        state.toasts
-
-                ( next, cmd ) =
-                    settled l seed detail { state | toasts = toasts }
-            in
-            ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
-
-        FollowersSaved _ (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
-                ( state, Cmd.none, Expired )
-
-            else
-                ( { state | sent = Nothing, next = Nothing, error = Just error.message }, Refused.showError Focused, Refetch )
+                    else
+                        ( { answered | sent = Nothing, next = Nothing, error = Just (Api.message l error) }, Refused.showError Focused, Refetch )
 
         Undo back ->
             case state.ticket of
                 Just ticket ->
-                    save l seed Nothing (Wanted.onTop back (wantedOf ticket)) ticket state
+                    save l Nothing (Wanted.onTop back (wantedOf ticket)) ticket state
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
@@ -473,7 +480,7 @@ update l seed msg state =
         UndoFollowers back ->
             case state.ticket of
                 Just ticket ->
-                    saveFollowers l seed back ticket state
+                    saveFollowers l back ticket state
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
@@ -481,7 +488,7 @@ update l seed msg state =
         KeepMine ->
             case ( state.ticket, state.conflict ) of
                 ( Just ticket, Just refused ) ->
-                    save l seed Nothing (Refused.onTop ticket refused) ticket { state | conflict = Nothing } |> withCmd toFlow
+                    save l Nothing (Refused.onTop ticket refused) ticket { state | conflict = Nothing } |> withCmd toFlow
 
                 _ ->
                     ( state, Cmd.none, Stay )
@@ -502,9 +509,9 @@ update l seed msg state =
         RatingMsg inner ->
             let
                 ( rating, cmd, expired ) =
-                    Rating.update l (seed ++ "-rate" ++ String.fromInt state.writes) inner state.rating
+                    Rating.update l inner state.rating
             in
-            ( { state | rating = rating, writes = state.writes + 1 }
+            ( { state | rating = rating }
             , Cmd.map RatingMsg cmd
             , if expired then
                 Expired
@@ -554,8 +561,8 @@ quiet state =
 
 {-| Save what the fields say, when it is not what the ticket has and nothing stops it.
 -}
-saveChanges : Locale -> String -> State -> Maybe ( State, Cmd Msg, Out )
-saveChanges l seed state =
+saveChanges : Locale -> State -> Maybe ( State, Cmd Msg, Out )
+saveChanges l state =
     case ( state.ticket, quiet state ) of
         ( Just ticket, False ) ->
             let
@@ -569,7 +576,7 @@ saveChanges l seed state =
                 Nothing
 
             else
-                Just (save l seed (Just base) wanted ticket state)
+                Just (save l (Just base) wanted ticket state)
 
         _ ->
             Nothing
@@ -585,12 +592,12 @@ withCmd extra ( state, cmd, out ) =
     ( state, Cmd.batch [ extra, cmd ], out )
 
 
-failed : Locale -> Api.Failure -> State -> ( State, Cmd Msg, Out )
+failed : Locale -> Remote.Problem -> State -> ( State, Cmd Msg, Out )
 failed l error state =
-    if Remote.kind error.problem == Remote.unauthorized then
+    if KlarApi.sessionEnded error then
         ( state, Cmd.none, Expired )
 
-    else if error.status == 409 && error.code == "conflict" then
+    else if KlarApi.code error == "conflict" then
         let
             refused =
                 Maybe.map (\sent -> { wanted = keepLater l state sent sent.wanted |> pressed, before = sent.before }) state.sent
@@ -606,33 +613,31 @@ failed l error state =
 
     else
         -- A refused move says why on the field it concerns: show that sentence.
-        ( { state | sent = Nothing, next = Nothing, error = Just (List.head (List.filter (not << String.isEmpty) (Dict.values error.fields)) |> Maybe.withDefault error.message) }
+        ( { state | sent = Nothing, next = Nothing, error = Just (List.head (List.filter (not << String.isEmpty) (Dict.values (KlarApi.fields error))) |> Maybe.withDefault (Api.message l error)) }
         , Refused.showError Focused
         , Refetch
         )
 
 
-settle : ((Remote a -> Remote a) -> State) -> Result Api.Failure a -> ( State, Cmd Msg, Out )
+settle : ((Remote a -> Remote a) -> State) -> Result Remote.Problem a -> ( State, Cmd Msg, Out )
 settle set result =
-    case result of
-        Ok value ->
-            ( set (\old -> Remote.settle old (Ok value)), Cmd.none, Stay )
-
+    ( set (\old -> Remote.settle old result)
+    , Cmd.none
+    , case result of
         Err error ->
-            ( set (\old -> Remote.settle old (Err error.problem)), Cmd.none, outOf error )
+            if KlarApi.sessionEnded error then
+                Expired
+
+            else
+                Stay
+
+        Ok _ ->
+            Stay
+    )
 
 
-outOf : Api.Failure -> Out
-outOf error =
-    if Remote.kind error.problem == Remote.unauthorized then
-        Expired
-
-    else
-        Stay
-
-
-save : Locale -> String -> Maybe Wanted -> Wanted -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
-save l seed old asked ticket state =
+save : Locale -> Maybe Wanted -> Wanted -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
+save l old asked ticket state =
     let
         wanted =
             if asked.status == "" then
@@ -641,35 +646,34 @@ save l seed old asked ticket state =
             else
                 asked
 
-        key =
-            seed ++ "-p" ++ String.fromInt (state.writes + 1)
-
         -- An undo asks for something else than the fields say: they follow, or the answer would
         -- take what they said for a later choice (`keepLater`).
-        shown =
+        ( shown, cmd ) =
             fill l wanted (chosenFollowers l state) ticket state
+                |> Api.write l
+                    { method = "PUT", url = "/api/tickets/" ++ String.fromInt ticket.id, body = Just (encode ticket wanted) }
+                    Api.detail
+                    (Saved old wanted)
     in
-    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False, before = ticket }, error = Nothing, writes = state.writes + 1 }
-    , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (encode ticket wanted) Api.detail (Saved old wanted)
-    , Stay
-    )
+    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False, before = ticket }, error = Nothing }, cmd, Stay )
 
 
 {-| `from` is the list the change was made from: a colleague's follower that is not in it stays.
 -}
-saveFollowers : Locale -> String -> { from : List Int, to : List Int } -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
-saveFollowers l seed list ticket state =
+saveFollowers : Locale -> { from : List Int, to : List Int } -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
+saveFollowers l list ticket state =
     let
-        key =
-            seed ++ "-p" ++ String.fromInt (state.writes + 1)
-
-        shown =
+        ( shown, cmd ) =
             fill l (chosen l state (wantedOf ticket)) list.to ticket state
+                |> Api.writeAnew l
+                    { method = "POST"
+                    , url = "/api/tickets/" ++ String.fromInt ticket.id ++ "/followers"
+                    , body = Just (E.object [ ( "userIds", E.list E.int list.to ), ( "from", E.list E.int list.from ) ])
+                    }
+                    Api.detail
+                    (FollowersSaved list)
     in
-    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = list.to, moved = False, before = ticket }, error = Nothing, writes = state.writes + 1 }
-    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticket.id ++ "/followers") (E.object [ ( "userIds", E.list E.int list.to ), ( "from", E.list E.int list.from ) ]) Api.detail (FollowersSaved list)
-    , Stay
-    )
+    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = list.to, moved = False, before = ticket }, error = Nothing }, cmd, Stay )
 
 
 

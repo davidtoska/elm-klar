@@ -1,4 +1,4 @@
-module Chrome exposing (Command(..), Env, Msg, State, announce, announceExcused, bell, caution, clearToasts, focusShell, forPerson, init, listen, overlays, saved, start, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, announce, announceExcused, bell, caution, clearToasts, focusShell, forPerson, init, listen, overlays, reset, saved, start, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -12,6 +12,7 @@ import Bell
 import Copy.Chrome as Copy
 import Html
 import Klar
+import Klar.Api as KlarApi
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Locale as Locale exposing (Locale)
@@ -28,13 +29,16 @@ import RouteTitle
 import Url.Builder
 
 
+{-| `writes` holds the `Idempotency-Key`s of the Undo; `keys` is the keyboard's.
+-}
 type alias State =
     { palette : CommandPalette.State
     , help : ShortcutHelp.State
     , toasts : Toast.State Msg
     , keys : Shortcut.State
     , hits : Remote (List SearchGroup)
-    , bell : Bell.State
+    , bell : Bell.Model
+    , writes : KlarApi.Keys
     }
 
 
@@ -45,7 +49,6 @@ type alias Env =
     , permissions : List String
     , guardian : Bool
     , route : Route
-    , keySeed : String
     }
 
 
@@ -57,13 +60,14 @@ type Command
     | Step Int
     | Changed
     | Undone
+    | Ended
 
 
 {-| The settings and permissions of the person, and the page they are on.
 -}
-forPerson : Settings -> String -> List String -> Route -> Env
-forPerson settings keySeed granted route =
-    { settings = settings, permissions = granted, guardian = List.member "portal.read" granted, route = route, keySeed = keySeed }
+forPerson : Settings -> List String -> Route -> Env
+forPerson settings granted route =
+    { settings = settings, permissions = granted, guardian = List.member "portal.read" granted, route = route }
 
 
 type Msg
@@ -77,22 +81,37 @@ type Msg
     | ToastMsg Toast.Msg
     | KeysMsg Shortcut.Msg
     | Focused
-    | GotHits String (Result Api.Failure (List SearchGroup))
+    | GotHits String (Result Remote.Problem (List SearchGroup))
     | RetryHits
     | BellMsg Bell.Msg
     | UndoExcuse Int
-    | GotUndo (Result Api.Failure Int)
+    | GotUndo (KlarApi.Reply Int)
     | FocusToasts
 
 
-init : State
-init =
+{-| The seed of the visit; the keys of the Undo and those of the bell are made from it.
+-}
+init : String -> State
+init seed =
+    from { writes = KlarApi.keys (seed ++ "-undo"), bell = Bell.init (KlarApi.keys (seed ++ "-bell")) }
+
+
+{-| The state for the next person. The keys go on where they were, so none is used again.
+-}
+reset : State -> State
+reset state =
+    from { writes = state.writes, bell = Bell.reset state.bell }
+
+
+from : { writes : KlarApi.Keys, bell : Bell.Model } -> State
+from kept =
     { palette = CommandPalette.init "palette"
     , help = ShortcutHelp.init "shortcut-help"
     , toasts = Toast.init "toasts"
     , keys = Shortcut.init
     , hits = Remote.NotAsked
-    , bell = Bell.init
+    , bell = kept.bell
+    , writes = kept.writes
     }
 
 
@@ -306,10 +325,10 @@ hasBell e =
 
 {-| The first read of the bell, when a member of staff has signed in.
 -}
-start : Env -> Cmd Msg
-start e =
+start : Env -> State -> Cmd Msg
+start e state =
     if hasBell e then
-        Cmd.map BellMsg (Bell.start e.settings)
+        Cmd.map BellMsg (Bell.start e.settings state.bell)
 
     else
         Cmd.none
@@ -365,7 +384,7 @@ canSearch env =
 
 searchHits : Env -> String -> Cmd Msg
 searchHits env typed =
-    Api.get (Locale.toCode (Settings.locale env.settings))
+    Api.get (Settings.locale env.settings)
         (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" typed ])
         Api.Catalogue.searchDecoder
         (GotHits typed)
@@ -427,18 +446,16 @@ update env msg state =
             ( { state | bell = next }
             , Cmd.map BellMsg cmd
             , case out of
-                Just Bell.Moved ->
+                Bell.Moved ->
                     Just Changed
 
-                Just (Bell.OpenLink path) ->
-                    case Route.fromPath path of
-                        Route.NotFound ->
-                            Nothing
+                Bell.Open route ->
+                    Just (Open route)
 
-                        route ->
-                            Just (Open route)
+                Bell.Ended ->
+                    Just Ended
 
-                Nothing ->
+                Bell.Stay ->
                     Nothing
             )
 
@@ -470,7 +487,7 @@ update env msg state =
                 ( state, Cmd.none, Nothing )
 
             else
-                ( { state | hits = Remote.fromResult (Result.mapError Api.toProblem result) }, Cmd.none, Nothing )
+                ( { state | hits = Remote.fromResult result }, Cmd.none, Nothing )
 
         RetryHits ->
             let
@@ -490,13 +507,17 @@ update env msg state =
             ( state, Cmd.map ToastMsg (Toast.focus state.toasts), Nothing )
 
         UndoExcuse batch ->
-            ( state
-            , Api.Views.revertExcuse ("toast-" ++ env.keySeed) (Locale.toCode (Settings.locale env.settings)) batch GotUndo
-            , Nothing
-            )
-
-        GotUndo result ->
             let
+                ( writes, sending ) =
+                    Api.Views.revertExcuse (Settings.locale env.settings) batch GotUndo state.writes
+            in
+            ( { state | writes = writes }, sending, Nothing )
+
+        GotUndo reply ->
+            let
+                ( writes, result ) =
+                    KlarApi.settle reply state.writes
+
                 locale =
                     Settings.locale env.settings
 
@@ -511,7 +532,19 @@ update env msg state =
                         )
                         state.toasts
             in
-            ( { state | toasts = toasts }, Cmd.map ToastMsg cmd, Just Undone )
+            ( { state | toasts = toasts, writes = writes }
+            , Cmd.map ToastMsg cmd
+            , case result of
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        Just Ended
+
+                    else
+                        Just Undone
+
+                Ok _ ->
+                    Just Undone
+            )
 
         ToastMsg inner ->
             let

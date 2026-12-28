@@ -19,7 +19,7 @@ outcome, and for a lead the start confirmation and the close dialog that asks wh
 The print page (`Page.Sprints.Print`) draws the same data as a document.
 -}
 
-import Api exposing (Failure, Page, Sprint)
+import Api exposing (Page, Sprint)
 import Api.Sprint as ApiSprint exposing (Item, Report)
 import Context exposing (Context)
 import Copy
@@ -30,6 +30,7 @@ import Copy.SprintReport as T
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.ConfirmDialog as ConfirmDialog
@@ -64,14 +65,14 @@ type alias Model =
     , planned : Remote (List Sprint)
     , target : Select.State Int
     , problem : Maybe String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     , generation : Int
     }
 
 
 type Msg
-    = ReportReply Int (Result Failure Report)
-    | PlannedReply Int (Result Failure (Page Sprint))
+    = ReportReply Int (Result Remote.Problem Report)
+    | PlannedReply Int (Result Remote.Problem (Page Sprint))
     | TableMsg Table.Msg
     | Retry
     | AskStart
@@ -81,7 +82,7 @@ type Msg
     | CloseModalMsg Modal.Msg
     | TargetMsg (Select.Msg Int)
     | ConfirmClose
-    | Done Int (Result Failure Sprint)
+    | Done Int (KlarApi.Reply Sprint)
     | PrintNow
 
 
@@ -113,7 +114,7 @@ start print ctx id =
         , planned = Remote.NotAsked
         , target = Select.init "sprint-report-target"
         , problem = Nothing
-        , keys = Api.newKeyBook (ctx.keySeed ++ "report-")
+        , keys = KlarApi.keys (ctx.keySeed ++ "report")
         , generation = 0
         }
 
@@ -137,11 +138,6 @@ load model =
     )
 
 
-expired : Failure -> Bool
-expired failure =
-    failure.status == 401
-
-
 update : Locale -> Msg -> Model -> Update
 update l msg model =
     case msg of
@@ -161,8 +157,8 @@ update l msg model =
                         , False
                         )
 
-                    Err failure ->
-                        ( { model | report = Remote.settle model.report (Err (Api.failureProblem failure)) }, Cmd.none, expired failure )
+                    Err problem ->
+                        ( { model | report = Remote.settle model.report (Err problem) }, Cmd.none, KlarApi.sessionEnded problem )
 
         PlannedReply generation result ->
             if generation /= model.generation then
@@ -173,8 +169,8 @@ update l msg model =
                     Ok page ->
                         ( { model | planned = Remote.Loaded page.items }, Cmd.none, False )
 
-                    Err failure ->
-                        ( { model | planned = Remote.Failed (Api.failureProblem failure) }, Cmd.none, expired failure )
+                    Err problem ->
+                        ( { model | planned = Remote.Failed problem }, Cmd.none, KlarApi.sessionEnded problem )
 
         TableMsg inner ->
             let
@@ -205,7 +201,7 @@ update l msg model =
             ( { model | startDialog = dialog }, Cmd.map StartDialogMsg cmd, False )
 
         ConfirmStart ->
-            lifecycle "start" (E.object []) { model | startDialog = ConfirmDialog.setBusy model.startDialog }
+            lifecycle "start" Nothing { model | startDialog = ConfirmDialog.setBusy model.startDialog }
 
         AskClose ->
             let
@@ -230,45 +226,51 @@ update l msg model =
 
         ConfirmClose ->
             lifecycle "close"
-                (E.object
-                    [ ( "moveOpenTo"
-                      , case Select.value model.target of
-                            Just id ->
-                                E.int id
+                (Just
+                    (E.object
+                        [ ( "moveOpenTo"
+                          , case Select.value model.target of
+                                Just id ->
+                                    E.int id
 
-                            Nothing ->
-                                E.null
-                      )
-                    ]
+                                Nothing ->
+                                    E.null
+                          )
+                        ]
+                    )
                 )
                 model
 
-        Done generation result ->
-            if generation /= model.generation then
-                ( model, Cmd.none, False )
+        Done generation reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply model
+            in
+            if generation /= settled.generation then
+                ( settled, Cmd.none, False )
 
             else
                 case result of
                     Ok _ ->
                         let
                             ( startClosed, startCmd ) =
-                                ConfirmDialog.close model.startDialog
+                                ConfirmDialog.close settled.startDialog
 
                             ( modal, modalCmd ) =
-                                Modal.close model.closeModal
+                                Modal.close settled.closeModal
 
                             ( loaded, cmd ) =
-                                load { model | startDialog = startClosed, closeModal = modal, problem = Nothing, keys = Api.keyDone model.keys }
+                                load { settled | startDialog = startClosed, closeModal = modal, problem = Nothing }
                         in
                         ( loaded, Cmd.batch [ cmd, Cmd.map StartDialogMsg startCmd, Cmd.map CloseModalMsg modalCmd ], False )
 
-                    Err failure ->
-                        ( { model
-                            | startDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.startDialog
-                            , problem = Just (Copy.Failure.withDetails l failure)
+                    Err problem ->
+                        ( { settled
+                            | startDialog = ConfirmDialog.setFailed problem settled.startDialog
+                            , problem = Just (Copy.Failure.withDetails l problem)
                           }
                         , Cmd.none
-                        , expired failure
+                        , KlarApi.sessionEnded problem
                         )
 
         PrintNow ->
@@ -276,19 +278,11 @@ update l msg model =
             ( model, Cmd.none, False )
 
 
-lifecycle : String -> E.Value -> Model -> Update
+lifecycle : String -> Maybe E.Value -> Model -> Update
 lifecycle action payload model =
-    let
-        path =
-            "sprints/" ++ String.fromInt model.id ++ "/" ++ action
-
-        ( key, keys ) =
-            Api.keyFor (E.object [ ( "path", E.string path ), ( "body", payload ) ]) model.keys
-    in
-    ( { model | keys = keys, problem = Nothing }
-    , Api.send { method = "POST", path = path, body = Just payload, key = Just key } Api.sprintDecoder (Done model.generation)
-    , False
-    )
+    { model | problem = Nothing }
+        |> Api.write { method = "POST", path = "sprints/" ++ String.fromInt model.id ++ "/" ++ action, body = payload } Api.sprintDecoder (Done model.generation)
+        |> (\( sent, cmd ) -> ( sent, cmd, False ))
 
 
 

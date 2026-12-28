@@ -6,7 +6,7 @@ Due tab and the Work orders tab (F27; the workshop and in-progress tiles open it
 "Book workshop" link that opens the work order form with the vehicle and the plan filled in.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Maintenance as Maintenance exposing (Plan, Tiles)
 import Api.WorkOrders as WorkOrders
 import Context exposing (Context)
@@ -59,9 +59,9 @@ type alias Model =
 
 
 type Msg
-    = GotTiles (Result Failure Tiles)
-    | GotPlans (Result Failure (List Plan))
-    | GotOrders ServerList.Request (Result Failure (Api.Paged WorkOrders.Row))
+    = GotTiles (Result Remote.Problem Tiles)
+    | GotPlans (Result Remote.Problem (List Plan))
+    | GotOrders ServerList.Request (Result Remote.Problem (Api.Paged WorkOrders.Row))
     | ShowOrders String
     | OrdersMsg (ServerList.Msg WorkOrders.Row)
     | Retry
@@ -137,7 +137,7 @@ load =
         ]
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotTiles (Err f) ->
@@ -147,11 +147,7 @@ failure msg =
             Just f
 
         GotOrders _ (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+            Just f
 
         DaysMsg inner ->
             Calendar.failure inner
@@ -164,10 +160,10 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
     case msg of
         GotTiles result ->
-            ( { model | tiles = Remote.settle model.tiles (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | tiles = Remote.settle model.tiles result }, Cmd.none )
 
         GotPlans result ->
-            ( { model | plans = Remote.settle model.plans (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | plans = Remote.settle model.plans result }, Cmd.none )
 
         GotOrders request result ->
             case Lists.answer request result of

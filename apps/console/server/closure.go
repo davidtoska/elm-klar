@@ -180,5 +180,8 @@ func extendTrials(c *Ctx) (any, error) {
 			results = append(results, map[string]any{"id": id, "ok": false, "code": code})
 		}
 	}
+	if done == 0 {
+		c.NoAudit()
+	}
 	return map[string]any{"results": results, "extended": done, "skipped": len(ids) - done, "total": len(ids)}, nil
 }

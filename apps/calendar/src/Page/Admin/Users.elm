@@ -5,11 +5,10 @@ role and account, a new person, another role or manager, leaving the company and
 server's own table of what each role may do.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Admin as Admin exposing (Access)
 import Api.EventEdit
 import Api.People as People exposing (Person)
-import Api.Write as Write
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy.Admin as Copy
@@ -18,6 +17,7 @@ import Copy.People
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.EmptyState as EmptyState
@@ -38,7 +38,6 @@ import Klar.Theme as Theme
 import Links
 import Page.Admin.UserDialogs as Dialogs
 import Route
-import WriteKey
 
 
 type alias Model =
@@ -49,16 +48,16 @@ type alias Model =
     , dialogs : Dialogs.Model
     , access : Remote Access
     , matrix : PermissionMatrix.State
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Person)
     | GotRows ServerList.Request (Result Problem (ServerList.Answer Person))
-    | GotDepartments (Result Failure (List String))
-    | GotSites (Result Failure (List { value : String, label : String }))
-    | GotAccess (Result Failure Access)
+    | GotDepartments (Result Problem (List String))
+    | GotSites (Result Problem (List { value : String, label : String }))
+    | GotAccess (Result Problem Access)
     | MatrixMsg PermissionMatrix.Msg
     | ReadAccess
     | Refresh
@@ -67,19 +66,19 @@ type Msg
     | Change Person
     | Leave Person
     | Reactivate Person
-    | Reactivated (Result Failure Person)
+    | Reactivated (KlarApi.Reply Person)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { list = (ServerList.init "users" []).state
     , departments = Remote.NotAsked
     , sites = Remote.NotAsked
     , query = ""
-    , dialogs = Dialogs.init
+    , dialogs = Dialogs.init seed
     , access = Remote.NotAsked
     , matrix = PermissionMatrix.init "role-access"
-    , keys = WriteKey.init "users-active"
+    , keys = KlarApi.keys (seed ++ "-users-active")
     }
 
 
@@ -183,10 +182,10 @@ update ctx key msg model =
             enter ctx key model.query { model | departments = Remote.Loaded (Result.withDefault [] result) } |> quiet
 
         GotSites result ->
-            ( { model | sites = Remote.settle model.sites (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | sites = Remote.settle model.sites result }, Cmd.none, [] )
 
         GotAccess result ->
-            ( { model | access = Remote.settle model.access (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | access = Remote.settle model.access result }, Cmd.none, [] )
 
         ReadAccess ->
             ( { model | access = Remote.refresh model.access }, Admin.access GotAccess, [] )
@@ -228,26 +227,28 @@ update ctx key msg model =
         Reactivate person ->
             let
                 ( keys, cmd ) =
-                    Write.send ctx.now Reactivated (Admin.change person [ ( "active", Encode.bool True ) ]) model.keys
+                    Api.write (Admin.change person [ ( "active", Encode.bool True ) ]) Reactivated model.keys
             in
             ( { model | keys = keys }, cmd, [] )
 
-        Reactivated (Ok person) ->
-            follow ctx key { model | keys = WriteKey.confirm model.keys } (ServerList.refresh model.list)
-                |> (\( m, c ) -> ( m, c, [ Notify Theme.Success (Copy.reactivated l person.name) ] ))
+        Reactivated reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok person ) ->
+                    follow ctx key { model | keys = keys } (ServerList.refresh model.list)
+                        |> (\( m, c ) -> ( m, c, [ Notify Theme.Success (Copy.reactivated l person.name) ] ))
 
-        Reactivated (Err failure) ->
-            follow ctx key model (ServerList.refresh model.list)
-                |> (\( m, c ) ->
-                        ( m
-                        , c
-                        , if failure.status == 401 then
-                            [ SessionLost ]
+                ( keys, Err failure ) ->
+                    follow ctx key { model | keys = keys } (ServerList.refresh model.list)
+                        |> (\( m, c ) ->
+                                ( m
+                                , c
+                                , if KlarApi.sessionEnded failure then
+                                    [ SessionLost ]
 
-                          else
-                            [ Notify Theme.Danger (Api.message l (Api.toProblem failure)) ]
-                        )
-                   )
+                                  else
+                                    [ Notify Theme.Danger (Api.message l failure) ]
+                                )
+                           )
 
 
 opener : Person -> Model -> String

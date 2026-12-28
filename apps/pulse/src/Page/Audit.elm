@@ -8,7 +8,9 @@ import Api
 import Api.Admin as Admin exposing (AuditRow)
 import Context exposing (Context, Out(..))
 import Copy.Admin as Copy
+import Copy.Trail as Trail
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
@@ -17,8 +19,10 @@ import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -39,7 +43,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg AuditRow)
-    | GotAudit ServerList.Request (Result Api.Failure (ServerList.Answer AuditRow))
+    | GotAudit ServerList.Request (Result Remote.Problem (ServerList.Answer AuditRow))
     | Open AuditRow
     | DrawerMsg Drawer.Msg
     | DiffMsg Diff.Msg
@@ -90,7 +94,7 @@ follow ctx model step =
 
 fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
-    Api.get (Settings.locale ctx.settings) (Api.listUrl "/audit" request) (Admin.answerDecoder Admin.auditDecoder) (GotAudit request)
+    Api.get (Settings.locale ctx.settings) (Api.listUrl "/audit" request) (KlarApi.pageDecoder Admin.auditDecoder) (GotAudit request)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -100,11 +104,11 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         GotAudit request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotAudit request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -114,7 +118,7 @@ update ctx msg model =
                 ( drawer, cmd ) =
                     Drawer.open "" model.drawer
             in
-            ( { model | drawer = drawer, shown = Just ( row, diffOf row ) }, Cmd.map DrawerMsg cmd, [] )
+            ( { model | drawer = drawer, shown = Just ( row, diffOf (Settings.locale ctx.settings) row ) }, Cmd.map DrawerMsg cmd, [] )
 
         DrawerMsg inner ->
             let
@@ -131,9 +135,9 @@ update ctx msg model =
             ( { model | diffState = state }, Cmd.map DiffMsg cmd, [] )
 
 
-diffOf : AuditRow -> Diff.Diff
-diffOf row =
-    Diff.fields (List.map (\c -> { label = c.field, before = c.from, after = c.to }) row.changes)
+diffOf : Locale -> AuditRow -> Diff.Diff
+diffOf l row =
+    Diff.fields (List.map (\c -> Trail.change l { entity = row.entity, field = c.field, from = c.from, to = c.to }) row.changes)
 
 
 fields : Context -> List (Rule.Field AuditRow)
@@ -157,7 +161,7 @@ fields ctx =
 -}
 entities : List String
 entities =
-    [ "actionItem", "alert", "alertRule", "dashboard", "deploy", "episode", "error", "incident", "log", "policy", "savedView", "schedule", "service", "silence", "simulator", "slo", "statusPage", "status_post", "team", "user" ]
+    [ "actionItem", "alert", "alertRule", "dashboard", "deploy", "episode", "error", "incident", "log", "policy", "preferences", "savedView", "savedViews", "schedule", "service", "silence", "simulator", "slo", "statusPage", "status_post", "team", "user" ]
 
 
 columns : Context -> List (Table.Column AuditRow Msg)
@@ -173,7 +177,7 @@ columns ctx =
     , Table.text (id "user") (Copy.personColumn l) .userName [ Table.width 160 ]
     , Table.text (id "action") (Copy.actionColumn l) (.action >> Copy.actionName l) [ Table.width 170 ]
     , Table.text (id "entity") (Copy.recordColumn l) (\row -> String.trim (Copy.entityName l row.entity ++ " " ++ row.entityId)) [ Table.width 170 ]
-    , Table.text (id "summary") (Copy.summaryColumn l) .summary [ Table.minWidth 220, Table.unsortable ]
+    , Table.text (id "summary") (Copy.summaryColumn l) (.summary >> Trail.summary l) [ Table.minWidth 220, Table.unsortable ]
     ]
 
 
@@ -186,7 +190,7 @@ view ctx model =
         csv =
             case model.last of
                 Just request ->
-                    Api.listUrl "/audit/export.csv" { request | offset = 0 }
+                    Api.listUrl "/audit/export.csv" request
 
                 Nothing ->
                     "/audit/export.csv"
@@ -206,7 +210,7 @@ view ctx model =
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns ctx)
                 , Table.rowId Ids.int .id
-                , Table.rowLabel .summary
+                , Table.rowLabel (.summary >> Trail.summary l)
                 , Table.ariaLabel (Copy.auditAria l)
                 , Table.searchable
                 , Table.searchPlaceholder (Copy.searchPlaceholder l)
@@ -236,7 +240,7 @@ sideDrawer ctx model =
             Drawer.view DrawerMsg
                 [ Drawer.subtitle (Ui.timeText ctx.settings row.at), Drawer.medium, Drawer.settings ctx.settings ]
                 model.drawer
-                row.summary
+                (Trail.summary l row.summary)
                 [ Layout.stack [ Layout.gap 3 ]
                     [ DescriptionList.view [ DescriptionList.settings ctx.settings ]
                         [ DescriptionList.text (Copy.personColumn l) row.userName

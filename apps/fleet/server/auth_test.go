@@ -144,7 +144,7 @@ func TestSessionIsHashedStrictAndCarriesWhatTheClientNeeds(t *testing.T) {
 	if num(s.body["now"]) != testNow.UnixMilli() {
 		t.Fatalf("now %v", s.body["now"])
 	}
-	if s.body["preferences"] == nil {
+	if _, ok := s.body["preferences"]; !ok { // null: she never chose, and the browser's choice stays
 		t.Fatal("preferences missing")
 	}
 	// Ola is a driver of driver 1.
@@ -253,6 +253,9 @@ func TestPreferences(t *testing.T) {
 	t.Parallel()
 	app := newServer(t)
 	c := app.withRole("viewer") // any signed-in user, even a read-only one
+	if s := c.get("/api/session"); s.body["preferences"] != nil {
+		t.Fatalf("a person who never chose has %v", s.body["preferences"])
+	}
 	good := map[string]string{"locale": "nb", "mode": "dark", "density": "compact"}
 	expect(t, c.write("PUT", "/api/preferences", good), 200)
 	s := c.get("/api/session")

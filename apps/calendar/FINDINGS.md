@@ -413,6 +413,35 @@ New for the library:
 
 The gaps that are still worked around in the code are in the last section of this file.
 
+## The shared core of the client (27 Dec 2026)
+
+The sending of requests and the reading of answers moved to `Klar.Api`; `src/WriteKey.elm` and `src/Api/Write.elm` are gone, and
+`src/Transport.elm` is the only module that knows `elm/http`. What the app did wrong before, and does right now:
+
+- **A draft that one person left reached the next one in the same tab.** After a session that ended, whoever signed in found the open
+  editor, the dialogs and the pages of the person before. The same person still finds them; anybody else starts from empty pages.
+- **A late answer counted for the person who came after.** The events, views or calendars one person asked for could be shown to the next, a late
+  401 or a late answer to the sign-out ended the new session. Every command carries a mark of the person and the sign-in (`Main.late`).
+- **The saved views could be emptied.** A view saved before the stored ones had come, or after they could not be read, replaced the whole list
+  with one. The popover has "Try again" now, and shows what is kept when a save is refused.
+- **A question asked again could be answered with an old answer.** After a lost answer the key of a delete, a booking or a delegate was kept by what was sent, so
+  the same thing wished for a second time could be told "done" from the first. A dialog has new keys each time it opens,
+  and days away have new keys once a stretch has been ended.
+- Every page and dialog counts its keys from a word of its own. Three pages move events and two save working hours: with one word between them, the first
+  save on the second page was refused as another write with a known key. `tests/KeysTest.elm` lists them all: a new `Keys` is added there.
+- The twenty-fifth Google calendar, chosen again after a lost answer, was refused because the account was full.
+- **A page could wait for ever** when its answer came while the sign-in page was shown: it was dropped. The page behind takes it now.
+- The same choice, views, read notification, check-in or answer to an invitation sent twice is one row in the log, and the organiser is told
+  once (`server/pressed_twice_test.go`). A role that is so already is answered with yes, not with "Employee changed".
+- **A save answered after its form was left** marked the next form as saved and went to the page of the first, so what was typed was lost without
+  a question. The form on the screen stays as it is, and a toast says how the save went (`Main.answered`, `Page/Left.elm`, `browser.test.mjs`).
+- **A sign-out that failed looked like one that was done**, while the session lived on. The page stays and says that the person is still signed in
+  (`browser.test.mjs`).
+- A notification that could not be marked as read was unread again without a word. A toast says why (`browser-live.test.mjs`).
+
+The quick dialog still creates through the Google-shaped route, which has its own memory of keys, by
+person and address. It does not compare the body, so the client must give a changed request a new key (`Klar.Api.write` does).
+
 ## K1, moving to klar-go: what stands in the way (24 Dec 2026)
 
 Tried on 25 Dec 2026: most of this list has fallen, and other things were found. The answer for each is in

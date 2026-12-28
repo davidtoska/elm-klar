@@ -6,7 +6,7 @@ Approving, sending back and withdrawing are the server's actions. Each category 
 so typed prices stay while another category is looked at.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Pricing as Pricing exposing (Line, PriceChange)
 import Api.Records exposing (Action, Outcome)
 import Api.Sourcing exposing (money)
@@ -20,6 +20,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -48,6 +49,7 @@ import Page.Approval as Approval
 import Page.Customer
 import Route
 import Ui
+import Wish exposing (Wish)
 
 
 type alias Row =
@@ -67,7 +69,7 @@ type alias Model =
     , tabs : Tabs.State String
     , sheets : Dict String Sheet
     , saving : Bool
-    , sequence : Int
+    , wish : Wish
     , review : Remote (List Line)
     , reviewTable : Table.State String
     , modal : Modal.State
@@ -79,26 +81,26 @@ type alias Model =
 type Msg
     = TabsMsg (Tabs.Msg String)
     | GridMsg String Grid.Msg
-    | PricesCame String (Result Failure (List Line))
-    | ReviewCame (Result Failure (List Line))
+    | PricesCame String (Result Remote.Problem (List Line))
+    | ReviewCame (Result Remote.Problem (List Line))
     | ReviewMsg Table.Msg
     | Retry
     | Save
-    | Saved String (List ( String, Int )) (Result Failure Outcome)
+    | Saved String (List ( String, Int )) (Result Remote.Problem Outcome)
     | FocusCell String
     | OpenAdjust
     | AdjustMsg Form.Msg
     | ModalMsg Modal.Msg
     | CloseAdjust
     | Apply
-    | Applied (Result Failure Outcome)
+    | Applied (Result Remote.Problem Outcome)
     | NoOp
 
 
 type Out
     = Stay
     | Reload
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =
@@ -115,7 +117,7 @@ init =
     , tabs = Tabs.init "price-categories" ""
     , sheets = Dict.empty
     , saving = False
-    , sequence = 0
+    , wish = Wish.first
     , review = Remote.NotAsked
     , reviewTable = Table.init "price-review-table"
     , modal = Modal.init "price-adjust"
@@ -124,11 +126,11 @@ init =
     }
 
 
-{-| The page is left: as new, but the sequence goes on, so no command id is used twice.
+{-| The page is left: as new, but the wish goes on, so no command id is used twice.
 -}
 leave : Model -> Model
 leave model =
-    { init | sequence = model.sequence + 1 }
+    { init | wish = Wish.next model.wish }
 
 
 {-| The change of the page came, new or changed: its open category and its review are read again.
@@ -141,7 +143,7 @@ loaded env change old =
                 old
 
             else
-                { init | sequence = old.sequence }
+                { init | wish = old.wish }
 
         model =
             { kept
@@ -291,16 +293,8 @@ update ctx env change msg model =
         stay next =
             ( next, Cmd.none, Stay )
 
-        send action fields toMsg =
-            Pricing.send env.scope { key = String.join "-" [ env.keySeed, "price", String.fromInt model.sequence ], id = change.id, revision = change.revision, action = action, fields = fields } toMsg
-
-        -- A lost answer keeps the command id, so a second press sends the same command.
-        next_ failure =
-            if failure.status == 0 then
-                model.sequence
-
-            else
-                model.sequence + 1
+        send revision action fields toMsg =
+            Pricing.send env.scope { key = String.join "-" [ env.keySeed, "price", Wish.number model.wish ], id = change.id, revision = revision, action = action, fields = fields } toMsg
     in
     case msg of
         TabsMsg inner ->
@@ -334,10 +328,10 @@ update ctx env change msg model =
                     stay (put of_ { its | rows = Remote.Loaded (List.map rowOf lines) } model)
 
                 Err failure ->
-                    ( put of_ { its | rows = Remote.settle its.rows (Err (Api.failureProblem failure)) } model, Cmd.none, signedOut failure )
+                    ( put of_ { its | rows = Remote.settle its.rows (Err failure) } model, Cmd.none, signedOut failure )
 
         ReviewCame result ->
-            ( { model | review = Remote.settle model.review (Result.mapError Api.failureProblem result) }
+            ( { model | review = Remote.settle model.review result }
             , Cmd.none
             , case result of
                 Err failure ->
@@ -363,7 +357,7 @@ update ctx env change msg model =
 
             else
                 ( put category { sheet | notice = Nothing, problems = [] } { model | saving = True }
-                , send "set-prices" [ ( "lines", E.encode 0 (E.list (\( id, price ) -> E.object [ ( "product", E.string id ), ( "price", E.int price ) ]) sent) ) ] (Saved category sent)
+                , send change.revision "set-prices" [ ( "lines", E.encode 0 (E.list (\( id, price ) -> E.object [ ( "product", E.string id ), ( "price", E.int price ) ]) sent) ) ] (Saved category sent)
                 , Stay
                 )
 
@@ -378,7 +372,7 @@ update ctx env change msg model =
                 written =
                     { its | rows = Remote.map (List.map (\r -> { r | next = Dict.get r.line.product prices |> Maybe.map Just |> Maybe.withDefault r.next })) its.rows, problems = [], notice = Nothing }
             in
-            ( put of_ { written | grid = Grid.accept (attributes change.currency ctx.locale written) its.grid } { model | saving = False, sequence = model.sequence + 1 }, Cmd.none, Reload )
+            ( put of_ { written | grid = Grid.accept (attributes change.currency ctx.locale written) its.grid } { model | saving = False, wish = Wish.next model.wish }, Cmd.none, Reload )
 
         Saved of_ sent (Err failure) ->
             let
@@ -392,7 +386,7 @@ update ctx env change msg model =
                     Remote.toMaybe its.rows |> Maybe.withDefault []
 
                 found =
-                    List.indexedMap (\i ( id, price ) -> ( id, price, List.filterMap (\name -> Dict.get ("lines." ++ String.fromInt (i + 1) ++ "." ++ name) failure.fields) [ "price", "product" ] )) sent
+                    List.indexedMap (\i ( id, price ) -> ( id, price, List.filterMap (\name -> Dict.get ("lines." ++ String.fromInt (i + 1) ++ "." ++ name) (KlarApi.fields failure)) [ "price", "product" ] )) sent
                         |> List.filterMap
                             (\( id, price, messages ) ->
                                 Maybe.map2 (\r message -> { row = { r | next = Just price }, column = nextColumn, problem = message })
@@ -409,7 +403,7 @@ update ctx env change msg model =
                     , notice = Just (Api.message ctx.locale failure)
                     , problems = List.map (\p -> { field = Grid.cellId Ids.string grid p.row.line.product nextColumn, product = p.row.line.product, message = T.lineProblem ctx.locale (p.row.line.sku ++ " " ++ p.row.line.title) p.problem }) found
                 }
-                { model | saving = False, sequence = next_ failure }
+                { model | saving = False, wish = Wish.settle (Err failure) model.wish }
             , if List.isEmpty found then
                 Cmd.none
 
@@ -427,7 +421,7 @@ update ctx env change msg model =
                     ( model, Klar.focus id NoOp, Stay )
 
         OpenAdjust ->
-            Modal.open "price-adjust-open" model.modal |> (\( modal, cmd ) -> ( { model | modal = modal, adjust = Form.init AdjustForm.form, pending = Nothing }, Cmd.map ModalMsg cmd, Stay ))
+            Modal.open "price-adjust-open" model.modal |> (\( modal, cmd ) -> ( { model | modal = modal, adjust = Form.init AdjustForm.form, pending = Nothing, wish = Wish.next model.wish }, Cmd.map ModalMsg cmd, Stay ))
 
         ModalMsg inner ->
             Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, Stay ))
@@ -442,11 +436,15 @@ update ctx env change msg model =
             let
                 attempt =
                     Form.submit ctx.locale AdjustForm.form model.adjust
+
+                -- An adjustment on top of an adjustment is another price, so the revision of the first press counts.
+                ( wish, press ) =
+                    Wish.begin change.id change.revision model.wish
             in
-            ( { model | adjust = attempt.state, pending = attempt.request |> Maybe.map .ticket |> Maybe.map Just |> Maybe.withDefault model.pending }
+            ( { model | adjust = attempt.state, wish = wish, pending = attempt.request |> Maybe.map .ticket |> Maybe.map Just |> Maybe.withDefault model.pending }
             , Cmd.batch
                 [ Cmd.map AdjustMsg attempt.cmd
-                , attempt.request |> Maybe.map (\r -> send "adjust" (AdjustForm.commandFields category r.values) Applied) |> Maybe.withDefault Cmd.none
+                , attempt.request |> Maybe.map (\r -> send press.revision "adjust" (AdjustForm.commandFields category r.values) Applied) |> Maybe.withDefault Cmd.none
                 ]
             , Stay
             )
@@ -467,10 +465,10 @@ update ctx env change msg model =
                                 ( modal, closing ) =
                                     Modal.close model.modal
                             in
-                            ( { model | adjust = form, pending = Nothing, modal = modal, sequence = model.sequence + 1 }, Cmd.batch [ Cmd.map AdjustMsg cmd, Cmd.map ModalMsg closing ], Reload )
+                            ( { model | adjust = form, pending = Nothing, modal = modal, wish = Wish.next model.wish }, Cmd.batch [ Cmd.map AdjustMsg cmd, Cmd.map ModalMsg closing ], Reload )
 
                         Err failure ->
-                            ( { model | adjust = form, pending = Nothing, sequence = next_ failure }, Cmd.map AdjustMsg cmd, signedOut failure )
+                            ( { model | adjust = form, pending = Nothing, wish = Wish.settle (Err failure) model.wish }, Cmd.map AdjustMsg cmd, signedOut failure )
 
         NoOp ->
             stay model
@@ -490,9 +488,9 @@ rowOf line =
     }
 
 
-signedOut : Failure -> Out
+signedOut : Remote.Problem -> Out
 signedOut failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         SignedOut failure
 
     else

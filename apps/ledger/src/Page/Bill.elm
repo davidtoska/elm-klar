@@ -18,6 +18,7 @@ import Html.Attributes as Attributes
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
@@ -49,7 +50,8 @@ import Ui exposing (Effect(..))
 type alias Model =
     { id : Int
     , bill : Remote Bill
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     , failure : Maybe String
 
     -- a step was just taken here: the page says so, and the notice has the focus, as the button
@@ -74,11 +76,11 @@ type Asking
 
 
 type Msg
-    = Got (Result Api.Failure Bill)
+    = Got (Result Remote.Problem Bill)
     | NoOp
     | Reload
     | Act String
-    | Done (Result Api.Failure Bill)
+    | Done (KlarApi.Reply Bill)
     | TableMsg Table.Msg
     | PaymentsMsg Table.Msg
     | OpenPay
@@ -88,14 +90,15 @@ type Msg
     | Confirm
     | Cancel
     | DialogMsg ConfirmDialog.Msg
-    | Answered (Result Api.Failure Bill)
+    | Answered (KlarApi.Reply Bill)
 
 
 init : String -> Int -> ( Model, Cmd Msg )
 init seed id =
     ( { id = id
       , bill = Remote.NotAsked |> Remote.refresh
-      , keys = Api.initKeys (seed ++ "-bill")
+      , keys = KlarApi.keys (seed ++ "-bill")
+      , openings = KlarApi.keys (seed ++ "-bill")
       , failure = Nothing
       , stepped = False
       , acting = Nothing
@@ -116,22 +119,13 @@ load id =
     Ui.get ("/api/bills/" ++ String.fromInt id) Api.Bills.billDecoder Got
 
 
-post : Settings -> Model -> String -> Encode.Value -> (Result Api.Failure Bill -> Msg) -> ( Api.Keys, Cmd Msg )
+post : Settings -> Model -> String -> Encode.Value -> (KlarApi.Reply Bill -> Msg) -> ( KlarApi.Keys, Cmd Msg )
 post settings model action body toMsg =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    ( keys
-    , Api.requestIn (Settings.locale settings)
-        { method = "POST"
-        , path = "/api/bills/" ++ String.fromInt model.id ++ "/" ++ action
-        , key = key
-        , body = Just body
-        , decoder = Api.Bills.billDecoder
-        , toMsg = toMsg
-        }
-    )
+    Ui.write (Settings.locale settings)
+        { method = "POST", url = "/api/bills/" ++ String.fromInt model.id ++ "/" ++ action, body = Just body }
+        Api.Bills.billDecoder
+        toMsg
+        model.keys
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -148,20 +142,25 @@ update settings msg model =
             ( { model | bill = Remote.refresh model.bill, failure = Nothing }, load model.id, NoEffect )
 
         Act action ->
+            -- without a dialog a press is told from the one before by the bill as the person saw it: every step
+            -- of the approval raises the revision, and the page reads the bill again after an answer that failed
             if model.acting /= Nothing then
                 ( model, Cmd.none, NoEffect )
 
             else
                 let
                     ( keys, cmd ) =
-                        post settings model action (Encode.object []) Done
+                        post settings model action (Encode.object [ ( "revision", Encode.int (Remote.toMaybe model.bill |> Maybe.map .revision |> Maybe.withDefault 0) ) ]) Done
                 in
                 ( { model | keys = keys, failure = Nothing, stepped = False, acting = Just action }, cmd, NoEffect )
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, acting = Nothing }
+                    { model | keys = keys, acting = Nothing }
             in
             case result of
                 Ok bill ->
@@ -217,10 +216,13 @@ update settings msg model =
 
         Ask asking ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     ConfirmDialog.open (buttonId asking) (ConfirmDialog.clearFailure model.dialog)
             in
-            ( { model | dialog = dialog, asking = asking, text = "", fieldError = Nothing, failure = Nothing, stepped = False }, Cmd.map DialogMsg cmd, NoEffect )
+            ( { model | dialog = dialog, asking = asking, keys = keys, openings = openings, text = "", fieldError = Nothing, failure = Nothing, stepped = False }, Cmd.map DialogMsg cmd, NoEffect )
 
         TextChanged text ->
             ( { model | text = text, fieldError = Nothing }, Cmd.none, NoEffect )
@@ -258,10 +260,13 @@ update settings msg model =
                 in
                 ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog, fieldError = Nothing }, cmd, NoEffect )
 
-        Answered result ->
+        Answered reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok bill ->
@@ -273,7 +278,7 @@ update settings msg model =
 
                 Err failure ->
                     ( { settled
-                        | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog
+                        | dialog = ConfirmDialog.setFailed failure model.dialog
                         , fieldError =
                             case Api.fieldMessage "comment" failure of
                                 Just message ->

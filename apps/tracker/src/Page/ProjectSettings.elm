@@ -13,16 +13,16 @@ form with archive, the members with their rules, and the labels. Leads reach the
 projects only; anyone else gets the No access page.
 -}
 
-import Api exposing (Failure, Label, ProjectDetail)
+import Api exposing (Label, ProjectDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Failure
 import Copy.ProjectPages as T
-import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.ConflictResolver as ConflictResolver
 import Klar.EmptyState as EmptyState
@@ -61,7 +61,7 @@ init ctx key tab draft =
         , base = Nothing
         , conflict = Nothing
         , resolver = ConflictResolver.init "project-conflict"
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = KlarApi.keys (ctx.keySeed ++ "project")
         , archiveDialog = ConfirmDialog.init "project-archive-dialog"
         , unassignDialog = ConfirmDialog.init "project-unassign-dialog"
         , pendingMembers = []
@@ -125,11 +125,11 @@ update ctx msg model =
             in
             ( { model | detail = Remote.settle model.detail (Ok detail), base = Just base, form = state, draft = Nothing }, Cmd.none, Nothing )
 
-        GotDetail (Err failure) ->
-            ( { model | detail = Remote.settle model.detail (Err (Api.failureProblem failure)) }, Cmd.none, expired failure )
+        GotDetail (Err problem) ->
+            ( { model | detail = Remote.settle model.detail (Err problem) }, Cmd.none, expired problem )
 
         GotUsers result ->
-            ( { model | users = Remote.settle model.users (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+            ( { model | users = Remote.settle model.users result }, Cmd.none, Nothing )
 
         FormMsg inner ->
             let
@@ -146,67 +146,32 @@ update ctx msg model =
             case ( attempt.request, model.base ) of
                 ( Just request, Just base ) ->
                     let
-                        body =
-                            encode base model.form request.values
-
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                        -- The body names the values that were there before, and the change ends them: a write of its own.
+                        ( sent, write ) =
+                            Api.write { method = "PUT", path = "projects/" ++ model.key, body = Just (encode base model.form request.values) }
+                                Api.projectDetailDecoder
+                                (Replied request.ticket)
+                                { model | form = attempt.state }
                     in
-                    ( { model | form = attempt.state, keys = keys }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.send { method = "PUT", path = "projects/" ++ model.key, body = Just body, key = Just key } Api.projectDetailDecoder (Replied request.ticket)
-                        ]
-                    , Nothing
-                    )
+                    ( sent, Cmd.batch [ Cmd.map FormMsg attempt.cmd, write ], Nothing )
 
                 _ ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
-        Replied ticket (Ok detail) ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket (Ok (Copy.saved l)) form model.form
-            in
-            ( { model | form = fill detail state, base = Just (General.baseOf detail), detail = Remote.settle model.detail (Ok detail), keys = Api.keyDone model.keys }
-            , Cmd.map FormMsg cmd
-            , Just (Event.Told (T.saved l))
-            )
-
-        Replied ticket (Err failure) ->
-            let
-                error =
-                    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-                        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
-
-                    else
-                        Submission.Failed (Api.failureProblem failure)
-
-                ( state, cmd ) =
-                    Form.finish ticket (Err error) form model.form
-
-                current =
-                    if failure.code == "conflict" then
-                        Remote.extension "current" Api.projectDetailDecoder (Api.toProblem failure)
-
-                    else
-                        Nothing
-            in
-            case ( current, model.base ) of
-                ( Just theirs, Just before ) ->
+        Replied ticket reply ->
+            case Api.settle reply model of
+                ( settled, Ok detail ) ->
                     let
-                        ( base, rebased ) =
-                            General.rebase before theirs state
+                        ( state, cmd ) =
+                            Form.finish ticket (Ok (Copy.saved l)) form settled.form
                     in
-                    ( { model | form = rebased, base = Just base, detail = Remote.settle model.detail (Ok theirs), conflict = Just theirs, resolver = ConflictResolver.reset model.resolver }
-                    , Cmd.none
-                    , Nothing
+                    ( { settled | form = fill detail state, base = Just (General.baseOf detail), detail = Remote.settle settled.detail (Ok detail) }
+                    , Cmd.map FormMsg cmd
+                    , Just (Event.Told (T.saved l))
                     )
-                        -- The form went away with its Save button.
-                        |> focusing "project-conflict"
 
-                _ ->
-                    ( { model | form = state }, Cmd.map FormMsg cmd, expired failure )
+                ( settled, Err problem ) ->
+                    notSaved ticket problem settled
 
         ResolverMsg inner ->
             let
@@ -256,36 +221,38 @@ update ctx msg model =
         Unarchive ->
             setArchived model False
 
-        Archived (Ok detail) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.archiveDialog
-            in
-            ( { model | archiveDialog = dialog, detail = Remote.settle model.detail (Ok detail) }
-            , Cmd.map ArchiveDialogMsg cmd
-            , Just
-                (Event.Told
-                    (if detail.project.archived then
-                        T.archivedDone l
+        Archived reply ->
+            case Api.settle reply model of
+                ( settled, Ok detail ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close settled.archiveDialog
+                    in
+                    ( { settled | archiveDialog = dialog, detail = Remote.settle settled.detail (Ok detail) }
+                    , Cmd.map ArchiveDialogMsg cmd
+                    , Just
+                        (Event.Told
+                            (if detail.project.archived then
+                                T.archivedDone l
 
-                     else
-                        T.unarchivedDone l
+                             else
+                                T.unarchivedDone l
+                            )
+                        )
                     )
-                )
-            )
-                |> focusing
-                    (if detail.project.archived then
-                        "project-unarchive"
+                        |> focusing
+                            (if detail.project.archived then
+                                "project-unarchive"
 
-                     else
-                        "project-archive"
+                             else
+                                "project-archive"
+                            )
+
+                ( settled, Err problem ) ->
+                    ( { settled | archiveDialog = ConfirmDialog.setFailed problem settled.archiveDialog }
+                    , Cmd.none
+                    , expired problem
                     )
-
-        Archived (Err failure) ->
-            ( { model | archiveDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.archiveDialog }
-            , Cmd.none
-            , expired failure
-            )
 
         AddMemberMsg inner ->
             let
@@ -316,36 +283,38 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        MembersReplied (Ok detail) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.unassignDialog
-            in
-            ( { model | detail = Remote.settle model.detail (Ok detail), unassignDialog = dialog, pendingMembers = [] }
-            , Cmd.map UnassignDialogMsg cmd
-            , Just (Event.Told (T.membersSaved l))
-            )
-                |> (case removedMember model (List.map .id detail.members) of
-                        Just id ->
-                            focusing (besideMember id model)
+        MembersReplied reply ->
+            case Api.settle reply model of
+                ( settled, Ok detail ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close settled.unassignDialog
+                    in
+                    ( { settled | detail = Remote.settle settled.detail (Ok detail), unassignDialog = dialog, pendingMembers = [] }
+                    , Cmd.map UnassignDialogMsg cmd
+                    , Just (Event.Told (T.membersSaved l))
+                    )
+                        |> (case removedMember model (List.map .id detail.members) of
+                                Just id ->
+                                    focusing (besideMember id model)
 
-                        Nothing ->
-                            identity
-                   )
+                                Nothing ->
+                                    identity
+                           )
 
-        MembersReplied (Err failure) ->
-            if failure.code == "memberHasIssues" then
-                let
-                    ( dialog, cmd ) =
-                        ConfirmDialog.open (removedMember model model.pendingMembers |> Maybe.map View.removeMemberId |> Maybe.withDefault "member-add") model.unassignDialog
-                in
-                ( { model | unassignDialog = dialog }, Cmd.map UnassignDialogMsg cmd, Nothing )
+                ( settled, Err problem ) ->
+                    if KlarApi.code problem == "memberHasIssues" then
+                        let
+                            ( dialog, cmd ) =
+                                ConfirmDialog.open (removedMember settled settled.pendingMembers |> Maybe.map View.removeMemberId |> Maybe.withDefault "member-add") settled.unassignDialog
+                        in
+                        ( { settled | unassignDialog = dialog }, Cmd.map UnassignDialogMsg cmd, Nothing )
 
-            else
-                ( { model | problem = Just (Copy.Failure.message l failure), unassignDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.unassignDialog }
-                , Cmd.none
-                , expired failure
-                )
+                    else
+                        ( { settled | problem = Just (Copy.Failure.message l problem), unassignDialog = ConfirmDialog.setFailed problem settled.unassignDialog }
+                        , Cmd.none
+                        , expired problem
+                        )
 
         UnassignDialogMsg inner ->
             let
@@ -371,14 +340,10 @@ update ctx msg model =
             let
                 body =
                     E.object [ ( "name", E.string (String.trim model.newLabel) ), ( "color", E.string (Maybe.withDefault "#2f6fdd" (Select.value model.newColor)) ) ]
-
-                ( key, keys ) =
-                    Api.keyFor body model.keys
             in
-            ( { model | keys = keys, problem = Nothing }
-            , Api.send { method = "POST", path = "projects/" ++ model.key ++ "/labels", body = Just body, key = Just key } (D.succeed ()) (LabelChanged "label-name")
-            , Nothing
-            )
+            { model | problem = Nothing }
+                |> Api.write { method = "POST", path = "projects/" ++ model.key ++ "/labels", body = Just body } (D.succeed ()) (LabelChanged "label-name")
+                |> withoutEvent
 
         RenameStart label ->
             ( { model | renaming = Just ( label.id, label.name ) }, Cmd.none, Nothing )
@@ -394,17 +359,12 @@ update ctx msg model =
         RenameSave ->
             case model.renaming of
                 Just ( id, name ) ->
-                    let
-                        body =
-                            E.object [ ( "name", E.string (String.trim name) ) ]
-
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
-                    in
-                    ( { model | keys = keys, problem = Nothing }
-                    , Api.send { method = "PATCH", path = "labels/" ++ String.fromInt id, body = Just body, key = Just key } (D.succeed ()) (LabelChanged (View.renameLabelId id))
-                    , Nothing
-                    )
+                    { model | problem = Nothing }
+                        |> Api.writeAnew
+                            { method = "PATCH", path = "labels/" ++ String.fromInt id, body = Just (E.object [ ( "name", E.string (String.trim name) ) ]) }
+                            (D.succeed ())
+                            (LabelChanged (View.renameLabelId id))
+                        |> withoutEvent
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
@@ -426,40 +386,72 @@ update ctx msg model =
         ConfirmDelete ->
             case model.deleting of
                 Just label ->
-                    let
-                        path =
-                            "labels/" ++ String.fromInt label.id ++ "?force=1"
-
-                        ( key, keys ) =
-                            Api.keyFor (E.string path) model.keys
-                    in
-                    ( { model | deleteDialog = ConfirmDialog.setBusy model.deleteDialog, keys = keys }
-                    , Api.send { method = "DELETE", path = path, body = Nothing, key = Just key } (D.succeed ()) (LabelChanged (besideLabel label.id model))
-                    , Nothing
-                    )
+                    { model | deleteDialog = ConfirmDialog.setBusy model.deleteDialog }
+                        |> Api.write { method = "DELETE", path = "labels/" ++ String.fromInt label.id ++ "?force=1", body = Nothing } (D.succeed ()) (LabelChanged (besideLabel label.id model))
+                        |> withoutEvent
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        LabelChanged focus (Ok ()) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.deleteDialog
+        LabelChanged focus reply ->
+            case Api.settle reply model of
+                ( settled, Ok () ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close settled.deleteDialog
 
-                ( reloaded, loadCmd ) =
-                    load { model | deleteDialog = dialog, renaming = Nothing, newLabel = "", keys = Api.keyDone model.keys }
-            in
-            ( reloaded, Cmd.batch [ Cmd.map DeleteDialogMsg cmd, loadCmd ], Just (Event.Told (T.labelsSaved l)) )
-                |> focusing focus
+                        ( reloaded, loadCmd ) =
+                            load { settled | deleteDialog = dialog, renaming = Nothing, newLabel = "" }
+                    in
+                    ( reloaded, Cmd.batch [ Cmd.map DeleteDialogMsg cmd, loadCmd ], Just (Event.Told (T.labelsSaved l)) )
+                        |> focusing focus
+
+                ( settled, Err problem ) ->
+                    ( { settled | problem = Just (Copy.Failure.message l problem), deleteDialog = ConfirmDialog.setFailed problem settled.deleteDialog }
+                    , Cmd.none
+                    , expired problem
+                    )
 
         NoOp ->
             ( model, Cmd.none, Nothing )
 
-        LabelChanged _ (Err failure) ->
-            ( { model | problem = Just (Copy.Failure.message l failure), deleteDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.deleteDialog }
+
+withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )
+withoutEvent ( model, cmd ) =
+    ( model, cmd, Nothing )
+
+
+{-| A save the server refused. When both changed the same field, the other person's project comes in the answer
+and the form is laid over it.
+-}
+notSaved : Submission.Ticket -> Remote.Problem -> Model -> ( Model, Cmd Msg, Maybe Event )
+notSaved ticket problem model =
+    let
+        ( state, cmd ) =
+            Form.finish ticket (Err (KlarApi.submissionError problem)) form model.form
+
+        current =
+            if KlarApi.code problem == "conflict" then
+                Remote.extension "current" Api.projectDetailDecoder problem
+
+            else
+                Nothing
+    in
+    case ( current, model.base ) of
+        ( Just theirs, Just before ) ->
+            let
+                ( base, rebased ) =
+                    General.rebase before theirs state
+            in
+            ( { model | form = rebased, base = Just base, detail = Remote.settle model.detail (Ok theirs), conflict = Just theirs, resolver = ConflictResolver.reset model.resolver }
             , Cmd.none
-            , expired failure
+            , Nothing
             )
+                -- The form went away with its Save button.
+                |> focusing "project-conflict"
+
+        _ ->
+            ( { model | form = state }, Cmd.map FormMsg cmd, expired problem )
 
 
 {-| What is typed in the general form and not saved, kept across a lost session.
@@ -540,23 +532,16 @@ putMembers model unassign ids =
         MembersReplied
 
 
-{-| A PUT with its Idempotency-Key from the model's key book.
+{-| A PUT that says how the project shall be (archived or not, who is in it): every press is a write of its own.
 -}
-put : Model -> String -> E.Value -> (Result Failure ProjectDetail -> Msg) -> ( Model, Cmd Msg, Maybe Event )
+put : Model -> String -> E.Value -> (KlarApi.Reply ProjectDetail -> Msg) -> ( Model, Cmd Msg, Maybe Event )
 put model path body toMsg =
-    let
-        ( key, keys ) =
-            Api.keyFor body model.keys
-    in
-    ( { model | keys = keys }
-    , Api.send { method = "PUT", path = path, body = Just body, key = Just key } Api.projectDetailDecoder toMsg
-    , Nothing
-    )
+    Api.writeAnew { method = "PUT", path = path, body = Just body } Api.projectDetailDecoder toMsg model |> withoutEvent
 
 
-expired : Failure -> Maybe Event
-expired failure =
-    if failure.status == 401 then
+expired : Remote.Problem -> Maybe Event
+expired problem =
+    if KlarApi.sessionEnded problem then
         Just Event.Expired
 
     else

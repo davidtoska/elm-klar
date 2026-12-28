@@ -1,17 +1,17 @@
-module Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shiftOf, shown, toast)
+module Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shiftOf, shown, toast)
 
 {-| The state of the shift schedule and what it asks the server for: the day, the markers of the month,
 the people and vehicles of a depot, and the data of the week and vehicle views.
 -}
 
-import Api exposing (Depot, Failure, Vehicle)
+import Api exposing (Depot, Vehicle)
 import Api.Drivers as Drivers
 import Api.Schedule as Schedule exposing (Confirmed, Shift)
 import Context exposing (Context)
-import Copy.Failure as Failure
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
 import Klar.Remote as Remote exposing (Remote)
@@ -64,20 +64,19 @@ type alias Model =
     , drawer : Drawer.Model
     , toasts : Toast.State Msg
     , confirming : Bool
-    , problem : Maybe Failure
-    , seed : String
-    , counter : Int
+    , problem : Maybe Remote.Problem
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDepots (Result Failure (List Depot))
+    = GotDepots (Result Remote.Problem (List Depot))
     | DepotMsg (Select.Msg Int)
-    | GotDrivers (Result Failure (List Drivers.Row))
-    | GotVehicles (Result Failure (List Vehicle))
-    | GotShifts Date (Result Failure (List Shift))
-    | GotAbsences (Result Failure (List Drivers.Absence))
-    | GotMarkers (Result Failure (List Shift))
+    | GotDrivers (Result Remote.Problem (List Drivers.Row))
+    | GotVehicles (Result Remote.Problem (List Vehicle))
+    | GotShifts Date (Result Remote.Problem (List Shift))
+    | GotAbsences (Result Remote.Problem (List Drivers.Absence))
+    | GotMarkers (Result Remote.Problem (List Shift))
     | GridMsg TimeGrid.Msg
     | CalendarMsg Calendar.Msg
     | PageTo Int
@@ -88,8 +87,8 @@ type Msg
     | Retry
     | Reload
     | Confirm
-    | GotConfirmed (Result Failure Confirmed)
-    | Moved (Result Failure Shift)
+    | GotConfirmed (KlarApi.Reply Confirmed)
+    | Moved (KlarApi.Reply Shift)
     | DrawerMsg Drawer.Msg
     | ToastMsg Toast.Msg
     | ModeTo Mode
@@ -203,11 +202,6 @@ shiftOf id model =
             Dict.get id model.known
 
 
-failText : Context -> Failure -> String
-failText ctx f =
-    Dict.values f.fields |> List.head |> Maybe.withDefault (Failure.text ctx.locale f)
-
-
 toast : Context -> Theme.Tone -> String -> String -> Model -> ( Model, Cmd Msg )
 toast ctx tone title message model =
     let
@@ -228,8 +222,10 @@ note ctx title message model =
     ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
 
-put : Model -> Moving -> Cmd Msg
-put model m =
+{-| The drawn move is saved, as `moving` until the answer is here.
+-}
+put : Context -> Moving -> Model -> ( Model, Cmd Msg )
+put ctx m model =
     let
         shift =
             m.shift
@@ -246,7 +242,8 @@ put model m =
                 , ( "note", E.string shift.note )
                 ]
     in
-    Api.send "PUT" ("/api/shifts/" ++ String.fromInt shift.id) (Just (model.seed ++ "-move-" ++ String.fromInt model.counter)) (Just body) Schedule.shiftDecoder Moved
+    Api.write ctx.locale { method = "PUT", url = "/api/shifts/" ++ String.fromInt shift.id, body = Just body } Schedule.shiftDecoder Moved model.keys
+        |> Tuple.mapFirst (\keys -> { model | moving = Just m, keys = keys })
 
 
 dayOf : Model -> Date

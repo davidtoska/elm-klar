@@ -7,7 +7,6 @@ each incident, and the server's CSV.
 -}
 
 import Api
-import Api.Catalogue as Catalogue
 import Api.Incidents as Incidents exposing (Row)
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Copy
@@ -15,6 +14,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -30,14 +30,15 @@ import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.Incident.Cards as Cards
+import Page.ListViews as ListViews
 import Route
+import SharedViews
 import Time
 import Ui
 import Ui.Signals as Signals
@@ -58,7 +59,8 @@ type alias Model =
     , last : Maybe ServerList.Request
     , confirm : ConfirmDialog.State
     , pending : Maybe Pending
-    , counter : Int
+    , keys : KlarApi.Keys
+    , views : ListViews.Model
     , modal : Modal.State
     , person : Select.State Int
     , missing : Bool
@@ -70,21 +72,20 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | GotRows ServerList.Request (Result Api.Failure (ServerList.Answer Row))
-    | GotViews (Result Api.Failure (List SavedViews.SavedView))
-    | SavedViewsDone (Result Api.Failure ())
+    | GotRows ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
+    | ViewsMsg ListViews.Msg
     | Open Row
     | Ask String (Maybe Int)
     | ModalMsg Modal.Msg
     | OpenAssign
     | PersonMsg (Select.Msg Int)
-    | GotPeople String (Result Api.Failure (List (Select.Option Int)))
+    | GotPeople String (Result Remote.Problem (List (Select.Option Int)))
     | RetryPeople
     | ApplyAssign
     | Focused
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
-    | BulkDone (Result Api.Failure Incidents.Bulk)
+    | BulkDone (KlarApi.Reply Incidents.Bulk)
     | ResultMsg Modal.Msg
     | CloseResult
     | ResolveAnyway (List Int)
@@ -107,9 +108,12 @@ init ctx query =
                 asked
 
         ( model, cmd, outs ) =
-            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", missing = False, people = Remote.NotAsked, result = Modal.init "bulk-result", answer = Nothing } step
+            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, keys = KlarApi.keys ctx.keySeed, views = ListViews.init, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", missing = False, people = Remote.NotAsked, result = Modal.init "bulk-result", answer = Nothing } step
+
+        ( views, viewsCmd ) =
+            ListViews.open SharedViews.incidents ctx.settings ctx.keySeed model.views
     in
-    ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
+    ( { model | views = views }, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ], outs )
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -117,40 +121,14 @@ urlChanged ctx query model =
     follow ctx model (ServerList.fromQueryString query model.list)
 
 
-loadViews : Context -> Cmd Msg
-loadViews ctx =
-    Api.get (Settings.locale ctx.settings)
-        "/saved-views/incidents"
-        (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity))
-        GotViews
-
-
-saveViews : Context -> Model -> List SavedViews.SavedView -> ( Model, Cmd Msg )
-saveViews ctx model views =
-    ( { model | counter = model.counter + 1 }
-    , Api.send (Settings.locale ctx.settings)
-        "PUT"
-        "/saved-views/incidents"
-        (ctx.keySeed ++ "-views-" ++ String.fromInt model.counter)
-        (Just (E.list SavedViews.encode views))
-        (D.succeed ())
-        SavedViewsDone
-    )
-
-
 follow : Context -> Model -> ServerList.Step Int Row -> ( Model, Cmd Msg, List Out )
 follow ctx model step =
     let
-        ( kept, saveCmd ) =
-            case step.save of
-                Just views ->
-                    saveViews ctx { model | list = step.state } views
-
-                Nothing ->
-                    ( { model | list = step.state }, Cmd.none )
+        ( views, saveCmd ) =
+            ListViews.keep SharedViews.incidents step.save model.views
     in
-    ( { kept | last = List.head (List.reverse step.requests) |> orKeep model.last }
-    , Cmd.batch (saveCmd :: Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
+    ( { model | list = step.state, views = views, last = List.head (List.reverse step.requests) |> orKeep model.last }
+    , Cmd.batch (Cmd.map ViewsMsg saveCmd :: Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -173,7 +151,7 @@ fetch : Context -> ServerList.Request -> Cmd Msg
 fetch ctx request =
     Api.get (Settings.locale ctx.settings)
         (Api.listUrl "/incidents" request)
-        (Catalogue.answerDecoder Incidents.rowDecoder)
+        (KlarApi.pageDecoder Incidents.rowDecoder)
         (GotRows request)
 
 
@@ -182,40 +160,33 @@ update ctx msg model =
     let
         l =
             Settings.locale ctx.settings
+
+        seen =
+            Api.seenRows (ServerList.total model.list) (Remote.withDefault [] (ServerList.rows model.list) |> List.map (\row -> ( row.number, row.revision )))
     in
     case msg of
         ListMsg inner ->
             follow ctx model (ServerList.update inner model.list)
 
         GotRows request (Err failure) ->
-            if Api.endsSession failure then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                follow ctx model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
         GotRows request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
-        GotViews (Ok views) ->
-            follow ctx model (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update SharedViews.incidents inner model.list model.views
 
-        GotViews (Err failure) ->
-            ( model, Cmd.none, onlyIf (Api.endsSession failure) SessionEnded )
-
-        SavedViewsDone (Err failure) ->
-            ( model
-            , Cmd.none
-            , [ if Api.endsSession failure then
-                    SessionEnded
-
-                else
-                    Notify Theme.Danger failure.message
-              ]
-            )
-
-        SavedViewsDone (Ok _) ->
-            ( model, Cmd.none, [] )
+                ( next, cmd, outs ) =
+                    follow ctx { model | views = answer.views } answer.step
+            in
+            ( next, Cmd.batch [ Cmd.map ViewsMsg answer.cmd, cmd ], onlyIf answer.ended SessionEnded ++ outs )
 
         Open row ->
             ( model, Cmd.none, [ Go (Route.Incident row.number) ] )
@@ -228,7 +199,7 @@ update ctx msg model =
                 Just (ServerList.Picked numbers) ->
                     let
                         request =
-                            { action = action, numbers = numbers, matching = Nothing, commanderId = commanderId, force = False }
+                            { action = action, numbers = numbers, matching = Nothing, commanderId = commanderId, force = False, seen = seen }
                     in
                     if action == "resolve" then
                         askFirst model { action = action, request = request, count = List.length numbers, words = "", picked = True }
@@ -247,6 +218,7 @@ update ctx msg model =
                             { action = action
                             , commanderId = commanderId
                             , force = False
+                            , seen = seen
                             , numbers = []
                             , matching =
                                 Just
@@ -337,7 +309,23 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        BulkDone (Ok result) ->
+        BulkDone reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> bulkDone ctx l result { model | keys = keys })
+
+        ResultMsg inner ->
+            Modal.update inner model.result |> (\( m, cmd ) -> ( { model | result = m }, Cmd.map ResultMsg cmd, [] ))
+
+        CloseResult ->
+            Modal.close model.result |> (\( m, cmd ) -> ( { model | result = m }, Cmd.map ResultMsg cmd, [] ))
+
+        ResolveAnyway numbers ->
+            send ctx { model | pending = Nothing } { action = "resolve", numbers = numbers, matching = Nothing, commanderId = Nothing, force = True, seen = seen }
+
+
+bulkDone : Context -> Locale -> Result Remote.Problem Incidents.Bulk -> Model -> ( Model, Cmd Msg, List Out )
+bulkDone ctx l result model =
+    case result of
+        Ok answer ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -352,17 +340,17 @@ update ctx msg model =
                     follow ctx { model | confirm = confirm, pending = Nothing } (ServerList.refresh cleared)
 
                 ( shown, resultCmd ) =
-                    if List.isEmpty result.skipped then
+                    if List.isEmpty answer.skipped then
                         -- the bulk bar went away with the selection
                         Modal.close model.result |> Tuple.mapSecond (Cmd.map ResultMsg >> (\closing -> Cmd.batch [ closing, Cmd.map ListMsg (ServerList.focus next.list) ]))
 
                     else
                         Modal.open "incidents" model.result |> Tuple.mapSecond (Cmd.map ResultMsg)
             in
-            ( { next | result = shown, answer = Just ( action, result ) }
+            ( { next | result = shown, answer = Just ( action, answer ) }
             , Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd, resultCmd ]
-            , (if List.isEmpty result.skipped then
-                [ Notify Theme.Success (Copy.bulkResult l action (List.length result.done) 0) ]
+            , (if List.isEmpty answer.skipped then
+                [ Notify Theme.Success (Copy.bulkResult l action (List.length answer.done) 0) ]
 
                else
                 []
@@ -371,24 +359,15 @@ update ctx msg model =
                 :: outs
             )
 
-        BulkDone (Err failure) ->
-            if Api.endsSession failure then
+        Err failure ->
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else if ConfirmDialog.isOpen model.confirm then
-                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+                ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, [] )
 
             else
-                ( { model | pending = Nothing }, Cmd.none, [ Notify Theme.Danger failure.message ] )
-
-        ResultMsg inner ->
-            Modal.update inner model.result |> (\( m, cmd ) -> ( { model | result = m }, Cmd.map ResultMsg cmd, [] ))
-
-        CloseResult ->
-            Modal.close model.result |> (\( m, cmd ) -> ( { model | result = m }, Cmd.map ResultMsg cmd, [] ))
-
-        ResolveAnyway numbers ->
-            send ctx { model | pending = Nothing } { action = "resolve", numbers = numbers, matching = Nothing, commanderId = Nothing, force = True }
+                ( { model | pending = Nothing }, Cmd.none, [ Notify Theme.Danger (Api.explain l failure) ] )
 
 
 askFirst : Model -> Pending -> ( Model, Cmd Msg, List Out )
@@ -402,10 +381,11 @@ askFirst model pending =
 
 send : Context -> Model -> Incidents.BulkRequest -> ( Model, Cmd Msg, List Out )
 send ctx model request =
-    ( { model | counter = model.counter + 1, pending = Just (pendingOf model request) }
-    , Incidents.bulk (Settings.locale ctx.settings) (ctx.keySeed ++ "-bulk-" ++ String.fromInt model.counter) request BulkDone
-    , []
-    )
+    let
+        ( keys, cmd ) =
+            Incidents.bulk (Settings.locale ctx.settings) request BulkDone model.keys
+    in
+    ( { model | keys = keys, pending = Just (pendingOf model request) }, cmd, [] )
 
 
 pendingOf : Model -> Incidents.BulkRequest -> Pending
@@ -508,7 +488,7 @@ view ctx model =
         csv =
             case model.last of
                 Just request ->
-                    Api.listUrl "/incidents/export.csv" { request | offset = 0 }
+                    Api.listUrl "/incidents/export.csv" request
 
                 Nothing ->
                     "/incidents/export.csv"
@@ -531,7 +511,7 @@ view ctx model =
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
-                [ ServerList.viewSavedViews ListMsg [ SavedViews.label (Copy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                [ ListViews.view { label = Copy.viewsLabel, list = ListMsg, views = ViewsMsg } ctx.settings model.views model.list
                 , ServerList.viewFilterBar ListMsg
                     [ FilterBar.fields (fields l ctx), FilterBar.ariaLabel (Copy.listAria l), FilterBar.settings ctx.settings ]
                     model.list
@@ -637,7 +617,7 @@ dialog ctx model =
             Settings.locale ctx.settings
 
         pending =
-            model.pending |> Maybe.withDefault { action = "ack", request = { action = "ack", numbers = [], matching = Nothing, commanderId = Nothing, force = False }, count = 0, words = "", picked = False }
+            model.pending |> Maybe.withDefault { action = "ack", request = { action = "ack", numbers = [], matching = Nothing, commanderId = Nothing, force = False, seen = Api.seen "" }, count = 0, words = "", picked = False }
 
         ( action, count ) =
             ( pending.action, pending.count )

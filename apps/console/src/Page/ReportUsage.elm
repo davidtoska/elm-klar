@@ -13,7 +13,7 @@ import Copy.Billing as Billing
 import Copy.Reports as Texts
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Klar.Badge as Badge
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -36,6 +36,7 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Route
+import Transport
 import Ui
 
 
@@ -57,8 +58,8 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg UsageTenant)
-    | Answered ServerList.Request (Result Api.Failure UsageTenants)
-    | GotReport Int (Result Api.Failure UsageReport)
+    | Answered ServerList.Request (Result Remote.Problem UsageTenants)
+    | GotReport Int (Result Remote.Problem UsageReport)
     | Retry
     | PickerMsg DateRangePicker.Msg
     | MetricMsg (Select.Msg String)
@@ -145,11 +146,11 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     let
@@ -182,12 +183,12 @@ update context msg model =
                         )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            case ( failure.status, Api.fieldMessage "range" failure ) of
-                                ( 422, Just message ) ->
+                            case Api.fieldMessage "range" failure of
+                                Just message ->
                                     ( { model
                                         | rangeError = Just message
                                         , report =
@@ -196,14 +197,14 @@ update context msg model =
                                                     Remote.Loaded old
 
                                                 Nothing ->
-                                                    Remote.settle model.report (Err (Api.toProblem failure))
+                                                    Remote.settle model.report (Err failure)
                                       }
                                     , Cmd.none
                                     , []
                                     )
 
-                                _ ->
-                                    ( { model | report = Remote.settle model.report (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                                Nothing ->
+                                    ( { model | report = Remote.settle model.report (Err failure) }, Cmd.none, [] )
 
         Retry ->
             fetchReport context { model | reportKey = "" }
@@ -320,15 +321,7 @@ fetchReport context model =
                     other ->
                         Remote.refresh other
           }
-        , Api.request
-            { locale = Settings.locale context.settings
-            , method = "GET"
-            , path = "/api/reports/usage?" ++ pairs
-            , key = ""
-            , body = Nothing
-            , decoder = Reports.usageDecoder
-            , toMsg = GotReport ticket
-            }
+        , Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/reports/usage?" ++ pairs) Reports.usageDecoder) (GotReport ticket)
         , []
         )
 
@@ -360,15 +353,9 @@ follow context model0 step =
             :: reportCmd
             :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "reports/usage/tenants" (listParams fields request locale) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Reports.tenantsDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "reports/usage/tenants" (listParams fields request locale) request) Reports.tenantsDecoder)
+                        (Answered request)
                 )
                 step.requests
         )

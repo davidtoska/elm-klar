@@ -9,7 +9,6 @@ import Api exposing (Page)
 import Api.Checklist exposing (RunRow)
 import Api.Employee exposing (TrailEntry, Viewing)
 import Context exposing (Context)
-import Copy
 import Copy.Employee as C
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
@@ -17,7 +16,6 @@ import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
-import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView

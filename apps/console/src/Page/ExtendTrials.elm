@@ -9,14 +9,17 @@ import Api
 import Api.Tenants as Tenants
 import Context exposing (Context, Out(..))
 import Copy.Change as Texts
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
@@ -26,7 +29,7 @@ type alias Model =
     , daysError : Maybe String
     , reasonError : Maybe String
     , busy : Bool
-    , sent : Int
+    , keys : KlarApi.Keys
     , done : Bool
     }
 
@@ -36,7 +39,7 @@ type Msg
     | DaysMsg NumberInput.Msg
     | ReasonInput String
     | Send
-    | Done (Result Api.Failure { extended : Int, skipped : Int })
+    | Done (KlarApi.Reply { extended : Int, skipped : Int })
     | Close
 
 
@@ -48,7 +51,7 @@ init =
     , daysError = Nothing
     , reasonError = Nothing
     , busy = False
-    , sent = 0
+    , keys = KlarApi.keys ""
     , done = False
     }
 
@@ -61,7 +64,7 @@ open model =
         ( modal, cmd ) =
             Modal.open "tenants-bulk-extend" model.modal
     in
-    ( { model | modal = modal, days = NumberInput.setValue (Just 7) model.days, reason = "", daysError = Nothing, reasonError = Nothing, busy = False }
+    ( { model | modal = modal, days = NumberInput.setValue (Just 7) model.days, reason = "", daysError = Nothing, reasonError = Nothing, busy = False, keys = KlarApi.keys "" }
     , Cmd.map ModalMsg cmd
     )
 
@@ -88,45 +91,56 @@ update context target msg model =
         Send ->
             case ( target, model.busy ) of
                 ( Just chosen, False ) ->
-                    ( { model | busy = True, sent = model.sent + 1, daysError = Nothing, reasonError = Nothing }
-                    , Api.request
-                        { locale = locale
-                        , method = "POST"
-                        , path = "/api/tenants/extend-trials"
-                        , key = "console-" ++ context.keySeed ++ "-extend-trials-" ++ String.fromInt model.sent
-                        , body =
-                            Just
-                                (Tenants.extendBody
-                                    { days = NumberInput.value model.days |> Maybe.map round |> Maybe.withDefault 0, reason = model.reason }
-                                    chosen
-                                )
-                        , decoder = Tenants.extendDecoder
-                        , toMsg = Done
-                        }
+                    let
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST"
+                                , url = "/api/tenants/extend-trials"
+                                , body =
+                                    Just
+                                        (Tenants.extendBody
+                                            { days = NumberInput.value model.days |> Maybe.map round |> Maybe.withDefault 0, reason = model.reason }
+                                            chosen
+                                        )
+                                }
+                                Tenants.extendDecoder
+                                model.keys
+                    in
+                    ( { model | busy = True, keys = keys, daysError = Nothing, reasonError = Nothing }
+                    , Transport.send locale request Done
                     , []
                     )
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Done (Ok result) ->
-            Modal.close model.modal
-                |> (\( modal, cmd ) ->
-                        ( { model | modal = modal, busy = False, done = True }
-                        , Cmd.map ModalMsg cmd
-                        , [ Notify Theme.Success (Texts.bulkExtended locale result.extended result.skipped) ]
-                        )
-                   )
+        Done reply ->
+            let
+                ( keys, answer ) =
+                    KlarApi.settle reply model.keys
 
-        Done (Err failure) ->
-            if failure.status == 401 then
-                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
+                settled =
+                    { model | busy = False, keys = keys }
+            in
+            case answer of
+                Ok result ->
+                    Modal.close settled.modal
+                        |> (\( modal, cmd ) ->
+                                ( { settled | modal = modal, done = True }
+                                , Cmd.map ModalMsg cmd
+                                , [ Notify Theme.Success (Texts.bulkExtended locale result.extended result.skipped) ]
+                                )
+                           )
 
-            else if failure.status == 422 then
-                ( { model | busy = False, daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused [ ( "days", "extend-trials-days" ), ( "reason", "extend-trials-reason" ) ] failure )
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        ( settled, Cmd.none, [ SessionEnded ] )
 
-            else
-                ( { model | busy = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                    else if Remote.kind failure == Remote.validation then
+                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused locale [ ( "days", "extend-trials-days" ), ( "reason", "extend-trials-reason" ) ] failure )
+
+                    else
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message locale failure) ] )
 
 
 overlay : Context -> Model -> Overlay Msg

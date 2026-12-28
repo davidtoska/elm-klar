@@ -1,10 +1,8 @@
 module ApiTest exposing (suite)
 
 import Api
-import Dict
 import Expect
 import Json.Decode as D
-import Klar.Form.Submission as Submission
 import Klar.Table as Table
 import Test exposing (Test, describe, test)
 
@@ -59,8 +57,4 @@ suite =
             \_ ->
                 Api.exportUrl "vehicles" { query | search = " ab " } []
                     |> Expect.equal "/api/vehicles/export.csv?q=ab"
-        , test "a rejected request with fields becomes a submission with those fields" <|
-            \_ ->
-                Api.submissionError { status = 422, code = "validation", message = "No", fields = Dict.fromList [ ( "email", "Use an address." ) ] }
-                    |> Expect.equal (Submission.Rejected [ { field = "email", message = "Use an address." } ])
         ]

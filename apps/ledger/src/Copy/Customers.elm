@@ -53,7 +53,7 @@ module Copy.Customers exposing
     , tabsLabel
     , vatNo
     , views
-    , viewsLoadFailed
+    , viewsNotSaved
     )
 
 {-| The texts of the customer screens that are not shared with other areas.
@@ -338,6 +338,6 @@ views locale =
     Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
 
 
-viewsLoadFailed : Locale -> String
-viewsLoadFailed locale =
-    Locale.pick locale { nb = "Lagrede visninger kunne ikke hentes.", en = "Saved views could not be loaded." }
+viewsNotSaved : Locale -> String
+viewsNotSaved locale =
+    Locale.pick locale { nb = "Visningene ble ikke lagret", en = "The views were not saved" }

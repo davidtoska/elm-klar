@@ -6,7 +6,7 @@ last day; it then grows day by day until somebody presses "Back at work" on it. 
 under the form is the server's preview of what is sent.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (Preview)
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -105,7 +106,7 @@ type alias Model =
     , preview : Remote Preview
     , asked : Maybe String
     , ticket : Int
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
@@ -117,11 +118,11 @@ type alias Person =
 
 type Msg
     = FormMsg Form.Msg
-    | GotName (Result Failure Person)
-    | GotPreview Int (Result Failure Preview)
+    | GotName (Result Remote.Problem Person)
+    | GotPreview Int (Result Remote.Problem Preview)
     | Reload
     | Save
-    | Replied Submission.Ticket (Result Failure Int)
+    | Replied Submission.Ticket (KlarApi.Reply Int)
 
 
 init : Context -> Maybe Int -> ( Model, Cmd Msg )
@@ -132,7 +133,7 @@ init ctx employee =
       , preview = Remote.NotAsked
       , asked = Nothing
       , ticket = 0
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "absence"
       }
     , loadName ctx employee
     )
@@ -234,14 +235,14 @@ update ctx msg model =
             ( next, Cmd.batch [ Cmd.map FormMsg cmd, askCmd ], False )
 
         GotName result ->
-            ( { model | name = Ui.settle model.name result }, Cmd.none, Ui.expired result )
+            ( { model | name = Remote.settle model.name result }, Cmd.none, Ui.expired result )
 
         GotPreview ticket result ->
             if ticket /= model.ticket then
                 ( model, Cmd.none, False )
 
             else
-                ( { model | preview = Ui.settle model.preview result }, Cmd.none, Ui.expired result )
+                ( { model | preview = Remote.settle model.preview result }, Cmd.none, Ui.expired result )
 
         Reload ->
             ( { model | name = Remote.Loading }, loadName ctx model.employee, False )
@@ -249,13 +250,16 @@ update ctx msg model =
         Save ->
             save ctx model
 
-        Replied ticket result ->
+        Replied ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError KlarApi.submissionError) form model.form
 
                 next =
-                    { model | form = state, writes = Api.settleWrite result model.writes }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok id ->
@@ -292,14 +296,15 @@ save ctx model =
                                 ++ (model.employee |> Maybe.map (\id -> [ ( "employeeId", E.int id ) ]) |> Maybe.withDefault [])
                             )
 
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed "absence" payload model.writes
+                    ( keys, cmd ) =
+                        Api.write (Ui.lang ctx)
+                            { method = "POST", url = "/api/leave/requests", body = Just payload }
+                            (D.field "id" D.int)
+                            (Replied request.ticket)
+                            model.keys
                 in
-                ( { model | form = attempt.state, writes = writes }
-                , Cmd.batch
-                    [ Cmd.map FormMsg attempt.cmd
-                    , Api.send (Ui.lang ctx) "POST" "/api/leave/requests" key payload (D.field "id" D.int) (Replied request.ticket)
-                    ]
+                ( { model | form = attempt.state, keys = keys }
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ]
                 , False
                 )
 

@@ -1,4 +1,4 @@
-module Preferences exposing (fromFlags, withSession)
+module Preferences exposing (fromBrowser, fromFlags, withSession)
 
 {-| Where the settings come from: the page's flags (`boot.js`) and the session answer.
 -}
@@ -10,12 +10,11 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 
 
-{-| The flags are `{ seed, language, preferences }`: `preferences` is the text
-`encodePreferences` wrote last time, or null on a first visit, when the browser's language
-chooses between Norwegian and English. The decoder never fails.
+{-| The settings of somebody who has chosen nothing: the browser's language chooses between Norwegian and
+English, and so does the server for that person.
 -}
-fromFlags : D.Value -> Settings
-fromFlags flags =
+fromBrowser : D.Value -> Settings
+fromBrowser flags =
     let
         language =
             D.decodeValue (D.field "language" D.string) flags |> Result.withDefault "en"
@@ -26,9 +25,18 @@ fromFlags flags =
 
             else
                 Locale.default
+    in
+    Settings.default |> Settings.withTheme Theme.indigo |> Settings.withLocale locale
 
+
+{-| The flags are `{ seed, language, preferences }`: `preferences` is the text
+`encodePreferences` wrote last time, for the sign-in page, or null on a first visit. The decoder never fails.
+-}
+fromFlags : D.Value -> Settings
+fromFlags flags =
+    let
         base =
-            Settings.default |> Settings.withTheme Theme.indigo |> Settings.withLocale locale
+            fromBrowser flags
     in
     case D.decodeValue (D.field "preferences" (D.nullable D.string)) flags of
         Ok (Just text) ->
@@ -38,13 +46,18 @@ fromFlags flags =
             base
 
 
-{-| What the session answer sets: the server's zone and the person's saved preferences (an
-object without the keys leaves the settings as they are).
+{-| What the session answer sets: the server's zone and the person's saved preferences. What the person has
+not chosen is as the browser has it (`fromBrowser`), not as the last person at this machine chose it: the
+server words its refusals in the browser's language for them.
 -}
-withSession : Session -> Settings -> Settings
-withSession session settings =
+withSession : Settings -> Session -> Settings -> Settings
+withSession browser session settings =
     let
         zoned =
-            Settings.withZone session.zone settings
+            settings
+                |> Settings.withZone session.zone
+                |> Settings.withLocale (Settings.locale browser)
+                |> Settings.withMode (Settings.mode browser)
+                |> Settings.withDensity (Settings.density browser)
     in
     D.decodeValue (Settings.preferencesDecoder zoned) session.preferences |> Result.withDefault zoned

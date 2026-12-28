@@ -169,7 +169,8 @@ var blockedWhileImpersonating = map[string]bool{
 
 var blockedImpersonationRoutes = map[string]bool{
 	"PUT /api/preferences": true, "PUT /api/profile": true, "GET /api/profile/sessions": true,
-	"DELETE /api/profile/sessions/{id}": true, "POST /api/profile/password": true, "POST /api/mfa/enrol": true, "POST /api/notifications/read": true, "PUT /api/saved-views/{list}": true,
+	"DELETE /api/profile/sessions/{id}": true, "POST /api/profile/password": true, "POST /api/mfa/enrol": true, "PUT /api/saved-views/{list}": true,
+	"GET /api/notifications": true, "POST /api/notifications/read": true, "POST /api/notifications/dismiss": true,
 }
 
 // impersonationGate applies the rules of a running session before the route's own scope: the
@@ -491,6 +492,9 @@ func putSupportAccess(c *Ctx) (any, error) {
 	if err := c.DB.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, c.Tenant()).Scan(&before); err != nil {
 		return nil, err
 	}
+	if supportSame(before, value) {
+		return c.asItIs(c.supportAnswer())
+	}
 	if _, err := c.DB.Exec(`UPDATE tenants SET support_access_until=? WHERE id=?`, value, c.Tenant()); err != nil {
 		return nil, err
 	}
@@ -524,6 +528,24 @@ func putSupportAccess(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return c.supportAnswer()
+}
+
+// supportSame tells whether the access stands so already. 24 hours and 7 days count from the press, so the
+// same choice within a minute is the press repeated; later it is a choice to have it for longer. A period
+// that has run out is not "off": the choice to end it is told in the log.
+func supportSame(before sql.NullString, value any) bool {
+	if !before.Valid || value == nil {
+		return !before.Valid && value == nil
+	}
+	if before.String == value {
+		return true
+	}
+	was, err := time.Parse(time.RFC3339, before.String)
+	if err != nil {
+		return false
+	}
+	is, err := time.Parse(time.RFC3339, value.(string))
+	return err == nil && is.Sub(was).Abs() < time.Minute
 }
 
 // endViewOnSignOut ends the support view of a session that signs out (the request then goes on

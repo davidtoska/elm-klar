@@ -43,6 +43,7 @@ type inboxItem struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`
 	At      Moment `json:"at"`
+	Event   int64  `json:"event"` // newestEvent of the record, sent back with the decision
 	// Leave: the request, its approval flow (what the request page shows) and whether an
 	// approver's question is still open.
 	QuestionAsked bool           `json:"questionAsked"`
@@ -75,6 +76,7 @@ func (s *Server) inbox(q *req, db DB) (any, error) {
 }
 
 func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
+	entity, record := "leave", item.ID
 	switch item.Kind {
 	case "followup":
 		f, err := s.scanFollowUp(db.QueryRow(followUpSelect+` WHERE f.id=?`, item.ID), q.user)
@@ -82,6 +84,7 @@ func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
 			return item, err
 		}
 		item.FollowUp = &f
+		record = f.RequestID
 		item.Title = f.Name + ", " + f.Kind
 		item.Summary = f.DueDay
 	case "merit":
@@ -89,12 +92,14 @@ func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
 		if err != nil {
 			return item, err
 		}
+		entity = "payround"
 		item.Merit, item.Title, item.Summary = r, r.Name, r.Effective
 	case "change", "bank":
 		c, err := s.changeRequestFor(q, db, item.ID)
 		if err != nil {
 			return item, err
 		}
+		entity, record = "change", c.EmployeeID
 		item.Change = c
 		item.Title = c.EmployeeName + ", " + c.Kind
 		item.Summary = c.EffectiveFrom
@@ -121,7 +126,9 @@ func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
 			item.Summary = q.say("Question asked. ", "Spørsmål stilt. ") + item.Summary
 		}
 	}
-	return item, nil
+	var err error
+	item.Event, err = newestEvent(db, entity, record)
+	return item, err
 }
 
 func listOfInbox() klar.List {

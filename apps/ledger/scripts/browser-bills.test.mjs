@@ -327,3 +327,27 @@ test('ledger-2-1: the notification of a rejected bill says who and why', { timeo
   await see(page, `${made.number} was rejected by Kari Hansen: Wrong supplier`);
   await picture(page, 'bill-rejected-note');
 });
+
+test('a fixed view made the default is kept on the server by its key, and opens again in both languages', { timeout: 120000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ANNA, 'Dashboard');
+  await open('/bills', 'Bills');
+  await click(page, 'button', 'Saved views');
+  const set = `[...document.querySelectorAll('button')].find(b => /default/i.test(b.getAttribute('aria-label') || b.textContent) && /Due this week/.test(b.getAttribute('aria-label') || b.closest('li')?.textContent || ''))`;
+  await page.wait(`!!${set}`, 'the button that makes "Due this week" the default');
+  await page.evaluate(`${set}.click()`);
+  const stored = async () => (await api(app.url, anna, 'GET', '/api/saved-views/bills')).body;
+  for (let i = 0; i < 50 && (await stored()).default !== 'due-this-week'; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(await stored(), { views: [], default: 'due-this-week' });
+  await page.navigate(app.url + '/bills');
+  await page.wait(`decodeURIComponent(location.search).includes('week')`, 'the default view on entry');
+  const old = (await api(app.url, anna, 'GET', '/api/session')).body.preferences;
+  await api(app.url, anna, 'PUT', '/api/preferences', { locale: 'nb', mode: 'light', density: 'normal' });
+  try {
+    await page.navigate(app.url + '/bills');
+    await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Regninger' && decodeURIComponent(location.search).includes('week')`, 'the default view in Norwegian');
+  } finally {
+    await api(app.url, anna, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal', ...old });
+    await api(app.url, anna, 'PUT', '/api/saved-views/bills', { views: [] });
+  }
+});

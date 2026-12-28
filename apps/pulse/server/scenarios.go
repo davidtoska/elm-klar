@@ -194,6 +194,7 @@ func (s *Server) getSimulator(c *Ctx) (any, error) {
 }
 
 type scenarioIn struct {
+	seen
 	Scenario string `json:"scenario"`
 	Service  string `json:"service"`
 }

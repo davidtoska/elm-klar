@@ -22,6 +22,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -47,6 +48,7 @@ import Page.PlanEdit.Stay as Stay
 import Page.PlanEdit.Tiers as Tiers
 import Page.PlanEdit.Version as Version
 import Route
+import Transport
 import Ui
 
 
@@ -71,7 +73,7 @@ type alias Model =
     , cmpB : Select.State Int
     , onlyDifferences : Bool
     , confirm : ConfirmDialog.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , busy : Bool
     , problem : Maybe String
     , errors : Dict String String
@@ -80,7 +82,7 @@ type alias Model =
 
 
 type Msg
-    = Got Int (Result Api.Failure Plan)
+    = Got Int (Result Remote.Problem Plan)
     | Retry
     | NameInput String
     | DescriptionInput String
@@ -99,13 +101,13 @@ type Msg
     | SaveDetails
     | SaveVersion
     | Archive
-    | Written Kind (Result Api.Failure Plan)
-    | Added Submission.Ticket (Result Api.Failure Plan)
+    | Written Kind (KlarApi.Reply Plan)
+    | Added Submission.Ticket (KlarApi.Reply Plan)
     | AskMove
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmMove
     | CancelMove
-    | Moved (Result Api.Failure Int)
+    | Moved (KlarApi.Reply Int)
 
 
 init : Model
@@ -125,7 +127,7 @@ init =
     , cmpB = Select.init "planedit-cmp-b"
     , onlyDifferences = False
     , confirm = ConfirmDialog.init "planedit-move-dialog"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , busy = False
     , problem = Nothing
     , errors = Dict.empty
@@ -146,20 +148,12 @@ tierKey model =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = "/api/plans/" ++ String.fromInt id
-        , key = ""
-        , body = Nothing
-        , decoder = Plans.decoder
-        , toMsg = Got id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get ("/api/plans/" ++ String.fromInt id) Plans.decoder) (Got id)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
 enter context id model =
-    ( { init | id = id, written = Settings.locale context.settings, plan = Remote.refresh Remote.NotAsked, keys = Api.initKeys, tierMetric = model.tierMetric, tierCurrency = model.tierCurrency }
+    ( { init | id = id, written = Settings.locale context.settings, plan = Remote.refresh Remote.NotAsked, keys = KlarApi.keys "", tierMetric = model.tierMetric, tierCurrency = model.tierCurrency }
     , fetch context id
     , []
     )
@@ -290,23 +284,15 @@ discard _ =
 -- SENDING
 
 
-send : Context -> Model -> String -> String -> Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> ( Model, Cmd Msg )
+send : Context -> Model -> String -> String -> Encode.Value -> Decode.Decoder a -> (KlarApi.Reply a -> Msg) -> ( Model, Cmd Msg )
 send context model method path payload decoder toMsg =
-    let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
-    in
-    ( { model | keys = keys, busy = True, problem = Nothing }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = method
-        , path = path
-        , key = key
-        , body = Just payload
-        , decoder = decoder
-        , toMsg = toMsg
-        }
-    )
+    Context.write context { method = method, url = path, body = Just payload } decoder model.keys
+        |> sending context model toMsg
+
+
+sending : Context -> Model -> (KlarApi.Reply a -> Msg) -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply a) ) -> ( Model, Cmd Msg )
+sending context model toMsg ( keys, request ) =
+    ( { model | keys = keys, busy = True, problem = Nothing }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 planPath : Model -> String -> String
@@ -314,19 +300,9 @@ planPath model tail =
     "/api/plans/" ++ String.fromInt model.id ++ tail
 
 
-failureText : Api.Failure -> String
-failureText failure =
-    case Dict.values failure.fields of
-        [] ->
-            failure.message
-
-        some ->
-            String.join " " some
-
-
-ended : Api.Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -412,7 +388,7 @@ update context msg shown =
                         plain (arrived locale plan model)
 
                     Err failure ->
-                        ( { model | plan = Remote.settle model.plan (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+                        ( { model | plan = Remote.settle model.plan (Err failure) }, Cmd.none, ended failure )
 
         Retry ->
             ( { model | plan = Remote.refresh model.plan }, fetch context model.id, [] )
@@ -507,13 +483,16 @@ update context msg shown =
                         _ ->
                             ( tried, Cmd.map VersionMsg attempt.cmd, [] )
 
-        Added ticket result ->
+        Added ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( form, cmd ) =
                     Form.finish ticket (Result.map (\_ -> Texts.versionAdded locale) result |> Result.mapError Api.toSubmission) (Version.versionForm locale) model.version
 
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False, version = form }
+                    { model | keys = keys, busy = False, version = form }
             in
             case result of
                 Ok plan ->
@@ -521,16 +500,19 @@ update context msg shown =
 
                 Err failure ->
                     -- a plan someone else changed: the draft stays, the next try carries the newer version
-                    ( Api.changedMeanwhile Plans.decoder failure |> Maybe.map (\plan -> newer failure.message plan settled) |> Maybe.withDefault settled, Cmd.map VersionMsg cmd, ended failure )
+                    ( Api.changedMeanwhile Plans.decoder failure |> Maybe.map (\plan -> newer (Api.message locale failure) plan settled) |> Maybe.withDefault settled, Cmd.map VersionMsg cmd, ended failure )
 
         Archive ->
             send context model "POST" (planPath model "/archive") (Encode.object []) Plans.decoder (Written Archiving)
                 |> (\( next, cmd ) -> ( next, cmd, [] ))
 
-        Written kind result ->
+        Written kind reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
             in
             case result of
                 Ok plan ->
@@ -557,7 +539,7 @@ update context msg shown =
                         Just plan ->
                             let
                                 next =
-                                    newer failure.message plan settled
+                                    newer (Api.message locale failure) plan settled
                             in
                             if Conflict.isOpen next.conflict then
                                 ( next, Cmd.none, [ FocusOn "planedit-conflict" ] )
@@ -567,12 +549,16 @@ update context msg shown =
                                 update context SaveDetails next
 
                         Nothing ->
-                            case List.filter (\key -> Dict.member key failure.fields) [ "name", "description" ] of
+                            let
+                                refused =
+                                    KlarApi.fields failure
+                            in
+                            case List.filter (\key -> Dict.member key refused) [ "name", "description" ] of
                                 first :: _ ->
-                                    ( { settled | errors = failure.fields }, Cmd.none, [ FocusOn ("planedit-" ++ first) ] )
+                                    ( { settled | errors = refused }, Cmd.none, [ FocusOn ("planedit-" ++ first) ] )
 
                                 [] ->
-                                    ( { settled | problem = Just (failureText failure) }, Cmd.none, ended failure )
+                                    ( { settled | problem = Just (Api.message locale failure) }, Cmd.none, ended failure )
 
         AskMove ->
             ConfirmDialog.open "" model.confirm
@@ -589,16 +575,24 @@ update context msg shown =
         ConfirmMove ->
             case Remote.toMaybe model.plan of
                 Just plan ->
-                    send context { model | confirm = ConfirmDialog.setBusy model.confirm } "POST" (planPath model "/move-subscriptions") (Encode.object [ ( "confirm", Encode.string plan.key ) ]) (Decode.field "moved" Decode.int) Moved
+                    -- to the newest prices, whichever they are now: a second time it moves what is left
+                    Context.writeAnew context
+                        { method = "POST", url = planPath model "/move-subscriptions", body = Just (Encode.object [ ( "confirm", Encode.string plan.key ) ]) }
+                        (Decode.field "moved" Decode.int)
+                        model.keys
+                        |> sending context { model | confirm = ConfirmDialog.setBusy model.confirm } Moved
                         |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                 Nothing ->
                     plain model
 
-        Moved result ->
+        Moved reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys, busy = False }
+                    { model | keys = keys, busy = False }
 
                 ( closed, closeCmd ) =
                     ConfirmDialog.close settled.confirm
@@ -611,7 +605,7 @@ update context msg shown =
                     )
 
                 Err failure ->
-                    ( { settled | confirm = ConfirmDialog.clearFailure settled.confirm, problem = Just (failureText failure) }, Cmd.none, ended failure )
+                    ( { settled | confirm = ConfirmDialog.clearFailure settled.confirm, problem = Just (Api.message locale failure) }, Cmd.none, ended failure )
 
 
 

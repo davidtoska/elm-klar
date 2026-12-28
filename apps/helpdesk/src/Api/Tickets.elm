@@ -27,6 +27,7 @@ module Api.Tickets exposing
     , newActivityOf
     , presence
     , queue
+    , snoozeUntil
     , tags
     , ticket
     , topics
@@ -36,13 +37,15 @@ module Api.Tickets exposing
 conversation, and what a ticket refers to (tags, queues, macros).
 -}
 
-import Api exposing (Customer, Failure, maybeMoment, moment)
+import Api exposing (Customer, maybeMoment, moment)
 import Api.Attachments as Attachments exposing (Attachment)
 import Api.Changes as Changes exposing (Change)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Remote as Remote
+import Klar.Settings as Settings exposing (Settings)
 import Sla exposing (Sla)
 import Time
 
@@ -361,10 +364,10 @@ type alias NewActivity =
     { messages : List Message, lastMessageId : Int }
 
 
-newActivityOf : Failure -> Maybe NewActivity
+newActivityOf : Remote.Problem -> Maybe NewActivity
 newActivityOf error =
-    if error.status == 409 && error.code == "newActivity" then
-        Remote.extension "current" newActivity error.problem
+    if KlarApi.code error == "newActivity" then
+        Remote.extension "current" newActivity error
 
     else
         Nothing
@@ -373,6 +376,28 @@ newActivityOf error =
 newActivity : Decoder NewActivity
 newActivity =
     D.map2 NewActivity (D.field "messages" (D.list message)) (D.field "lastMessageId" D.int)
+
+
+{-| A day from now, for a snooze. Pressed again after a lost answer it is the time of the first press, so
+that the server finds the ticket snoozed already and writes no second change; ten minutes later it is a new
+wish. `asked` is the ticket and the time of the last press.
+-}
+snoozeUntil : Settings -> Int -> Maybe ( Int, Int ) -> Int
+snoozeUntil settings id asked =
+    let
+        day =
+            Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) (Settings.now settings)) + 24 * 3600 * 1000
+    in
+    case asked of
+        Just ( before, until ) ->
+            if before == id && day - until < 10 * 60 * 1000 then
+                until
+
+            else
+                day
+
+        Nothing ->
+            day
 
 
 {-| The body of a change of who has the ticket, its status and whom it waits for: the rest stays

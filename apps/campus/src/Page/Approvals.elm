@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.Ids as Ids
@@ -40,18 +41,18 @@ type alias Model =
     , noteError : Maybe String
     , busy : Bool
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Approvals)
+    = Got (Result Remote.Problem Approvals)
     | QueueMsg WorkQueue.Msg
     | Retry
     | NoteInput Int String
     | Approve Int
     | Return Int
-    | Acted Int String (Result Api.Failure Data.Done)
+    | Acted Int String (KlarApi.Reply Data.Done)
     | Dismiss
 
 
@@ -63,7 +64,7 @@ init context nonce =
       , noteError = Nothing
       , busy = False
       , failure = Nothing
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       }
     , load context
     )
@@ -118,19 +119,28 @@ update context msg model =
 
         act id action body =
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                -- grades that were returned may be submitted and decided again, with the same words: the version of the
+                -- section makes that another write
+                version =
+                    model.data
+                        |> Remote.toMaybe
+                        |> Maybe.andThen (.items >> List.filter (\a -> a.id == id) >> List.head)
+                        |> Maybe.map .version
+                        |> Maybe.withDefault 0
+
+                ( keys, sending ) =
+                    Api.write
+                        { language = Context.language settings
+                        , method = "POST"
+                        , path = "/api/sections/" ++ String.fromInt id ++ "/grades/" ++ action
+                        , body = Just (Encode.object (( "version", Encode.int version ) :: body))
+                        , decoder = Data.doneDecoder
+                        , toMsg = Acted id action
+                        }
+                        model.keys
             in
             ( { model | busy = True, failure = Nothing, keys = keys }
-            , Api.request
-                { language = Context.language settings
-                , method = "POST"
-                , path = "/api/sections/" ++ String.fromInt id ++ "/grades/" ++ action
-                , key = key
-                , body = Just body
-                , decoder = Data.doneDecoder
-                , toMsg = Acted id action
-                }
+            , sending
             , NoEffect
             )
     in
@@ -196,7 +206,7 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                act id "approve" (Encode.object [])
+                act id "approve" []
 
         Return id ->
             if model.busy then
@@ -206,66 +216,58 @@ update context msg model =
                 ( { model | noteError = Just (text locale "Skriv en merknad til læreren." "Write a note for the teacher.") }, Cmd.none, NoEffect )
 
             else
-                act id "return" (Encode.object [ ( "note", Encode.string (noteOf id model) ) ])
+                act id "return" [ ( "note", Encode.string (noteOf id model) ) ]
 
-        Acted id action (Ok done) ->
+        Acted id action reply ->
             let
-                items =
-                    model.data |> Remote.toMaybe |> Maybe.map .items |> Maybe.withDefault []
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-                next =
-                    nextAfter id items
-
-                remaining =
-                    Remote.map (\d -> { d | items = List.filter (\a -> a.id /= id) d.items }) model.data
-
-                queue =
-                    WorkQueue.setSelected ids next model.queue
+                settled =
+                    { model | busy = False, keys = keys }
             in
-            ( { model
-                | busy = False
-                , keys = Api.settleKey (Ok done) model.keys
-                , data = Remote.refresh remaining
-                , queue = queue
-                , notes = Dict.remove id model.notes
-                , noteError = Nothing
-              }
-            , Cmd.batch [ load context, Cmd.map QueueMsg (WorkQueue.focusSelected queue) ]
-            , Notice
-                (if action == "approve" then
-                    text locale "Karakterene er godkjent" "Grades approved"
+            case result of
+                Ok done ->
+                    let
+                        items =
+                            model.data |> Remote.toMaybe |> Maybe.map .items |> Maybe.withDefault []
 
-                 else
-                    text locale "Karakterene er sendt tilbake" "Grades returned"
-                )
-                done.name
-            )
+                        next =
+                            nextAfter id items
 
-        Acted _ _ (Err failure) ->
-            ( { model
-                | busy = False
-                , keys = Api.settleKey (Err failure) model.keys
-                , failure =
-                    Just
-                        (if String.isEmpty failure.message then
-                            text locale "Kunne ikke lagre." "Could not save."
+                        remaining =
+                            Remote.map (\d -> { d | items = List.filter (\a -> a.id /= id) d.items }) model.data
+
+                        queue =
+                            WorkQueue.setSelected ids next model.queue
+                    in
+                    ( { settled
+                        | data = Remote.refresh remaining
+                        , queue = queue
+                        , notes = Dict.remove id model.notes
+                        , noteError = Nothing
+                      }
+                    , Cmd.batch [ load context, Cmd.map QueueMsg (WorkQueue.focusSelected queue) ]
+                    , Notice
+                        (if action == "approve" then
+                            text locale "Karakterene er godkjent" "Grades approved"
 
                          else
-                            Api.reason locale failure
+                            text locale "Karakterene er sendt tilbake" "Grades returned"
                         )
-              }
-            , if failure.status == 409 then
-                -- somebody else was first: the queue as it is now
-                load context
+                        done.name
+                    )
 
-              else
-                Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
+                Err failure ->
+                    ( { settled | failure = Just (Api.reason locale failure) }
+                    , if Remote.kind failure == Remote.conflict then
+                        -- somebody else was first, or the answer to the first try was lost: the queue as it is now
+                        load context
 
-              else
-                NoEffect
-            )
+                      else
+                        Cmd.none
+                    , Ui.ended result
+                    )
 
 
 {-| The note typed for one section: each keeps its own while the person goes through the queue.

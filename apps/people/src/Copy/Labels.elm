@@ -3,6 +3,7 @@ module Copy.Labels exposing (contact, employmentLabel, field, jobFamilies, jobFa
 {-| Labels of the codes the server sends: server field names, statuses and kinds.
 -}
 
+import Copy
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -123,6 +124,15 @@ field locale key =
     case key of
         "created" ->
             pick locale "Opprettet" "Created"
+
+        "locale" ->
+            Copy.settingsLanguage locale
+
+        "mode" ->
+            Copy.settingsTheme locale
+
+        "density" ->
+            Copy.settingsDensity locale
 
         "firstName" ->
             pick locale "Fornavn" "First name"

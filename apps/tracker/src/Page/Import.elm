@@ -12,7 +12,7 @@ the file; which column fills which field; every row in a grid, corrected there o
 server reads the file, keeps it while the person reviews it, and writes all rows or none.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Import as Wire exposing (Done, Preview, Row)
 import Context exposing (Context, Out(..))
 import Copy
@@ -20,9 +20,9 @@ import Copy.Failure
 import Copy.Import as T
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Checkbox as Checkbox
@@ -64,20 +64,20 @@ type alias Model =
     , submitted : Bool
     , busy : Bool
     , problem : Maybe String
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotProjects (Result Failure (List Api.Project))
+    = GotProjects (Result Remote.Problem (List Api.Project))
     | ReloadProjects
     | ProjectMsg (Select.Msg String)
     | DropMsg FileDrop.Msg
     | ReadFile
-    | GotPreview (Result Failure Preview)
+    | GotPreview (Result Remote.Problem Preview)
     | ChoiceMsg String (Select.Msg Int)
     | ToReview
-    | Remapped (Result Failure Preview)
+    | Remapped (KlarApi.Reply Preview)
     | GoTo Int
     | GridMsg Grid.Msg
     | RemoveRow Int
@@ -85,7 +85,7 @@ type Msg
     | Triage Bool
     | FirstProblem
     | Run
-    | Ran (Result Failure Done)
+    | Ran (KlarApi.Reply Done)
     | Again
     | NoOp
 
@@ -105,7 +105,7 @@ init ctx =
       , submitted = False
       , busy = False
       , problem = Nothing
-      , keys = Api.newKeyBook ctx.keySeed
+      , keys = KlarApi.keys (ctx.keySeed ++ "import")
       }
     , loadProjects
     )
@@ -135,7 +135,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         GotProjects result ->
-            ( { model | projects = Remote.settle model.projects (Result.mapError Api.failureProblem result) }, Cmd.none, expired result )
+            ( { model | projects = Remote.settle model.projects result }, Cmd.none, expired result )
 
         ReloadProjects ->
             ( { model | projects = Remote.refresh model.projects }, loadProjects, [] )
@@ -163,14 +163,13 @@ update ctx msg model =
                 , onlyProblems = False
                 , step = Columns
                 , submitted = False
-                , keys = Api.keyDone model.keys
               }
             , Klar.focus "import-map-title" NoOp
             , []
             )
 
-        GotPreview (Err failure) ->
-            failed ctx failure model
+        GotPreview (Err problem) ->
+            failed ctx problem model
 
         ChoiceMsg field inner ->
             case Dict.get field model.choices of
@@ -184,14 +183,16 @@ update ctx msg model =
             toReview { model | submitted = True, problem = Nothing }
                 |> focusing [ ( not (Dict.member "title" (mappingOf model)), "import-map-title" ) ]
 
-        Remapped (Ok preview) ->
-            ( { model | busy = False, preview = Just preview, rows = preview.rows, grid = Review.begin ctx preview, onlyProblems = False, step = Rows, submitted = False, keys = Api.keyDone model.keys }
-            , Klar.focus "import-run" NoOp
-            , []
-            )
+        Remapped reply ->
+            case Api.settle reply model of
+                ( settled, Ok preview ) ->
+                    ( { settled | busy = False, preview = Just preview, rows = preview.rows, grid = Review.begin ctx preview, onlyProblems = False, step = Rows, submitted = False }
+                    , Klar.focus "import-run" NoOp
+                    , []
+                    )
 
-        Remapped (Err failure) ->
-            failed ctx failure model
+                ( settled, Err problem ) ->
+                    failed ctx problem settled
 
         GoTo index ->
             if model.busy then
@@ -237,35 +238,32 @@ update ctx msg model =
         Run ->
             run ctx { model | problem = Nothing }
 
-        Ran (Ok done) ->
-            ( { model | busy = False, step = Finished done, preview = Nothing, rows = [], drop = FileDrop.clear model.drop, keys = Api.keyDone model.keys }
-            , Klar.focus "import-done-show" NoOp
-            , []
-            )
+        Ran reply ->
+            case Api.settle reply model of
+                ( settled, Ok done ) ->
+                    ( { settled | busy = False, step = Finished done, preview = Nothing, rows = [], drop = FileDrop.clear settled.drop }
+                    , Klar.focus "import-done-show" NoOp
+                    , []
+                    )
 
-        Ran (Err failure) ->
-            if failure.status == 422 then
-                case model.preview of
-                    Just preview ->
-                        let
-                            ( grid, rest ) =
-                                Review.reject ctx preview model.rows failure.fields model.grid
-                        in
-                        ( { model
-                            | busy = False
-                            , grid = grid
-                            , keys = Api.keyDone model.keys
-                            , problem = Just (String.join " " (T.kept (Settings.locale ctx.settings) :: rest))
-                          }
-                        , Cmd.none
-                        , []
-                        )
+                ( settled, Err problem ) ->
+                    case ( Remote.kind problem == Remote.validation, settled.preview ) of
+                        ( True, Just preview ) ->
+                            let
+                                ( grid, rest ) =
+                                    Review.reject ctx preview settled.rows (KlarApi.fields problem) settled.grid
+                            in
+                            ( { settled
+                                | busy = False
+                                , grid = grid
+                                , problem = Just (String.join " " (T.kept (Settings.locale ctx.settings) :: rest))
+                              }
+                            , Cmd.none
+                            , []
+                            )
 
-                    Nothing ->
-                        failed ctx failure model
-
-            else
-                failed ctx failure model
+                        _ ->
+                            failed ctx problem settled
 
         Again ->
             ( { model | step = ChooseFile, submitted = False, triage = False, problem = Nothing }, Klar.focus "import-file" NoOp, [] )
@@ -274,11 +272,11 @@ update ctx msg model =
             ( model, Cmd.none, [] )
 
 
-expired : Result Failure a -> List Out
+expired : Result Remote.Problem a -> List Out
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 [ SessionEnded ]
 
             else
@@ -288,30 +286,22 @@ expired result =
             []
 
 
-{-| A refusal is an answer, so the next try is a new write; a lost connection keeps the key.
--}
-failed : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
-failed ctx failure model =
+failed : Context -> Remote.Problem -> Model -> ( Model, Cmd Msg, List Out )
+failed ctx problem model =
     ( { model
         | busy = False
         , problem =
             Just
-                (case Dict.values failure.fields of
+                (case Dict.values (KlarApi.fields problem) of
                     [] ->
-                        Copy.Failure.message (Settings.locale ctx.settings) failure
+                        Copy.Failure.message (Settings.locale ctx.settings) problem
 
                     texts ->
                         String.join " " texts
                 )
-        , keys =
-            if failure.status == 0 then
-                model.keys
-
-            else
-                Api.keyDone model.keys
       }
     , Cmd.none
-    , expired (Err failure)
+    , expired (Err problem)
     )
 
 
@@ -330,12 +320,11 @@ focusing fields ( model, cmd, outs ) =
 readFile : Model -> ( Model, Cmd Msg, List Out )
 readFile model =
     case ( Select.value model.project, FileDrop.chosen model.drop, model.busy ) of
-        ( Just project, { info, file } :: _, False ) ->
+        ( Just project, { file } :: _, False ) ->
             let
-                -- The file itself is not in the key's book: its name and size stand for it, and another file chosen
-                -- under the same name is another body to the server, which then refuses the old key.
-                ( key, keys ) =
-                    Api.keyFor (E.list E.string [ "file", project, info.name, String.fromInt info.size ]) model.keys
+                -- A new key for each press: reading a file twice leaves two previews and imports nothing.
+                ( keys, key ) =
+                    KlarApi.newKey model.keys
             in
             ( { model | busy = True, keys = keys }
             , Api.upload { path = "imports/preview?project=" ++ project, file = file, key = key, tracker = "import-file" } Wire.previewDecoder GotPreview
@@ -368,12 +357,6 @@ toReview model =
             let
                 mapping =
                     mappingOf model
-
-                body =
-                    Wire.mappingBody mapping
-
-                ( key, keys ) =
-                    Api.keyFor body model.keys
             in
             if model.busy || not (Dict.member "title" mapping) then
                 ( model, Cmd.none, [] )
@@ -382,10 +365,9 @@ toReview model =
                 ( { model | step = Rows, submitted = False }, Klar.focus "import-run" NoOp, [] )
 
             else
-                ( { model | busy = True, keys = keys }
-                , Api.send { method = "PUT", path = "imports/" ++ String.fromInt preview.id ++ "/mapping", body = Just body, key = Just key } Wire.previewDecoder Remapped
-                , []
-                )
+                { model | busy = True }
+                    |> Api.writeAnew { method = "PUT", path = "imports/" ++ String.fromInt preview.id ++ "/mapping", body = Just (Wire.mappingBody mapping) } Wire.previewDecoder Remapped
+                    |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
         Nothing ->
             ( { model | step = ChooseFile }, Cmd.none, [] )
@@ -410,14 +392,10 @@ run ctx model =
                             , skip = List.map .line preview.rows |> List.filter (\line -> not (List.member line left))
                             , rows = Review.changes ctx preview model.rows model.grid
                             }
-
-                    ( key, keys ) =
-                        Api.keyFor body model.keys
                 in
-                ( { model | busy = True, keys = keys }
-                , Api.send { method = "POST", path = "imports", body = Just body, key = Just key } Wire.doneDecoder Ran
-                , []
-                )
+                { model | busy = True }
+                    |> Api.write { method = "POST", path = "imports", body = Just body } Wire.doneDecoder Ran
+                    |> (\( sent, cmd ) -> ( sent, cmd, [] ))
 
         _ ->
             ( model, Cmd.none, [] )

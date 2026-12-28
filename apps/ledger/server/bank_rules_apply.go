@@ -110,6 +110,8 @@ func applyRulesNow(c *Ctx) (any, error) {
 		if err := c.audit("bankrule.apply", "bank_batch", run.BatchID, fmt.Sprintf("%d lines, %s", run.Count, minor(run.Sum))); err != nil {
 			return nil, err
 		}
+	} else {
+		c.NoAudit()
 	}
 	c.status = 201
 	return run, nil

@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -74,14 +75,15 @@ type alias Model =
     , saving : Bool
     , problems : List String
     , theirs : Maybe Page
-    , counter : Int
+    , added : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Page)
-    | Refreshed (Result Api.Failure Page)
-    | GotServices (Result Api.Failure (List ( String, String )))
+    = Got (Result Remote.Problem Page)
+    | Refreshed (Result Remote.Problem Page)
+    | GotServices (Result Remote.Problem (List ( String, String )))
     | Retry
     | TitleTyped String
     | IntroMsg MarkdownEditor.Msg
@@ -97,7 +99,7 @@ type Msg
     | Undo
     | Redo
     | Save
-    | Saved Draft (Result Api.Failure Page)
+    | Saved Draft (KlarApi.Reply Page)
     | UseTheirs
     | KeepMine
     | PreviewMsg PublicStatus.Msg
@@ -123,11 +125,12 @@ init ctx =
       , dialog = Modal.init "status-component-dialog"
       , part = Form.init Component.form
       , editing = Nothing
-      , posts = Posts.init
+      , posts = Posts.init ctx.keySeed
       , saving = False
       , problems = []
       , theirs = Nothing
-      , counter = 0
+      , added = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , Cmd.batch [ Status.getEditorPage l Got, loadServices l ]
     , []
@@ -138,7 +141,7 @@ loadServices : Locale -> Cmd Msg
 loadServices l =
     Api.get l
         "/services?pageSize=200&sort=name&dir=asc"
-        (Catalogue.answerDecoder Catalogue.serviceRowDecoder |> D.map (.rows >> List.map (\r -> ( r.key, r.name ))))
+        (KlarApi.pageDecoder Catalogue.serviceRowDecoder |> D.map (.rows >> List.map (\r -> ( r.key, r.name ))))
         GotServices
 
 
@@ -220,7 +223,7 @@ update ctx msg model =
             ( load page model, Cmd.none, [] )
 
         Got (Err failure) ->
-            ( { model | page = Remote.settle model.page (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
+            ( { model | page = Remote.settle model.page (Err failure) }, Cmd.none, ended failure )
 
         Refreshed (Ok page) ->
             -- only the live part (states and posts): the draft and the version it started from stay
@@ -384,35 +387,8 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved sent (Ok page) ->
-            ( { model
-                | saving = False
-                , page = Remote.Loaded page
-                , version = page.version
-                , ids = StatusDraft.idsAfterSave sent page
-                , history = History.markSavedAs sent model.history
-                , problems = []
-                , theirs = Nothing
-              }
-            , Cmd.none
-            , [ Notify Theme.Success (Copy.saved l) ]
-            )
-
-        Saved sent (Err failure) ->
-            let
-                stopped =
-                    { model | saving = False }
-            in
-            if Api.endsSession failure then
-                ( stopped, Cmd.none, [ SessionEnded ] )
-
-            else
-                case Maybe.andThen (D.decodeValue Status.pageDecoder >> Result.toMaybe) failure.current of
-                    Just page ->
-                        ( { stopped | theirs = Just page, problems = [] }, focus "status-page-conflict", [] )
-
-                    Nothing ->
-                        ( { stopped | problems = refusals sent failure }, Cmd.none, [] )
+        Saved sent reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> wasSaved l sent result { model | keys = keys })
 
         UseTheirs ->
             ( Maybe.map (\page -> load page model) model.theirs |> Maybe.withDefault model, focus "status-title", [] )
@@ -455,14 +431,43 @@ update ctx msg model =
             ( model, Cmd.none, [] )
 
 
+wasSaved : Locale -> Draft -> Result Remote.Problem Page -> Model -> ( Model, Cmd Msg, List Out )
+wasSaved l sent result model =
+    case result of
+        Ok page ->
+            ( { model
+                | saving = False
+                , page = Remote.Loaded page
+                , version = page.version
+                , ids = StatusDraft.idsAfterSave sent page
+                , history = History.markSavedAs sent model.history
+                , problems = []
+                , theirs = Nothing
+              }
+            , Cmd.none
+            , [ Notify Theme.Success (Copy.saved l) ]
+            )
+
+        Err failure ->
+            case ( KlarApi.sessionEnded failure, Remote.extension "current" Status.pageDecoder failure ) of
+                ( True, _ ) ->
+                    ( { model | saving = False }, Cmd.none, [ SessionEnded ] )
+
+                ( False, Just page ) ->
+                    ( { model | saving = False, theirs = Just page, problems = [] }, focus "status-page-conflict", [] )
+
+                ( False, Nothing ) ->
+                    ( { model | saving = False, problems = refusals l sent failure }, Cmd.none, [] )
+
+
 focus : String -> Cmd Msg
 focus id =
     Klar.focus id Focused
 
 
-ended : Api.Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if Api.endsSession failure then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
@@ -474,14 +479,11 @@ save ctx model =
     let
         draft =
             History.present model.history
+
+        ( keys, cmd ) =
+            Status.savePage (Settings.locale ctx.settings) (StatusDraft.encode model.ids model.version draft) (Saved draft) model.keys
     in
-    ( { model | saving = True, problems = [], counter = model.counter + 1 }
-    , Status.savePage (Settings.locale ctx.settings)
-        (ctx.keySeed ++ "-status-page-" ++ String.fromInt model.counter)
-        (StatusDraft.encode model.ids model.version draft)
-        (Saved draft)
-    , []
-    )
+    ( { model | saving = True, problems = [], keys = keys }, cmd, [] )
 
 
 closeDialog : Model -> ( Model, Cmd Msg, List Out )
@@ -496,7 +498,7 @@ applyPart ctx model =
             Settings.locale ctx.settings
 
         key =
-            Maybe.withDefault ("new-" ++ String.fromInt model.counter) model.editing
+            Maybe.withDefault ("new-" ++ String.fromInt model.added) model.editing
 
         apply values =
             if StatusDraft.nameTaken key values.name (History.present model.history) then
@@ -504,7 +506,7 @@ applyPart ctx model =
                     |> (\( part, cmd ) -> ( { model | part = part }, Cmd.map PartMsg cmd, [] ))
 
             else
-                { model | counter = model.counter + 1 }
+                { model | added = model.added + 1 }
                     |> record
                         (if model.editing == Nothing then
                             Copy.didAdd l
@@ -532,8 +534,8 @@ applyPart ctx model =
 
 {-| The server's field messages in the words of the page: `components.2.name` is the name of the third component.
 -}
-refusals : Draft -> Api.Failure -> List String
-refusals sent failure =
+refusals : Locale -> Draft -> Remote.Problem -> List String
+refusals l sent failure =
     let
         whose field =
             case String.split "." field of
@@ -546,24 +548,20 @@ refusals sent failure =
                 _ ->
                     ""
     in
-    if Dict.isEmpty failure.fields then
-        [ failure.message ]
+    if Dict.isEmpty (KlarApi.fields failure) then
+        [ Api.explain l failure ]
 
     else
-        Dict.toList failure.fields |> List.map (\( field, message ) -> whose field ++ message)
+        Dict.toList (KlarApi.fields failure) |> List.map (\( field, message ) -> whose field ++ message)
 
 
 titleProblem : Locale -> Draft -> Maybe String
 titleProblem l draft =
-    let
-        size =
-            String.length (String.trim draft.title)
-    in
-    if size < 3 || size > 80 then
-        Just (Copy.titleLength l)
+    if StatusDraft.titleFits draft then
+        Nothing
 
     else
-        Nothing
+        Just (Copy.titleLength l)
 
 
 {-| Undo and redo by key, also in the title and the introduction, whose every key the history records. They rest

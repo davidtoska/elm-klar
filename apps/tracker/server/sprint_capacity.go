@@ -50,6 +50,18 @@ func (s *Server) putCapacity(c *Ctx) (any, error) {
 			return nil, c.Invalid("user", "Only a member of the project can have capacity.", "Bare et medlem av prosjektet kan ha kapasitet.")
 		}
 	}
+	same := true
+	for _, m := range in.Members {
+		var n int
+		if err = c.DB.QueryRow(`SELECT count(*) FROM sprint_capacity WHERE sprint=? AND user=? AND points=?`, id, m.User, m.Points).Scan(&n); err != nil {
+			return nil, err
+		}
+		same = same && n == 1
+	}
+	if same {
+		r, err := buildReport(c, id)
+		return asItIs(c, r, err)
+	}
 	for _, m := range in.Members {
 		if _, err = c.DB.Exec(`INSERT INTO sprint_capacity(sprint,user,points) VALUES(?,?,?) ON CONFLICT(sprint,user) DO UPDATE SET points=excluded.points`, id, m.User, m.Points); err != nil {
 			return nil, err

@@ -3,16 +3,16 @@ module Page.Plan.Types exposing (Day, Model, Msg(..), currentDepot, editsDepot, 
 {-| The model and messages of the day plan, apart so that the view can read them.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Routes as Routes
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Table as Table
 import Klar.Toast as Toast
 import Page.Plan.Cards exposing (Outcome)
-import Ui
 import Ui.DayControls as DayControls
 import Ui.MoveStops as MoveStops
 import Ui.NewRoute as NewRoute
@@ -29,9 +29,8 @@ type alias Day =
 
 
 type alias Model =
-    { seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
+    { openings : KlarApi.Keys
+    , keys : KlarApi.Keys
     , date : String
     , wanted : Maybe Int
     , depotIds : List Int
@@ -46,7 +45,7 @@ type alias Model =
     , build : ConfirmDialog.State
     , publish : ConfirmDialog.State
     , outcome : Maybe Outcome
-    , failed : Maybe Failure
+    , failed : Maybe Remote.Problem
     , toasts : Toast.State Msg
     , move : MoveStops.Model
     , queue : List Int
@@ -56,8 +55,8 @@ type alias Model =
 
 
 type Msg
-    = GotDepots (Result Failure (List Api.Depot))
-    | GotDay Int (Result Failure Day)
+    = GotDepots (Result Remote.Problem (List Api.Depot))
+    | GotDay Int (Result Remote.Problem Day)
     | Reload
     | DepotMsg (Select.Msg Int)
     | PoolMsg Table.Msg
@@ -65,23 +64,23 @@ type Msg
     | AskBuild
     | BuildMsg ConfirmDialog.Msg
     | RunBuild
-    | GotBuild (Result Failure Outcome)
+    | GotBuild (KlarApi.Reply Outcome)
     | AskPublish
     | PublishMsg ConfirmDialog.Msg
     | RunPublish
-    | GotPublish (Result Failure Outcome)
+    | GotPublish (KlarApi.Reply Outcome)
     | CancelDialogs
     | AddSelected
-    | GotInsert Int String (Result Failure ( Int, Int ))
+    | GotInsert Int String (KlarApi.Reply ( Int, Int ))
     | MoveClick Int
-    | GotMoveDetail Int (Result Failure Routes.Detail)
+    | GotMoveDetail Int (Result Remote.Problem Routes.Detail)
     | MoveMsg MoveStops.Msg
     | MoveCancel
     | ControlsMsg DayControls.Msg
     | NewRouteMsg NewRoute.Msg
     | OpenNewRoute
     | NewRouteCancel
-    | SavedUi (Result Failure String)
+    | SavedUi (KlarApi.Reply String)
     | ToastMsg Toast.Msg
     | Dismiss
     | Focused

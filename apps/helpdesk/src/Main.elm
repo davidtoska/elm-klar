@@ -3,7 +3,7 @@ module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; the ports are in `Ports`.
 -}
 
-import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromKb, fromMacros, fromNewTicket, fromOrganisation, fromOrganisationForm, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromKb, fromMacros, fromNewTicket, fromOrganisation, fromOrganisationForm, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, left, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -13,6 +13,7 @@ import Context exposing (Out)
 import Copy.Session as Copy
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
@@ -55,7 +56,8 @@ import Ports exposing (printPage, savePreferences)
 import Route exposing (Route(..))
 import Task
 import Time
-import Types exposing (Flags, Model, Msg(..), Session(..), Source(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
+import Transport
+import Types exposing (Flags, Mark, Model, Msg(..), Session(..), Source(..), densityFromKey, isOfSession, modeFromKey, withPreferences)
 import Url exposing (Url)
 import View exposing (canDo, context, currentUser, locale, navigation, paletteEnv, shortcuts)
 
@@ -78,7 +80,7 @@ init flags url key =
         route =
             Route.fromUrl url
 
-        base =
+        browser =
             Settings.default
                 |> Settings.withTheme Theme.plum
                 |> Settings.withMode Theme.System
@@ -86,28 +88,35 @@ init flags url key =
 
         settings =
             flags.preferences
-                |> Maybe.andThen (\text -> D.decodeString (Settings.preferencesDecoder base) text |> Result.toMaybe)
-                |> Maybe.withDefault base
+                |> Maybe.andThen (\text -> D.decodeString (Settings.preferencesDecoder browser) text |> Result.toMaybe)
+                |> Maybe.withDefault browser
+
+        l =
+            Settings.locale settings
+
+        ( keys, part ) =
+            Api.parts (KlarApi.keys ("hd-" ++ flags.seed))
 
         ( survey, surveyCmd ) =
             case route of
                 Survey token ->
-                    Page.Survey.open (Settings.locale settings) token Page.Survey.init
+                    Page.Survey.open l token (Page.Survey.init (part "survey"))
 
                 _ ->
-                    ( Page.Survey.init, Cmd.none )
+                    ( Page.Survey.init (part "survey"), Cmd.none )
 
         ( help, helpCmd ) =
             case route of
                 Help token ->
-                    Page.Help.open (Settings.locale settings) token Page.Help.init
+                    Page.Help.open l token Page.Help.init
 
                 _ ->
                     ( Page.Help.init, Cmd.none )
     in
     ( { key = key
       , route = route
-      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True) Page.Inbox.init) (Route.key route)
+      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True) (Page.Inbox.init (part "inbox"))) (Route.key route)
+      , browser = browser
       , settings = settings
       , clockSkew = 0
       , session = Booting
@@ -118,41 +127,44 @@ init flags url key =
       , demoUsers = []
       , dashboard = Page.Dashboard.init
       , reports = Page.Reports.init
-      , tickets = Page.Tickets.init
-      , ticket = Page.Ticket.init Locale.en
+      , tickets = Page.Tickets.init (part "tickets")
+      , ticket = Page.Ticket.init (part "ticket") l
       , customers = Page.Customers.init
-      , customer = Page.Customer.init
+      , customer = Page.Customer.init (part "customer")
       , organisations = Page.Organisations.init
       , organisation = Page.Organisation.init
-      , organisationForm = Page.OrganisationForm.init
-      , inbox = Page.Inbox.init
-      , macroPage = Page.Macros.init
-      , sla = Page.Sla.init Locale.en
-      , views = Page.Views.init
+      , organisationForm = Page.OrganisationForm.init (part "org")
+      , inbox = Page.Inbox.init (part "inbox")
+      , macroPage = Page.Macros.init (part "macro")
+      , sla = Page.Sla.init (part "sla")
+      , views = Page.Views.init (part "views")
       , audit = Page.Audit.init
-      , admin = Page.Admin.init Locale.en
+      , admin = Page.Admin.init (part "admin") l
       , print = Page.Print.init
-      , automationRuns = Page.AutomationRuns.init
+      , automationRuns = Page.AutomationRuns.init (part "auto")
       , search = Page.Search.init
-      , kb = Page.Kb.init Locale.en
-      , settingsPage = Page.Settings.init
+      , kb = Page.Kb.init (part "kb") l
+      , settingsPage = Page.Settings.init (part "settings")
       , palette = Palette.init
       , shortcuts = Shortcut.init
-      , newTicket = Page.TicketNew.init Locale.en
-      , customerForm = Page.CustomerForm.init Locale.en
-      , customerImport = Page.CustomerImport.init
-      , shifts = Page.Shifts.init Locale.en
+      , newTicket = Page.TicketNew.init (part "new") l
+      , customerForm = Page.CustomerForm.init (part "person") l
+      , customerImport = Page.CustomerImport.init (part "import")
+      , shifts = Page.Shifts.init (part "shift") l
       , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
       , survey = survey
       , help = help
       , notice = Nothing
-      , live = Live.init
-      , pageSeed = flags.seed
-      , writes = 0
+      , live = Live.init (part "live")
+      , keys = keys
+      , person = 0
+      , signIns = 0
+      , opened = 0
+      , leaving = False
       }
     , Cmd.batch
-        [ Api.get (Settings.locale settings) "/api/session" Session.session GotSession
-        , Api.get (Settings.locale settings) "/api/demo-users" Session.demoUsers GotDemoUsers
+        [ Api.get l "/api/session" Session.session GotSession
+        , Api.get l "/api/demo-users" Session.demoUsers GotDemoUsers
         , Cmd.map SurveyMsg surveyCmd
         , Cmd.map HelpMsg helpCmd
         , Task.map2 Clock Time.here Time.now |> Task.perform identity
@@ -199,7 +211,7 @@ signedIn user before =
 
         next =
             -- The page opens on the server's day: `ServerClock` comes only after it has asked.
-            { model | session = SignedIn user, settings = withUser user model.settings |> Settings.withZone user.zone |> Settings.withNow (Time.millisToPosix user.servedAt) }
+            { model | session = SignedIn user, signIns = model.signIns + 1, leaving = False, settings = withPreferences model.browser user.preferences model.settings |> Settings.withZone user.zone |> Settings.withNow (Time.millisToPosix user.servedAt) }
 
         ( entered, cmd ) =
             if model.route == SignIn then
@@ -245,8 +257,100 @@ withContext model run =
             ( model, Cmd.none )
 
 
+{-| Every command says who asked and in which session, so that an answer to somebody else, or to a session
+that is over, is known when it comes (`From` in `step`).
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            step msg model
+    in
+    ( next, Cmd.map (From { person = next.person, signIns = next.signIns, opened = next.opened }) cmd )
+
+
+{-| An answer to what was asked in an earlier session. Another person never sees it. The same person does
+(what they were writing is still open), but it cannot end the session they are in now.
+-}
+late : Mark -> Msg -> Model -> ( Model, Cmd Msg )
+late mark msg model =
+    case msg of
+        SignedOutDone reply ->
+            -- it ended a session that was over: whoever is here has signed in since
+            ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+        SettingsSaved reply ->
+            if mark.person /= model.person then
+                ( { model | keys = Tuple.first (KlarApi.settle reply model.keys) }, Cmd.none )
+
+            else
+                lateToSame msg model
+
+        _ ->
+            if mark.person /= model.person && isOfSession msg then
+                ( model, Cmd.none )
+
+            else
+                lateToSame msg model
+
+
+{-| The forms begin anew at every address; the other pages keep what they have.
+-}
+isOfForm : Msg -> Bool
+isOfForm msg =
+    case msg of
+        NewTicketMsg _ ->
+            True
+
+        CustomerFormMsg _ ->
+            True
+
+        OrganisationFormMsg _ ->
+            True
+
+        KbMsg inner ->
+            Page.Kb.isForm inner
+
+        SlaMsg inner ->
+            Page.Sla.isForm inner
+
+        AutomationRunsMsg inner ->
+            Page.AutomationRuns.isForm inner
+
+        MacrosMsg inner ->
+            Page.Macros.isForm inner
+
+        _ ->
+            False
+
+
+lateToSame : Msg -> Model -> ( Model, Cmd Msg )
+lateToSame msg model =
+    let
+        ( next, cmd ) =
+            step msg { model | leaving = False }
+    in
+    case ( model.session, next.session ) of
+        ( SignedIn _, SignedOut _ ) ->
+            -- The 401 of the session before. The form it answers is free again, and the page is read anew.
+            { model
+                | keys = next.keys
+                , ticket = next.ticket
+                , newTicket = next.newTicket
+                , customerForm = next.customerForm
+                , organisationForm = next.organisationForm
+                , sla = next.sla
+                , kb = next.kb
+            }
+                |> syncGuard
+                |> enter model.route
+
+        _ ->
+            ( { next | leaving = model.leaving && next.signIns == model.signIns }, cmd )
+
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step msg model =
     let
         l =
             locale model
@@ -254,6 +358,17 @@ update msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none )
+
+        From mark inner ->
+            if mark.opened /= model.opened && isOfForm inner then
+                -- The form was left: its answer must not mark the next one as saved, or leave it.
+                ( model, Cmd.none )
+
+            else if mark.signIns == model.signIns && mark.person == model.person then
+                step inner model
+
+            else
+                late mark inner model
 
         Go route ->
             let
@@ -354,11 +469,7 @@ update msg model =
                     ( next, Cmd.map SignInMsg cmd )
 
         SignOut ->
-            let
-                ( key, keyed ) =
-                    freshKey model
-            in
-            ( keyed, Api.write l "DELETE" key "/api/session" E.null Api.empty SignedOutDone )
+            Api.writeAnew l { method = "DELETE", url = "/api/session", body = Nothing } Api.empty SignedOutDone { model | leaving = True }
 
         GotDemoUsers (Ok users) ->
             ( { model | demoUsers = users }, Cmd.none )
@@ -367,7 +478,7 @@ update msg model =
             ( { model | demoUsers = [] }, Cmd.none )
 
         SwitchDemo address ->
-            ( model, Api.write l "POST" "" "/api/demo-session" (E.object [ ( "email", E.string address ) ]) Session.session Switched )
+            ( model, Api.query l "/api/demo-session" (E.object [ ( "email", E.string address ) ]) Session.session Switched )
 
         Switched (Ok user) ->
             let
@@ -377,10 +488,20 @@ update msg model =
             signedIn user { fresh | session = SignedIn user }
 
         Switched (Err error) ->
-            unlessExpired error model ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
+            unlessExpired error model (refusedHere (Api.message l error) model)
 
-        SignedOutDone _ ->
-            ( resetSession Nothing model, Nav.replaceUrl model.key (Route.href Dashboard) )
+        SignedOutDone reply ->
+            case Api.settle reply model of
+                ( next, Ok () ) ->
+                    left next
+
+                ( next, Err error ) ->
+                    if KlarApi.sessionEnded error then
+                        left next
+
+                    else
+                        -- The session is still open on the server, so the page stays.
+                        refusedHere (Copy.stillSignedIn l ++ " " ++ Api.message l error) { next | leaving = False }
 
         UserMenuMsg inner ->
             let
@@ -399,7 +520,7 @@ update msg model =
         LiveMsg inner ->
             let
                 ( live, cmd, out ) =
-                    Live.update l model.pageSeed inner model.live
+                    Live.update l inner model.live
 
                 next =
                     { model | live = live }
@@ -415,7 +536,7 @@ update msg model =
                     refreshed entities (Cmd.map LiveMsg cmd) next
 
                 Live.Open route ->
-                    update (Go route) next |> Tuple.mapSecond (\go -> Cmd.batch [ Cmd.map LiveMsg cmd, go ])
+                    step (Go route) next |> Tuple.mapSecond (\go -> Cmd.batch [ Cmd.map LiveMsg cmd, go ])
 
         TicketsMsg inner ->
             withContext model
@@ -447,7 +568,7 @@ update msg model =
             fromCustomers (Page.Customers.update l (listQuery model.route) inner model.customers) model
 
         CustomerMsg inner ->
-            fromCustomer (Page.Customer.update l (seed model) inner model.customer) model
+            fromCustomer (Page.Customer.update l inner model.customer) model
 
         OrganisationsMsg inner ->
             fromOrganisations (Page.Organisations.update l (listQuery model.route) inner model.organisations) model
@@ -464,7 +585,7 @@ update msg model =
                 ( shown, cmd ) =
                     case Page.Inbox.answered inner of
                         Just detail ->
-                            update (TicketMsg (Page.Ticket.GotDetail detail.ticket.id (Ok detail))) model
+                            step (TicketMsg (Page.Ticket.GotDetail detail.ticket.id (Ok detail))) model
 
                         Nothing ->
                             ( model, Cmd.none )
@@ -473,10 +594,10 @@ update msg model =
                 |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
         MacrosMsg inner ->
-            fromMacros (Page.Macros.update model.settings (seed model) inner model.macroPage) model
+            fromMacros (Page.Macros.update model.settings inner model.macroPage) model
 
         ViewsMsg inner ->
-            fromViews (Page.Views.update model.settings (seed model) inner model.views) model
+            fromViews (Page.Views.update model.settings inner model.views) model
 
         SlaMsg inner ->
             withContext model (\ctx -> fromSla (Page.Sla.update ctx inner model.sla) model)
@@ -495,13 +616,13 @@ update msg model =
             fromPrint (printPage ()) (Page.Print.update inner model.print) model
 
         AdminMsg inner ->
-            fromAdmin (Page.Admin.update l (seed model) inner model.admin) model
+            fromAdmin (Page.Admin.update l inner model.admin) model
 
         AuditMsg inner ->
             fromAudit (Page.Audit.update l inner model.audit) model
 
         AutomationRunsMsg inner ->
-            fromAutomationRuns (Page.AutomationRuns.update l (seed model) inner model.automationRuns) model
+            fromAutomationRuns (Page.AutomationRuns.update l inner model.automationRuns) model
 
         KbMsg inner ->
             withContext model (\ctx -> fromKb (Page.Kb.update ctx inner model.kb) model)
@@ -554,7 +675,7 @@ update msg model =
                     ( model, Cmd.map SearchMsg Page.Search.focusInput )
 
                 _ ->
-                    update (Go (Search "")) model
+                    step (Go (Search "")) model
 
         SetSingleKeys on ->
             setSingleKeys on model
@@ -565,7 +686,7 @@ update msg model =
         SurveyMsg inner ->
             let
                 ( survey, cmd ) =
-                    Page.Survey.update model.settings (seed model) inner model.survey
+                    Page.Survey.update model.settings inner model.survey
             in
             ( { model | survey = survey }, Cmd.map SurveyMsg cmd )
 
@@ -577,7 +698,7 @@ update msg model =
             ( { model | help = help }, Cmd.map HelpMsg cmd )
 
         SettingsMsg inner ->
-            fromSettings (Page.Settings.update l (seed model) inner model.settingsPage) model
+            fromSettings (Page.Settings.update l inner model.settingsPage) model
 
         ShortcutMsg inner ->
             let
@@ -589,16 +710,16 @@ update msg model =
             in
             case fired of
                 Just fire ->
-                    update fire next
+                    step fire next
 
                 Nothing ->
                     ( next, Cmd.none )
 
         NewTicketMsg inner ->
-            fromNewTicket (Page.TicketNew.update l (seed model) inner model.newTicket) model
+            fromNewTicket (Page.TicketNew.update l inner model.newTicket) model
 
         CustomerFormMsg inner ->
-            fromCustomerForm (Page.CustomerForm.update l (seed model) inner model.customerForm) model
+            fromCustomerForm (Page.CustomerForm.update l inner model.customerForm) model
 
         ShiftsMsg inner ->
             withContext model
@@ -637,14 +758,27 @@ update msg model =
         SetDensity key ->
             saveSettings { model | settings = Settings.withDensity (densityFromKey key) model.settings }
 
-        SettingsSaved (Ok ()) ->
-            ( model, Cmd.none )
+        SettingsSaved reply ->
+            case Api.settle reply model of
+                ( next, Ok () ) ->
+                    ( next, Cmd.none )
 
-        SettingsSaved (Err error) ->
-            unlessExpired error model ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
+                ( next, Err error ) ->
+                    unlessExpired error next (refusedHere (Api.message l error) next)
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
+
+
+{-| Why something of the frame was refused: on the settings page above the settings, elsewhere in a toast.
+-}
+refusedHere : String -> Model -> ( Model, Cmd Msg )
+refusedHere text model =
+    if model.route == Settings then
+        ( { model | notice = Just ( Theme.Danger, text ) }, Cmd.none )
+
+    else
+        following (Just (Context.Notify Theme.Danger text)) Cmd.none model
 
 
 {-| What a palette item does, in the terms of the keys and menus that already do it.
@@ -653,22 +787,22 @@ runCommand : Palette.Command -> Model -> ( Model, Cmd Msg )
 runCommand command model =
     case command of
         Palette.GoTo route ->
-            update (Go route) model
+            step (Go route) model
 
         Palette.TakeNext ->
-            update (InboxMsg Page.Inbox.TakeNext) model
+            step (InboxMsg Page.Inbox.TakeNext) model
 
         Palette.SetLanguage code ->
-            update (SetLanguage code) model
+            step (SetLanguage code) model
 
         Palette.SetMode key ->
-            update (SetMode key) model
+            step (SetMode key) model
 
         Palette.TicketStatus status ->
-            update (TicketMsg (Page.Ticket.SetStatus status)) model
+            step (TicketMsg (Page.Ticket.SetStatus status)) model
 
         Palette.AssignMe ->
-            update (TicketMsg Page.Ticket.AssignToMe) model
+            step (TicketMsg Page.Ticket.AssignToMe) model
 
 
 {-| A change of language, mode or density: kept in `localStorage` at once and sent to the
@@ -679,14 +813,11 @@ saveSettings model =
     case currentUser model of
         Just _ ->
             let
-                ( key, keyed ) =
-                    freshKey model
+                ( keys, request ) =
+                    KlarApi.savePreferences model.settings model.keys
             in
-            ( keyed
-            , Cmd.batch
-                [ keepLocally model.settings
-                , Api.write (locale model) "PUT" key "/api/preferences" (Settings.encodePreferences model.settings) (D.succeed ()) SettingsSaved
-                ]
+            ( { model | keys = keys }
+            , Cmd.batch [ keepLocally model.settings, Transport.send (locale model) request SettingsSaved ]
             )
 
         Nothing ->

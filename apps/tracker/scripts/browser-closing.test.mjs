@@ -220,7 +220,7 @@ const keyboardAt = async (id, what) => {
 };
 
 test('the keyboard stays where it was when a write does not go through (tracker-g2-4)', { timeout: 400000 }, async () => {
-  const lost = 'The connection was interrupted.';
+  const lost = 'The server could not be reached.';
   await signedInAs(people.ivar);
   await goto(page, server.url + '/issues/WEB-14');
   await there('#issue-thread-draft');

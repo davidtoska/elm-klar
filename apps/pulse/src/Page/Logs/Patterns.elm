@@ -31,7 +31,7 @@ type alias Model =
 
 
 type Msg
-    = Got String (Result Api.Failure (List Pattern))
+    = Got String (Result Remote.Problem (List Pattern))
     | TableMsg Table.Msg
     | Picked Pattern
     | Retry
@@ -119,11 +119,11 @@ update ctx msg model =
 
 {-| A search that was not understood has no patterns; the page says what is wrong with it.
 -}
-unlessRefused : Result Api.Failure (List Pattern) -> Result Api.Failure (List Pattern)
+unlessRefused : Result Remote.Problem (List Pattern) -> Result Remote.Problem (List Pattern)
 unlessRefused result =
     case result of
         Err failure ->
-            if failure.status == 422 then
+            if Remote.kind failure == Remote.validation then
                 Ok []
 
             else

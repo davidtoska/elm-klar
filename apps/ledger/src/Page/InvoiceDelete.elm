@@ -5,10 +5,10 @@ sales user may delete only their own drafts; the server answers 403 `notYours` o
 dialog shows it. Split out of `Page.Invoice`, which is near the size bar.
 -}
 
-import Api
 import Copy.InvoiceDelete as D
 import Html exposing (Html)
 import Json.Decode as Decode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Icon as Icon
@@ -21,7 +21,7 @@ import Ui exposing (Effect(..))
 
 type alias Model =
     { confirm : ConfirmDialog.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -30,12 +30,12 @@ type Msg
     | Cancel
     | Confirm
     | DialogMsg ConfirmDialog.Msg
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
 
 
 init : String -> Model
 init seed =
-    { confirm = ConfirmDialog.init "invoice-delete-dialog", keys = Api.initKeys (seed ++ "-delete") }
+    { confirm = ConfirmDialog.init "invoice-delete-dialog", keys = KlarApi.keys (seed ++ "-delete") }
 
 
 update : Settings -> Int -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -72,25 +72,19 @@ update settings id msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, send ) =
+                        Ui.write (Settings.locale settings)
+                            { method = "DELETE", url = "/api/invoices/" ++ String.fromInt id, body = Nothing }
+                            (Decode.succeed ())
+                            Deleted
+                            model.keys
                 in
-                ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                , Api.requestIn (Settings.locale settings)
-                    { method = "DELETE"
-                    , path = "/api/invoices/" ++ String.fromInt id
-                    , key = key
-                    , body = Nothing
-                    , decoder = Decode.succeed ()
-                    , toMsg = Deleted
-                    }
-                , NoEffect
-                )
+                ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, send, NoEffect )
 
-        Deleted result ->
+        Deleted reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
@@ -101,13 +95,9 @@ update settings id msg model =
                     ( { model | confirm = dialog, keys = keys }, Cmd.map DialogMsg cmd, GoTo (Route.href Route.Invoices) )
 
                 Err failure ->
-                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }
                     , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.unauthorized failure
                     )
 
 

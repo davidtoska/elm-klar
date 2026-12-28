@@ -11,6 +11,7 @@ import Copy.Session as Copy
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -30,6 +31,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import ListAddress
 import Route
+import Url.Builder as Builder
 
 
 type Out
@@ -48,8 +50,8 @@ type alias State =
 
 type Msg
     = ListMsg (ServerList.Msg Api.Organisation)
-    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Api.Organisation))
-    | GotManagers (Result Api.Failure (List Session.User))
+    | GotList ServerList.Request (Result Remote.Problem (ServerList.Answer Api.Organisation))
+    | GotManagers (Result Remote.Problem (List Session.User))
 
 
 init : State
@@ -149,7 +151,7 @@ follow l current plan state =
 
 url : Locale -> State -> ServerList.Request -> String
 url l state request =
-    Api.listUrl "organisations" (fields l state.managers) filterIds [] request
+    Builder.absolute [ "api", "organisations" ] (KlarApi.listParams (Api.filterParams (fields l state.managers) filterIds) request)
 
 
 fetch : Locale -> ServerList.Request -> String -> Cmd Msg
@@ -174,11 +176,11 @@ update l current msg state =
             follow l current (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Expired )
 
             else
-                follow l current (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l current (ServerList.update (ServerList.got request (Err error)) state.list) state
 
         GotManagers result ->
             let

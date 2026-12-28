@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
-	"strconv"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -102,7 +101,7 @@ func (s *skipper) list() []bulkSkip {
 
 func tooMany(c *Ctx, n int) error {
 	p := c.Fail(422, "tooMany", fmt.Sprintf("%d issues match; change at most %d at a time.", n, maxBulk), fmt.Sprintf("%d saker passer; endre høyst %d om gangen.", n, maxBulk))
-	p.Fields["target"] = strconv.Itoa(n)
+	p.Extra = map[string]any{"matches": n} // not in Fields: those texts are what a 422 tells the reader
 	return p
 }
 
@@ -345,6 +344,9 @@ func (s *Server) bulkRun(c *Ctx, write bool) (any, error) {
 	}
 	if err = checkBulkSet(c, &in, single || len(ids) == 0); err != nil {
 		return nil, err
+	}
+	if apply && len(ids) == 0 {
+		c.NoAudit() // none were left
 	}
 	res := &bulkResult{SingleProject: single, Total: len(ids), Skipped: []bulkSkip{}, Applied: apply}
 	var op int64

@@ -1,10 +1,11 @@
-module Context exposing (Context, Out(..), lang)
+module Context exposing (Context, Out(..), keys, lang)
 
 {-| What every page is given by `Main`, and what a page can ask `Main` to do.
 -}
 
 import Api.Session exposing (Me, User)
 import Browser.Navigation as Nav
+import Klar.Api as KlarApi
 import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
@@ -39,6 +40,14 @@ type Out
     | InboxChanged Int
     | InboxStale
     | RefreshPages (List String)
+
+
+{-| The `Idempotency-Key`s of one part of a page. The word is its own in the page: two parts with the
+same one would count the same keys.
+-}
+keys : { a | keySeed : String } -> String -> KlarApi.Keys
+keys ctx part =
+    KlarApi.keys (ctx.keySeed ++ "-" ++ part)
 
 
 lang : Context -> Locale

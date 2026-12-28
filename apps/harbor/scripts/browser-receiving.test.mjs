@@ -130,6 +130,8 @@ for (const [who, user] of [['Sam', people.sam], ['Taylor', taylor]]) {
     const session = await apiLogin(server.url, user);
     const purchase = (await getApi(server.url, session, 'receiving')).body.items.filter(i => i.kind === 'purchases' && i.lines.length > 1).at(-1);
     assert.ok(purchase, 'a purchase with several open lines');
+    // On some days it is the same purchase for both, with what Sam received on it.
+    const { received: before } = (await getApi(server.url, session, `purchases/${purchase.id}`)).body.view;
     await harborSignIn(page, server.url, user, `/#/harbor/purchases/${purchase.id}`);
     await page.wait('!!document.querySelector("#purchase-preview")', 'the purchase');
     const named = await page.evaluate('[...document.querySelectorAll("main a, main button")].map(b => b.innerText.trim()).filter(t => /^Receive /.test(t))');
@@ -144,7 +146,7 @@ for (const [who, user] of [['Sam', people.sam], ['Taylor', taylor]]) {
     await page.click('#receiving-post');
     await see(page, 'Receipt posted');
     const after = (await getApi(server.url, session, `purchases/${purchase.id}`)).body;
-    assert.equal(after.view.received, 1);
+    assert.equal(after.view.received, before + 1);
     assert.equal(after.record.status, 'partially received');
     assert.deepEqual(problems(page, /status of 401/), []);
   }));

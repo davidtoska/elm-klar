@@ -328,4 +328,22 @@ DROP TRIGGER IF EXISTS webhook_secret_once;
 ALTER TABLE subscription_changes ADD COLUMN from_interval TEXT NOT NULL DEFAULT '';
 ALTER TABLE subscription_changes ADD COLUMN to_interval TEXT NOT NULL DEFAULT '';
 `},
+	// A row no client could read is left behind (broken JSON, or JSON of another shape); a notice
+	// with such params keeps its row and loses only them. The inbox of klar-go is ordered by id and
+	// the seed wrote the newest first, so the notices get new ids in the order of their times.
+	{Version: 20, Name: "preferences, saved views and notifications kept by klar-go", SQL: `
+INSERT INTO klar_preferences(user_id,json) SELECT user_id,json FROM preferences
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='object' AND json<>'{}' ELSE 0 END;
+DROP TABLE preferences;
+INSERT INTO klar_saved_views(user_id,list,views) SELECT user_id,list,json FROM saved_views
+  WHERE CASE WHEN json_valid(json) THEN json_type(json)='array' ELSE 0 END;
+DROP TABLE saved_views;
+INSERT INTO klar_notifications(user_id,at,kind,params,entity,entity_id,read_at)
+  SELECT user_id,at,kind,
+    CASE WHEN tenant_id IS NULL THEN shown ELSE json_set(shown,'$.tenantId',tenant_id) END,
+    entity,COALESCE(entity_id,0),read_at
+  FROM (SELECT *, CASE WHEN json_valid(params) THEN CASE WHEN json_type(params)='object' THEN params ELSE '{}' END ELSE '{}' END AS shown FROM notifications)
+  ORDER BY at,id;
+DROP TABLE notifications;
+`},
 }

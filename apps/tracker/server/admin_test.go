@@ -242,6 +242,7 @@ func TestAuditInNorwegian(t *testing.T) {
 		{"user", "Created the user Kåre Østby as member", "Opprettet brukeren Kåre Østby som medlem"},
 		{"sprint", "Closed API Sprint 8: 10 of 13 points, 3 issues carried", "Avsluttet API Sprint 8: 10 av 13 poeng, 3 saker flyttet videre"},
 		{"preferences", "Changed preferences", "Endret innstillinger"},
+		{"preferences", "Preferences changed", "Endret innstillinger"},
 		{"issue", "WEB-256: priority medium -> low", "WEB-256: prioritet middels -> lav"},
 		{"issue", "API-40: sprint - -> API Sprint 9", "API-40: sprint ingen -> API Sprint 9"},
 		{"issue", "Created WEB-9 Costs $2 to run", "Opprettet WEB-9 Costs $2 to run"},

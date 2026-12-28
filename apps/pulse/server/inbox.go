@@ -165,6 +165,7 @@ ORDER BY e.at,e.id`, incidentID)
 }
 
 type ackManyBody struct {
+	seen
 	ServiceKey string `json:"serviceKey"`
 	RuleID     int64  `json:"ruleId"`
 }

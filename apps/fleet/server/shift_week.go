@@ -140,6 +140,9 @@ func (s *Server) copyWeek(c *Ctx) (any, error) {
 		}
 		created++
 	}
+	if created == 0 {
+		return c.asItIs(map[string]any{"created": 0, "skipped": skipped}, nil)
+	}
 	c.audit("shift.copyWeek", "depot", in.DepotID, fmt.Sprintf("Copied %d shifts from the week of %s to the week of %s", created, in.FromWeek, in.ToWeek), map[string]any{"skipped": len(skipped)})
 	return map[string]any{"created": created, "skipped": skipped}, nil
 }

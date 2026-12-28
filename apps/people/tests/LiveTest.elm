@@ -5,6 +5,7 @@ import Copy.Live as Copy
 import Dict
 import Expect
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Locale as Locale
 import Test exposing (Test, describe, test)
 
@@ -23,9 +24,9 @@ suite =
                     |> Expect.equal (Ok { latest = 12, entities = [ "leave", "employee" ], unread = 3, newest = 9 })
         , test "a notification keeps numbers and texts in its params as text" <|
             \_ ->
-                D.decodeString Notifications.answerDecoder """{"items":[{"id":4,"kind":"work.anniversary","params":{"years":6,"by":"x"},"entity":"employee","entityId":30,"createdAt":1781074802000,"read":false}],"more":false,"unread":1}"""
-                    |> Result.map (\answer -> List.map (\item -> ( item.id, Dict.get "years" item.params, item.read )) answer.items)
-                    |> Expect.equal (Ok [ ( 4, Just "6", False ) ])
+                KlarApi.inbox.read (KlarApi.Answered 200 """{"items":[{"id":4,"kind":"work.anniversary","params":{"years":6,"by":"x"},"entity":"employee","entityId":30,"at":1781074802000,"unread":true}],"unread":1}""")
+                    |> Result.map (\answer -> List.map (\item -> ( item.id, Dict.get "years" item.params, item.unread )) answer.items)
+                    |> Expect.equal (Ok [ ( 4, Just "6", True ) ])
         , test "a decision reads as a sentence in each language" <|
             \_ ->
                 Expect.equal

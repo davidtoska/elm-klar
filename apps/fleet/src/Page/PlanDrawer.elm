@@ -17,16 +17,15 @@ rule text with the dates of the next five years (at most 60). The picker is not 
 so its problems are given to the form with `Form.outside`.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Maintenance as Maintenance exposing (Full)
 import Context exposing (Context)
 import Copy.Maintenance as Words
 import Copy.Vehicles as VehicleWords
-import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
-import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date exposing (Date)
@@ -65,9 +64,8 @@ type alias Model =
     , picker : RecurrencePicker.State
     , opened : Maybe Recurrence.Rule
     , base : Remote Full
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , openings : KlarApi.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -75,13 +73,13 @@ type Msg
     = DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | PickerMsg RecurrencePicker.Msg
-    | GotPlans (Result Failure (List Full))
+    | GotPlans (Result Remote.Problem (List Full))
     | Retry
     | Save
     | Cancel
     | DiscardMsg ConfirmDialog.Msg
     | Discard
-    | Saved Submission.Ticket (Result Failure Full)
+    | Saved Submission.Ticket (KlarApi.Reply Full)
 
 
 {-| What the page that owns the drawer is told: nothing, or that a plan was stored.
@@ -106,9 +104,8 @@ init seed =
     , picker = RecurrencePicker.init pickerId (Date.fromEpochDay 0)
     , opened = Nothing
     , base = Remote.NotAsked
-    , attempt = Nothing
-    , seed = seed
-    , counter = 0
+    , openings = KlarApi.keys seed
+    , keys = KlarApi.keys seed
     }
 
 
@@ -128,9 +125,14 @@ open ctx opener planId vehicleId model =
 
         ( drawer, cmd ) =
             Drawer.open opener (Drawer.setInitialFocus [ Form.domId fields.title ] model.drawer)
+
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
     in
     ( { model
-        | vehicleId = vehicleId
+        | openings = openings
+        , keys = keys
+        , vehicleId = vehicleId
         , mode = Maybe.map Edit planId |> Maybe.withDefault Create
         , drawer = drawer
         , form = Form.init form |> Form.set fields.startOn (Just day) |> Form.markClean
@@ -143,7 +145,6 @@ open ctx opener planId vehicleId model =
 
                 Nothing ->
                     Remote.NotAsked
-        , attempt = Nothing
       }
     , Cmd.batch
         [ Cmd.map DrawerMsg cmd
@@ -162,18 +163,14 @@ load vehicleId =
     Api.get ("/api/maintenance/plans?vehicle=" ++ String.fromInt vehicleId) (D.list Maintenance.fullDecoder) GotPlans
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         GotPlans (Err f) ->
             Just f
 
-        Saved _ (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+        Saved _ reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -296,7 +293,7 @@ update ctx msg model =
                 |> (\( picker, cmd ) -> ( sync ctx { model | picker = picker }, Cmd.map PickerMsg cmd, Quiet ))
 
         GotPlans (Err f) ->
-            ( { model | base = Remote.settle model.base (Err (Api.failureProblem f)) }, Cmd.none, Quiet )
+            ( { model | base = Remote.settle model.base (Err f) }, Cmd.none, Quiet )
 
         GotPlans (Ok plans) ->
             case ( model.mode, List.filter (\p -> Just p.id == modeId model) plans ) of
@@ -304,7 +301,7 @@ update ctx msg model =
                     ( sync ctx (loaded ctx plan model), Cmd.none, Quiet )
 
                 _ ->
-                    ( { model | base = Remote.settle model.base (Err (Api.failureProblem { status = 404, code = "not_found", message = "", fields = Dict.empty })) }, Cmd.none, Quiet )
+                    ( { model | base = Remote.settle model.base (Err (Remote.problem Remote.notFound)) }, Cmd.none, Quiet )
 
         Retry ->
             ( { model | base = Remote.refresh model.base }, load model.vehicleId, Quiet )
@@ -332,16 +329,19 @@ update ctx msg model =
             else
                 save ctx model
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\p -> Words.saved ctx.locale p.title) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\p -> Words.saved ctx.locale p.title) |> Result.mapError KlarApi.submissionError)
                         form
                         model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok plan ->
@@ -349,7 +349,7 @@ update ctx msg model =
                         ( drawer, closing ) =
                             Drawer.close model.drawer
                     in
-                    ( { answered | drawer = drawer, form = Form.markClean state, attempt = Nothing }
+                    ( { answered | drawer = drawer, form = Form.markClean state }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closing ]
                     , Stored (Words.saved ctx.locale plan.title)
                     )
@@ -390,16 +390,6 @@ loaded ctx plan model =
     }
 
 
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
-
-
 submitting : Model -> Bool
 submitting model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
@@ -435,12 +425,6 @@ save ctx model =
                     else
                         Nothing
 
-                body =
-                    Declaration.encode target calendar request.values
-
-                ( key, remembered ) =
-                    Ui.attemptKey (model.seed ++ "-plan-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
-
                 ( method, path ) =
                     case model.mode of
                         Edit id ->
@@ -448,14 +432,15 @@ save ctx model =
 
                         Create ->
                             ( "POST", "/api/maintenance/plans" )
+
+                ( keys, cmd ) =
+                    Api.write ctx.locale
+                        { method = method, url = path, body = Just (Declaration.encode target calendar request.values) }
+                        Maintenance.fullDecoder
+                        (Saved request.ticket)
+                        model.keys
             in
-            ( { next | attempt = remembered, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Api.send method path (Just key) (Just body) Maintenance.fullDecoder (Saved request.ticket)
-                ]
-            , Quiet
-            )
+            ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Quiet )
 
 
 

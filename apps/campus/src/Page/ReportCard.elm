@@ -13,6 +13,7 @@ import Html.Attributes as Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
@@ -43,15 +44,15 @@ type alias Model =
     , comment : InlineEdit.State
     , table : Table.State Int
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , reissue : Reissue.Model
     }
 
 
 type Msg
-    = Got (Result Api.Failure Card)
+    = Got (Result Remote.Problem Card)
     | CommentMsg InlineEdit.Msg
-    | Saved String (Result Api.Failure Int)
+    | Saved String (KlarApi.Reply Int)
     | TableMsg Table.Msg
     | Dismiss
     | OpenReissue
@@ -67,7 +68,7 @@ init context nonce id =
       , comment = InlineEdit.init "card-comment" ""
       , table = Table.init "card-lines"
       , failure = Nothing
-      , keys = Api.initKeys nonce
+      , keys = KlarApi.keys nonce
       , reissue = Reissue.init nonce
       }
     , load context id
@@ -117,63 +118,55 @@ update context msg model =
             case ( starts, InlineEdit.pending comment ) of
                 ( True, Just value ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, sending ) =
+                            Api.write
+                                { language = Context.language settings
+                                , method = "PUT"
+                                , path = "/api/report-cards/" ++ String.fromInt model.id
+                                , body = Just (Encode.object [ ( "homeroomComment", Encode.string value ), ( "version", Encode.int model.version ) ])
+                                , decoder = Decode.field "version" Decode.int
+                                , toMsg = Saved value
+                                }
+                                model.keys
                     in
                     ( { model | comment = comment, keys = keys, failure = Nothing }
-                    , Cmd.batch
-                        [ Cmd.map CommentMsg cmd
-                        , Api.request
-                            { language = Context.language settings
-                            , method = "PUT"
-                            , path = "/api/report-cards/" ++ String.fromInt model.id
-                            , key = key
-                            , body = Just (Encode.object [ ( "homeroomComment", Encode.string value ), ( "version", Encode.int model.version ) ])
-                            , decoder = Decode.field "version" Decode.int
-                            , toMsg = Saved value
-                            }
-                        ]
+                    , Cmd.batch [ Cmd.map CommentMsg cmd, sending ]
                     , NoEffect
                     )
 
                 _ ->
                     ( { model | comment = comment }, Cmd.map CommentMsg cmd, NoEffect )
 
-        Saved value (Ok version) ->
-            ( { model
-                | comment = InlineEdit.saved model.comment
-                , version = version
-                , keys = Api.settleKey (Ok version) model.keys
-                , card = Remote.map (\c -> { c | homeroomComment = value }) model.card
-              }
-            , Cmd.none
-            , Notice (text locale "Kommentaren er lagret" "Comment saved") (model.card |> Remote.toMaybe |> Maybe.map .studentName |> Maybe.withDefault "")
-            )
+        Saved value reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+            in
+            case result of
+                Ok version ->
+                    ( { model
+                        | comment = InlineEdit.saved model.comment
+                        , version = version
+                        , keys = keys
+                        , card = Remote.map (\c -> { c | homeroomComment = value }) model.card
+                      }
+                    , Cmd.none
+                    , Notice (text locale "Kommentaren er lagret" "Comment saved") (model.card |> Remote.toMaybe |> Maybe.map .studentName |> Maybe.withDefault "")
+                    )
 
-        Saved _ (Err failure) ->
-            ( { model
-                | comment = InlineEdit.failed (Api.toProblem failure) model.comment
-                , keys = Api.settleKey (Err failure) model.keys
-                , failure =
-                    Just
-                        (if String.isEmpty failure.message then
-                            text locale "Kunne ikke lagre." "Could not save."
+                Err failure ->
+                    ( { model
+                        | comment = InlineEdit.failed failure model.comment
+                        , keys = keys
+                        , failure = Just (Api.reason locale failure)
+                      }
+                    , if Remote.kind failure == Remote.conflict then
+                        load context model.id
 
-                         else
-                            Api.reason locale failure
-                        )
-              }
-            , if failure.status == 409 then
-                load context model.id
-
-              else
-                Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+                      else
+                        Cmd.none
+                    , Ui.ended result
+                    )
 
         TableMsg inner ->
             let

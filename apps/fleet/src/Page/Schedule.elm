@@ -8,14 +8,16 @@ picks the day and marks days with unconfirmed shifts; "Confirm shifts" confirms 
 the six after it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Drivers as Drivers
 import Api.Schedule as Schedule exposing (Shift)
 import Context exposing (Context)
+import Copy.Failure as Failure
 import Copy.Schedule as Words
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Date as Date
@@ -34,7 +36,7 @@ import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
 import Page.Schedule.Drawer as Drawer
 import Page.Schedule.Events as Events exposing (EventId(..), dayMarkers, eventIds)
-import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shiftOf, shown, toast)
+import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shiftOf, shown, toast)
 import Page.Schedule.Vehicles as Vehicles
 import Page.Schedule.Week as Week
 import Time
@@ -53,42 +55,29 @@ dirty model =
     Drawer.dirty model.drawer
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
-    let
-        expired result =
-            case result of
-                Err f ->
-                    if f.status == 401 then
-                        Just f
-
-                    else
-                        Nothing
-
-                Ok _ ->
-                    Nothing
-    in
     case msg of
         GotDepots r ->
-            expired r
+            Ui.errorOf r
 
         GotDrivers r ->
-            expired r
+            Ui.errorOf r
 
         GotVehicles r ->
-            expired r
+            Ui.errorOf r
 
         GotShifts _ r ->
-            expired r
+            Ui.errorOf r
 
         GotAbsences r ->
-            expired r
+            Ui.errorOf r
 
-        GotConfirmed r ->
-            expired r
+        GotConfirmed reply ->
+            Ui.errorOf (KlarApi.result reply)
 
-        Moved r ->
-            expired r
+        Moved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         DrawerMsg inner ->
             Drawer.failure inner
@@ -112,8 +101,8 @@ enter ctx seed =
             Date.fromPosix (Settings.zone ctx.settings) ctx.now
     in
     ( { mode = ByDay
-      , week = Week.init seed today
-      , byVehicle = Vehicles.init seed today
+      , week = Week.init (KlarApi.keys (seed ++ "-week")) today
+      , byVehicle = Vehicles.init (KlarApi.keys (seed ++ "-vehicles")) today
       , grid = TimeGrid.init "schedule-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate today
       , calendar = Calendar.init "schedule-calendar" |> Calendar.setToday today |> Calendar.setValue (Just today) |> Calendar.showDate today
       , depots = []
@@ -128,12 +117,11 @@ enter ctx seed =
       , markers = Remote.Loading
       , moving = Nothing
       , creating = Nothing
-      , drawer = Drawer.init seed
+      , drawer = Drawer.init (seed ++ "-shift")
       , toasts = Toast.init "schedule-toasts"
       , confirming = False
       , problem = Nothing
-      , seed = seed
-      , counter = 0
+      , keys = KlarApi.keys seed
       }
     , Api.get "/api/depots" Api.depotsDecoder GotDepots
     )
@@ -157,7 +145,7 @@ update ctx msg model =
 
         clean =
             if depotChanged then
-                { next | week = Week.init next.seed (dayOf next), byVehicle = Vehicles.init next.seed (dayOf next) }
+                { next | week = Week.init next.week.keys (dayOf next), byVehicle = Vehicles.init next.byVehicle.keys (dayOf next) }
 
             else
                 next
@@ -228,7 +216,7 @@ step ctx msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | shifts = Remote.settle model.shifts (Result.mapError Api.failureProblem result), refocus = Nothing }
+                ( { model | shifts = Remote.settle model.shifts result, refocus = Nothing }
                 , Maybe.map (focusShift model) model.refocus |> Maybe.withDefault Cmd.none
                 )
 
@@ -239,7 +227,7 @@ step ctx msg model =
             ( model, Cmd.none )
 
         GotMarkers result ->
-            ( { model | markers = Remote.settle model.markers (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | markers = Remote.settle model.markers result }, Cmd.none )
 
         GridMsg inner ->
             let
@@ -336,47 +324,64 @@ step ctx msg model =
                         body =
                             E.object [ ( "depotId", E.int depot ), ( "from", E.string (iso from) ), ( "to", E.string (iso (Date.addDays 6 from)) ) ]
                     in
-                    ( { model | confirming = True, counter = model.counter + 1 }
-                    , Api.send "POST" "/api/shifts/confirm" (Just (model.seed ++ "-confirm-" ++ String.fromInt model.counter)) (Just body) Schedule.confirmedDecoder GotConfirmed
-                    )
+                    -- only shifts that are still planned are confirmed, so a second time does no harm
+                    Api.writeAnew ctx.locale { method = "POST", url = "/api/shifts/confirm", body = Just body } Schedule.confirmedDecoder GotConfirmed model.keys
+                        |> Tuple.mapFirst (\keys -> { model | confirming = True, keys = keys })
 
                 _ ->
                     ( model, Cmd.none )
 
-        GotConfirmed (Ok done) ->
-            let
-                ( next, cmd ) =
-                    toast ctx
-                        Theme.Success
-                        (Words.word ctx.locale "confirmedTitle")
-                        (Words.confirmedText ctx.locale done.confirmed (List.length done.skipped)
-                            ++ String.concat (List.map (\( _, reason ) -> " (" ++ Words.skippedReason ctx.locale reason ++ ")") (List.take 3 done.skipped))
-                        )
-                        { model | confirming = False }
+        GotConfirmed reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok done ) ->
+                    let
+                        ( next, cmd ) =
+                            toast ctx
+                                (if done.confirmed == 0 then
+                                    Theme.Info
 
-                ( after, load ) =
-                    reloadAll next
-            in
-            ( after, Cmd.batch [ cmd, load ] )
+                                 else
+                                    Theme.Success
+                                )
+                                (Words.word ctx.locale
+                                    (if done.confirmed == 0 then
+                                        "noneConfirmedTitle"
 
-        GotConfirmed (Err f) ->
-            toast ctx Theme.Danger (Words.word ctx.locale "notConfirmedTitle") (failText ctx f) { model | confirming = False }
+                                     else
+                                        "confirmedTitle"
+                                    )
+                                )
+                                (Words.confirmedText ctx.locale done.confirmed (List.length done.skipped)
+                                    ++ String.concat (List.map (\( _, reason ) -> " (" ++ Words.skippedReason ctx.locale reason ++ ")") (List.take 3 done.skipped))
+                                )
+                                { model | confirming = False, keys = keys }
 
-        Moved (Ok shift) ->
-            let
-                next =
-                    { model
-                        | moving = Nothing
-                        , shifts = Remote.map (\rows -> shift :: List.filter (\s -> s.id /= shift.id) rows) model.shifts
-                        , known = Dict.insert shift.id shift model.known
-                    }
-            in
-            ( next, Cmd.batch [ loadMarkers next, loadDay next ] )
+                        ( after, load ) =
+                            reloadAll next
+                    in
+                    ( after, Cmd.batch [ cmd, load ] )
 
-        Moved (Err f) ->
-            -- the refusal drops the draft: the event springs back, to its own day when it was dropped on another
-            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText ctx f) { model | moving = Nothing, grid = TimeGrid.withdraw model.grid }
-                |> springBack ctx model.moving
+                ( keys, Err f ) ->
+                    toast ctx Theme.Danger (Words.word ctx.locale "notConfirmedTitle") (Failure.text ctx.locale f) { model | confirming = False, keys = keys }
+
+        Moved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok shift ) ->
+                    let
+                        next =
+                            { model
+                                | moving = Nothing
+                                , keys = keys
+                                , shifts = Remote.map (\rows -> shift :: List.filter (\s -> s.id /= shift.id) rows) model.shifts
+                                , known = Dict.insert shift.id shift model.known
+                            }
+                    in
+                    ( next, Cmd.batch [ loadMarkers next, loadDay next ] )
+
+                ( keys, Err f ) ->
+                    -- the refusal drops the draft: the event springs back, to its own day when it was dropped on another
+                    toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (Failure.text ctx.locale f) { model | moving = Nothing, keys = keys, grid = TimeGrid.withdraw model.grid }
+                        |> springBack ctx model.moving
 
         DrawerMsg inner ->
             let
@@ -427,7 +432,7 @@ step ctx msg model =
                 Just depot ->
                     let
                         ( week, cmd, out ) =
-                            Week.update depot inner model.week
+                            Week.update ctx depot inner model.week
 
                         ( next, more ) =
                             case out of
@@ -461,7 +466,7 @@ step ctx msg model =
                 Just depot ->
                     let
                         ( page, cmd, out ) =
-                            Vehicles.update depot inner model.byVehicle
+                            Vehicles.update ctx depot inner model.byVehicle
 
                         base =
                             { model | byVehicle = page }
@@ -557,7 +562,7 @@ gesture ctx change model gridCmd =
                         moving =
                             { shift = shift, start = t.start, end = t.end, driver = Maybe.withDefault shift.driverId driver }
                     in
-                    ( { model | moving = Just moving, counter = model.counter + 1 }, Cmd.batch [ gridCmd, put model moving ] )
+                    put ctx moving model |> Tuple.mapSecond (\cmd -> Cmd.batch [ gridCmd, cmd ])
 
                 Nothing ->
                     ( model, gridCmd )

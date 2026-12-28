@@ -5,7 +5,6 @@ the server's decision (a teacher gets no guardians). The text is kept in the add
 (`/search?q=sol`); the server needs 2 to 100 characters.
 -}
 
-import Api
 import Api.Catalogue exposing (SearchGroup, SearchHit)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -39,7 +38,7 @@ type alias Model =
 type Msg
     = Typed String
     | Submit
-    | Got String (Result Api.Failure (List SearchGroup))
+    | Got String (Result Remote.Problem (List SearchGroup))
     | Retry
 
 

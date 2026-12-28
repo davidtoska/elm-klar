@@ -6,7 +6,7 @@ type with a sum footer that equals the card, a calendar with my leave and the pu
 holidays marked, and my requests.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Leave as Leave exposing (Card, Holiday, LeaveType, LedgerRow, Request)
 import Api.YearEnd as YearEnd
 import Context exposing (Context)
@@ -49,12 +49,12 @@ type alias Model =
 
 
 type Msg
-    = GotTypes (Result Failure (List LeaveType))
-    | GotBalances (Result Failure ( Int, List Card ))
-    | GotLedger (Result Failure (List LedgerRow))
-    | GotHolidays (Result Failure (List Holiday))
-    | GotYearEnd (Result Failure YearEnd.Preview)
-    | GotRequests (Result Failure (List Request))
+    = GotTypes (Result Remote.Problem (List LeaveType))
+    | GotBalances (Result Remote.Problem ( Int, List Card ))
+    | GotLedger (Result Remote.Problem (List LedgerRow))
+    | GotHolidays (Result Remote.Problem (List Holiday))
+    | GotYearEnd (Result Remote.Problem YearEnd.Preview)
+    | GotRequests (Result Remote.Problem (List Request))
     | CalendarMsg Calendar.Msg
     | LedgerTableMsg Table.Msg
     | RequestsTableMsg Table.Msg
@@ -119,27 +119,27 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         GotTypes result ->
-            ( { model | types = Ui.settle model.types result }, Cmd.none, Ui.expired result )
+            ( { model | types = Remote.settle model.types result }, Cmd.none, Ui.expired result )
 
         GotBalances result ->
             case result of
                 Ok ( year, _ ) ->
-                    ( { model | balances = Ui.settle model.balances result, calendar = Calendar.showMonth year (openingMonth ctx year) model.calendar }, loadYear ctx year, False )
+                    ( { model | balances = Remote.settle model.balances result, calendar = Calendar.showMonth year (openingMonth ctx year) model.calendar }, loadYear ctx year, False )
 
                 Err _ ->
-                    ( { model | balances = Ui.settle model.balances result }, Cmd.none, Ui.expired result )
+                    ( { model | balances = Remote.settle model.balances result }, Cmd.none, Ui.expired result )
 
         GotLedger result ->
-            ( { model | ledger = Ui.settle model.ledger result }, Cmd.none, Ui.expired result )
+            ( { model | ledger = Remote.settle model.ledger result }, Cmd.none, Ui.expired result )
 
         GotHolidays result ->
-            ( { model | holidays = Ui.settle model.holidays result }, Cmd.none, Ui.expired result )
+            ( { model | holidays = Remote.settle model.holidays result }, Cmd.none, Ui.expired result )
 
         GotYearEnd result ->
-            ( { model | yearEnd = Ui.settle model.yearEnd result }, Cmd.none, Ui.expired result )
+            ( { model | yearEnd = Remote.settle model.yearEnd result }, Cmd.none, Ui.expired result )
 
         GotRequests result ->
-            ( { model | requests = Ui.settle model.requests result }, Cmd.none, Ui.expired result )
+            ( { model | requests = Remote.settle model.requests result }, Cmd.none, Ui.expired result )
 
         CalendarMsg inner ->
             let

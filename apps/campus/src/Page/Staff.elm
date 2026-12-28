@@ -10,6 +10,7 @@ import Api.Catalogue exposing (Department, Staff, StaffRow)
 import Context exposing (Context)
 import Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -39,21 +40,22 @@ type alias Model =
     , drawer : Drawer.State
     , form : Form.State ()
     , departments : Remote (List Department)
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , formKeys : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg StaffRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer StaffRow))
-    | GotDepartments (Result Api.Failure (List Department))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer StaffRow))
+    | GotDepartments (Result Remote.Problem (List Department))
     | RetryDepartments
     | OpenNew
     | CloseNew
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Staff)
+    | Saved Submission.Ticket (KlarApi.Reply Staff)
 
 
 init : String -> Model
@@ -62,7 +64,8 @@ init nonce =
     , drawer = Drawer.init "staff-new-drawer"
     , form = blank
     , departments = Remote.NotAsked
-    , keys = Api.initKeys nonce
+    , keys = KlarApi.keys nonce
+    , formKeys = KlarApi.keys (nonce ++ "-form")
     }
 
 
@@ -118,8 +121,11 @@ update context msg model =
             let
                 ( drawer, cmd ) =
                     Drawer.open "staff-new" (Drawer.setInitialFocus [ "staff-firstname" ] model.drawer)
+
+                ( keys, formKeys ) =
+                    KlarApi.newKeys model.keys
             in
-            ( { model | drawer = drawer, form = blank, departments = Remote.refresh model.departments }
+            ( { model | drawer = drawer, form = blank, keys = keys, formKeys = formKeys, departments = Remote.refresh model.departments }
             , Cmd.batch
                 [ Cmd.map DrawerMsg cmd
                 , loadDepartments context
@@ -157,36 +163,38 @@ update context msg model =
                 attempt =
                     Form.submit (Settings.locale context.settings) Spec.form model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                send r =
-                    Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/staff"
-                        , key = key
-                        , body = Just (Spec.encode 0 r.values)
-                        , decoder = Api.Catalogue.staffDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                ( formKeys, sending ) =
+                    Api.whenValid attempt.request
+                        (\r ->
+                            { language = Context.language context.settings
+                            , method = "POST"
+                            , path = "/api/staff"
+                            , body = Just (Spec.encode 0 r.values)
+                            , decoder = Api.Catalogue.staffDecoder
+                            , toMsg = Saved r.ticket
+                            }
+                        )
+                        model.formKeys
             in
             if saving model then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                ( { model | form = attempt.state, formKeys = formKeys }
+                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sending ]
                 , NoEffect
                 )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( formKeys, result ) =
+                    KlarApi.settle reply model.formKeys
+
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError KlarApi.submissionError) Spec.form model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, formKeys = formKeys }
             in
             case result of
                 Ok s ->
@@ -199,15 +207,8 @@ update context msg model =
                     , GoToAnnounce (Route.href (Route.StaffDetail s.id)) (Locale.pick (Settings.locale context.settings) { nb = "Den ansatte er lagret", en = "Staff member saved" }) (s.firstName ++ " " ++ s.lastName)
                     )
 
-                Err failure ->
-                    ( settled
-                    , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                Err _ ->
+                    ( settled, Cmd.map FormMsg cmd, Ui.ended result )
 
 
 follow : Context -> Model -> ServerList.Step Int StaffRow -> ( Model, Cmd Msg, Effect )

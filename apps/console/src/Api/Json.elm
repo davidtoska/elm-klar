@@ -1,11 +1,10 @@
-module Api.Json exposing (answer, day, moment, momentOr)
+module Api.Json exposing (day, moment, momentOr)
 
 {-| The decoder helpers every `Api.<Area>` module shares. No transport here.
 -}
 
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
-import Klar.ServerList as ServerList
 import Time
 
 
@@ -37,12 +36,3 @@ day =
 momentOr : Decoder Time.Posix
 momentOr =
     Decode.oneOf [ moment, Decode.succeed (Time.millisToPosix 0) ]
-
-
-{-| A server list answers `{ items, total, page, pageSize }`.
--}
-answer : Decoder row -> Decoder (ServerList.Answer row)
-answer rowDecoder =
-    Decode.map2 (\rows total -> { rows = rows, total = Just total })
-        (Decode.field "items" (Decode.list rowDecoder))
-        (Decode.field "total" Decode.int)

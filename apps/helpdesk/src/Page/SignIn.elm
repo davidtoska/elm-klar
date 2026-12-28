@@ -13,11 +13,13 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
@@ -43,7 +45,7 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | Submit
     | Demo String String
-    | SignedInAs (Result Api.Failure Session.User)
+    | SignedInAs (Result Remote.Problem Session.User)
 
 
 {-| A submit while one is in flight is ignored: Enter in the password field and the
@@ -53,7 +55,7 @@ update : Locale -> Msg -> Form -> ( Form, Cmd Msg, Maybe Session.User )
 update l msg form =
     let
         signIn address password =
-            Api.write l "POST" "" "/api/session" (E.object [ ( "email", E.string address ), ( "password", E.string password ) ]) Session.session SignedInAs
+            Api.query l "/api/session" (E.object [ ( "email", E.string address ), ( "password", E.string password ) ]) Session.session SignedInAs
     in
     case msg of
         EmailInput value ->
@@ -80,7 +82,7 @@ update l msg form =
             ( empty, Cmd.none, Just user )
 
         SignedInAs (Err error) ->
-            ( { form | pending = False, errors = error.fields, message = Just error.message }, Cmd.none, Nothing )
+            ( { form | pending = False, errors = KlarApi.fields error, message = Just (Api.message l error) }, Cmd.none, Nothing )
 
 
 {-| The demo users come from `/api/demo-users` (the route exists only with `--demo`); none

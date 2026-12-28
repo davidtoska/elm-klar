@@ -5,7 +5,7 @@ beside it the purchase, the receipts and the invoice compared per line with the 
 After a decision the queue goes on to the next invoice and the focus to its first decision.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Finance exposing (Invoice, QueueItem)
 import Context exposing (Context)
 import Copy.Finance as F
@@ -39,8 +39,8 @@ type alias Model =
 
 type Msg
     = QueueMsg WorkQueue.Msg
-    | GotItems (Result Failure (List QueueItem))
-    | GotInvoice String (Result Failure Invoice)
+    | GotItems (Result Remote.Problem (List QueueItem))
+    | GotInvoice String (Result Remote.Problem Invoice)
     | Focused
 
 
@@ -49,7 +49,7 @@ type Msg
 type Out
     = Stay
     | CloseForm
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Scope =
@@ -115,11 +115,11 @@ update locked scope msg model =
                 ( loading, Cmd.batch [ Cmd.map QueueMsg cmd, load ], CloseForm )
 
         GotItems (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                ( { model | items = Remote.settle model.items (Err failure) }, Cmd.none, Stay )
 
         GotItems (Ok items) ->
             let
@@ -146,11 +146,11 @@ update locked scope msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if Api.endsSession failure then
                             ( model, Cmd.none, SignedOut failure )
 
                         else
-                            ( { model | invoice = Remote.settle model.invoice (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                            ( { model | invoice = Remote.settle model.invoice (Err failure) }, Cmd.none, Stay )
 
                     Ok invoice ->
                         ( { model | invoice = Remote.Loaded invoice, focusNext = False }

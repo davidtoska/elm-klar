@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, api, sessionCookie, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, api, sessionCookie, loseFirst, problems } from './server.mjs';
 
 // S32: J16 Linked incidents and D1 step 6. The fixture problem lists its linked incidents on
 // the Related tab; "Solve the N linked incidents" asks with the count, then every incident is
@@ -79,4 +79,27 @@ test('A solved incident shows its problem on the Related tab', { timeout: 120000
   await page.wait('!!document.querySelector("#problem-card")', 'the problem card');
   assert.ok(await page.evaluate('document.querySelector("#problem-card").innerText.includes("Webhook deliveries delayed")'));
   assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('Solve incidents pressed again after a lost answer says that none were left, and answers nobody twice', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const list = async query => (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=50&' + query)).body.items;
+  const problem = (await list('type=problem&q=' + encodeURIComponent('Webhook deliveries delayed'))).find(t => t.subject === 'Webhook deliveries delayed');
+  const incident = (await list('type=incident&status=new,open,pending')).find(t => !t.problemId && !t.mergedIntoId);
+  assert.ok(incident, 'an active incident without a problem');
+  const linked = await api(server.url, cookie, 'POST', `/api/tickets/${incident.id}/link`, { problemId: problem.id, version: incident.version });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  await asLead(`/tickets/${problem.id}`);
+  await page.wait('!!document.querySelector("[role=tab]")', 'the tabs');
+  await page.click('[role=tab]', 'Related');
+  await page.wait('!!document.querySelector("#solve-incidents-button")', 'the button');
+  await loseFirst(page, `/api/tickets/${problem.id}/solve-incidents`, problem.id);
+  await page.click('#solve-incidents-button');
+  await page.click('[role=alertdialog] button', 'Solve 1 incident');
+  await page.wait('window.__lost === 1 && document.querySelector("[role=alertdialog]").innerText.includes("could not be reached")', 'the dialog says that the network failed');
+  const messages = async () => (await api(server.url, cookie, 'GET', `/api/tickets/${incident.id}`)).body.messages.length;
+  const answered = await messages();
+  await page.click('[role=alertdialog] button', 'Solve 1 incident');
+  await page.wait('!document.querySelector("[role=alertdialog]") && document.querySelector("main").innerText.includes("No open incidents were left.")', 'the notice');
+  assert.equal(await messages(), answered);
 });

@@ -1,4 +1,4 @@
-module Page.Macros exposing (Msg, Out(..), State, init, open, openEditor, update, view, viewEditor)
+module Page.Macros exposing (Msg, Out(..), State, init, isForm, open, openEditor, update, view, viewEditor)
 
 {-| Macros (screen 17): a client table grouped by queue with the languages, the actions, how
 often a macro was used and a switch for active. Team leads and editors write macros; the
@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -47,36 +48,52 @@ type alias State =
     , notice : Maybe ( Theme.Tone, String )
     , confirming : Maybe Int
     , pending : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = Focused
-    | Got (Result Api.Failure (List Macro))
-    | GotTags (Result Api.Failure (List Tickets.Tag))
+    | Got (Result Remote.Problem (List Macro))
+    | GotTags (Result Remote.Problem (List Tickets.Tag))
     | Retry
     | TableMsg Table.Msg
     | Toggle Macro Bool
-    | Toggled (Result Api.Failure Macro)
+    | Toggled (KlarApi.Reply Macro)
     | AskDelete Int
     | CancelDelete
     | Delete Int
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
     | DismissNotice
     | EditorMsg Page.Macro.Msg
 
 
-init : State
-init =
+{-| Whether a message is of the editor, which begins anew at every address.
+-}
+isForm : Msg -> Bool
+isForm msg =
+    case msg of
+        EditorMsg _ ->
+            True
+
+        _ ->
+            False
+
+
+init : KlarApi.Keys -> State
+init before =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { macros = Remote.NotAsked
     , tags = []
     , table = Table.init "macros"
-    , editor = Page.Macro.init Locale.en
+    , editor = Page.Macro.init (part "editor") Locale.en
     , notice = Nothing
     , confirming = Nothing
     , pending = False
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -101,21 +118,18 @@ openEditor settings target state =
     ( { state | editor = editor, notice = Nothing }, Cmd.map EditorMsg cmd, Stay )
 
 
-update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update settings seed msg state =
+update : Settings -> Msg -> State -> ( State, Cmd Msg, Out )
+update settings msg state =
     let
         l =
             Settings.locale settings
 
         failed error next =
-            if error.status == 401 then
+            if KlarApi.sessionEnded error then
                 ( next, Cmd.none, Expired )
 
             else
                 ( next, Cmd.none, Stay )
-
-        key =
-            seed ++ "-m" ++ String.fromInt (state.writes + 1)
     in
     case msg of
         Focused ->
@@ -125,7 +139,7 @@ update settings seed msg state =
             ( { state | macros = Remote.settle state.macros (Ok macros) }, Cmd.none, Stay )
 
         Got (Err error) ->
-            failed error { state | macros = Remote.settle state.macros (Err error.problem) }
+            failed error { state | macros = Remote.settle state.macros (Err error) }
 
         GotTags (Ok tags) ->
             ( { state | tags = List.map (\t -> ( String.fromInt t.id, t.name )) tags }, Cmd.none, Stay )
@@ -144,16 +158,19 @@ update settings seed msg state =
             ( { state | table = table }, Cmd.map TableMsg cmd, Stay )
 
         Toggle macro active ->
-            ( { state | writes = state.writes + 1 }
-            , Api.write l "PUT" key ("/api/macros/" ++ String.fromInt macro.id) (encodeActive macro active) Macros.macro Toggled
-            , Stay
-            )
+            let
+                ( next, cmd ) =
+                    Api.write l { method = "PUT", url = "/api/macros/" ++ String.fromInt macro.id, body = Just (encodeActive macro active) } Macros.macro Toggled state
+            in
+            ( next, cmd, Stay )
 
-        Toggled (Ok _) ->
-            ( state, Api.get l "/api/macros" Macros.list Got, Stay )
+        Toggled reply ->
+            case Api.settle reply state of
+                ( next, Ok _ ) ->
+                    ( next, Api.get l "/api/macros" Macros.list Got, Stay )
 
-        Toggled (Err error) ->
-            failed error { state | notice = Just ( Theme.Danger, error.message ) }
+                ( next, Err error ) ->
+                    failed error { next | notice = Just ( Theme.Danger, Api.message l error ) }
 
         AskDelete id ->
             ( { state | confirming = Just id }, Cmd.none, Stay )
@@ -165,19 +182,22 @@ update settings seed msg state =
             )
 
         Delete id ->
-            ( { state | writes = state.writes + 1, pending = True }
-            , Api.write l "DELETE" key ("/api/macros/" ++ String.fromInt id) E.null Api.empty Deleted
-            , Stay
-            )
+            let
+                ( next, cmd ) =
+                    Api.write l { method = "DELETE", url = "/api/macros/" ++ String.fromInt id, body = Nothing } Api.empty Deleted state
+            in
+            ( { next | pending = True }, cmd, Stay )
 
-        Deleted (Ok ()) ->
-            ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Success, Copy.p l "Makroen er slettet." "The macro is deleted." ) }
-            , Cmd.batch [ Api.get l "/api/macros" Macros.list Got, Klar.focus "macro-new" Focused ]
-            , Stay
-            )
+        Deleted reply ->
+            case Api.settle reply state of
+                ( next, Ok () ) ->
+                    ( { next | pending = False, confirming = Nothing, notice = Just ( Theme.Success, Copy.p l "Makroen er slettet." "The macro is deleted." ) }
+                    , Cmd.batch [ Api.get l "/api/macros" Macros.list Got, Klar.focus "macro-new" Focused ]
+                    , Stay
+                    )
 
-        Deleted (Err error) ->
-            failed error { state | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, error.message ) }
+                ( next, Err error ) ->
+                    failed error { next | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, Api.message l error ) }
 
         DismissNotice ->
             ( { state | notice = Nothing }, Cmd.none, Stay )
@@ -185,7 +205,7 @@ update settings seed msg state =
         EditorMsg inner ->
             let
                 ( editor, cmd, out ) =
-                    Page.Macro.update l seed inner state.editor
+                    Page.Macro.update l inner state.editor
 
                 next =
                     { state | editor = editor }

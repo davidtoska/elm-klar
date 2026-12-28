@@ -37,7 +37,7 @@ type alias Model =
 
 type Msg
     = PeriodMsg Report.Msg
-    | Got (Result Api.Failure AlertNoise)
+    | Got (Result Remote.Problem AlertNoise)
     | Retry
     | TableMsg Table.Msg
 
@@ -82,11 +82,11 @@ update ctx msg model =
                 ( { model | period = period }, Cmd.map PeriodMsg cmd, [] )
 
         Got (Err failure) ->
-            case ( failure.status, Report.problemOf failure ) of
-                ( 422, Just problem ) ->
+            case Report.problemOf failure of
+                Just problem ->
                     ( { model | period = Report.withProblem (Just problem) model.period, data = Remote.NotAsked }, Cmd.none, [] )
 
-                _ ->
+                Nothing ->
                     let
                         ( data, ended ) =
                             Api.settle model.data (Err failure)

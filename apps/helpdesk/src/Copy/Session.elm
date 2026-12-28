@@ -23,6 +23,11 @@ signOut l =
     p l "Logg ut" "Sign out"
 
 
+stillSignedIn : Locale -> String
+stillSignedIn l =
+    p l "Du er fortsatt innlogget." "You are still signed in."
+
+
 email : Locale -> String
 email l =
     p l "E-post" "Email"

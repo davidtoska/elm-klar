@@ -4,14 +4,14 @@ module Page.Booking.Detail exposing (Model, Msg, enter, init, overlays, quietly,
 offers and what has happened on it.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Booking as Booking exposing (Booking, Change, Detail, Page)
-import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Admin
 import Copy.Booking as Copy
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -40,7 +40,6 @@ import Links
 import Page.Booking.Offer as Offer
 import Page.Status as Status
 import Time
-import WriteKey
 
 
 type alias Model =
@@ -49,33 +48,35 @@ type alias Model =
     , bookings : ServerList.State String Booking
     , turning : Maybe Bool
     , dialog : ConfirmDialog.State
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
+    = GotDetail (Result Problem Detail)
     | Read
     | ListMsg (ServerList.Msg Booking)
     | GotRows String ServerList.Request (Result Problem (ServerList.Answer Booking))
     | RefreshRows
     | Turn Page Bool
-    | Turned (Result Failure Page)
+    | Turned (KlarApi.Reply Page)
     | AskDelete
     | DialogMsg ConfirmDialog.Msg
     | Delete
-    | Deleted (Result Failure ())
+    | Deleted (KlarApi.Reply ())
     | NoOp
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { id = ""
     , detail = Remote.NotAsked
     , bookings = (ServerList.init "bookings" []).state
     , turning = Nothing
     , dialog = ConfirmDialog.init "booking-delete-dialog"
-    , keys = WriteKey.init "booking-page"
+    , keys = KlarApi.keys (seed ++ "-booking-page")
+    , openings = KlarApi.keys (seed ++ "-booking-page-dialog")
     }
 
 
@@ -87,9 +88,20 @@ enter ctx id model =
                 model
 
             else
-                { init | id = id, keys = model.keys }
+                again { model | id = id }
     in
     read ctx known
+
+
+{-| The page as it opens, for the id it has now; the keys of its writes go on.
+-}
+again : Model -> Model
+again model =
+    let
+        fresh =
+            init ""
+    in
+    { fresh | id = model.id, keys = model.keys, openings = model.openings }
 
 
 {-| Somebody booked, moved or cancelled while the page was open.
@@ -139,7 +151,7 @@ update ctx msg model =
             ( next, cmd, [] )
 
         lost failure otherwise =
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 [ SessionLost ]
 
             else
@@ -147,7 +159,7 @@ update ctx msg model =
     in
     case msg of
         GotDetail result ->
-            ( { model | detail = Remote.settle model.detail (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, [] )
 
         Read ->
             read ctx model |> quiet
@@ -166,44 +178,53 @@ update ctx msg model =
             follow ctx model (ServerList.refresh model.bookings) |> quiet
 
         Turn page on ->
-            Write.send ctx.now Turned (Booking.setActive on page) model.keys
+            Api.write (Booking.setActive on page) Turned model.keys
                 |> (\( keys, cmd ) -> ( { model | keys = keys, turning = Just on }, cmd, [] ))
 
-        Turned result ->
+        Turned reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( next, cmd ) =
                     -- The history has a new line, or another window changed the page first.
-                    read ctx { model | keys = WriteKey.confirm model.keys, turning = Nothing }
+                    read ctx { model | keys = keys, turning = Nothing }
             in
             case result of
                 Ok page ->
                     ( { next | detail = Remote.map (\detail -> { detail | page = page }) next.detail }, cmd, [ Notify Theme.Success (Copy.turned l page.active page.title) ] )
 
                 Err failure ->
-                    ( next, cmd, lost failure [ Notify Theme.Danger (Api.message l (Api.toProblem failure)) ] )
+                    ( next, cmd, lost failure [ Notify Theme.Danger (Api.message l failure) ] )
 
         AskDelete ->
-            ConfirmDialog.open "booking-delete" model.dialog |> Tuple.mapBoth (\dialog -> { model | dialog = dialog }) (Cmd.map DialogMsg) |> quiet
+            let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+            in
+            ConfirmDialog.open "booking-delete" model.dialog |> Tuple.mapBoth (\dialog -> { model | dialog = dialog, openings = openings, keys = keys }) (Cmd.map DialogMsg) |> quiet
 
         DialogMsg inner ->
             ConfirmDialog.update inner model.dialog |> Tuple.mapBoth (\dialog -> { model | dialog = dialog }) (Cmd.map DialogMsg) |> quiet
 
         Delete ->
-            Write.send ctx.now Deleted (Booking.remove model.id) model.keys
+            Api.write (Booking.remove model.id) Deleted model.keys
                 |> (\( keys, cmd ) -> ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] ))
 
-        Deleted (Ok ()) ->
-            let
-                ( _, closing ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { init | keys = WriteKey.confirm model.keys }
-            , Cmd.map DialogMsg closing
-            , [ Notify Theme.Success (Copy.deleted l (titleOf model)), Go Links.bookingPages ]
-            )
+        Deleted reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    let
+                        ( _, closing ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( again { model | id = "", keys = keys }
+                    , Cmd.map DialogMsg closing
+                    , [ Notify Theme.Success (Copy.deleted l (titleOf model)), Go Links.bookingPages ]
+                    )
 
-        Deleted (Err failure) ->
-            ( { model | keys = WriteKey.confirm model.keys, dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none, lost failure [] )
+                ( keys, Err failure ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed failure model.dialog }, Cmd.none, lost failure [] )
 
         NoOp ->
             ( model, Cmd.none, [] )

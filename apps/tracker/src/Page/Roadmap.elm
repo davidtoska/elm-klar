@@ -16,7 +16,7 @@ schedule beside it draws the spans in a month.
 
 -}
 
-import Api exposing (Failure, Issue, ProjectDetail)
+import Api exposing (Issue, ProjectDetail)
 import Api.Issues
 import Api.Roadmap as Roads exposing (Epic, Roadmap)
 import Context exposing (Context)
@@ -26,6 +26,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Date as Date
 import Klar.EmptyState as EmptyState
@@ -57,23 +58,24 @@ type alias Model =
     , table : Table.State Int
     , children : Dict Int (Remote (List Issue))
     , due : Dict Int InlineEdit.State
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDetail (Result Failure ProjectDetail)
-    | GotRoadmap (Result Failure Roadmap)
+    = GotDetail (Result Remote.Problem ProjectDetail)
+    | GotRoadmap (Result Remote.Problem Roadmap)
     | TableMsg Table.Msg
-    | GotChildren Int (Result Failure (Api.Page Issue))
+    | GotChildren Int (Result Remote.Problem (Api.Page Issue))
     | RetryChildren Epic
     | DueMsg Epic InlineEdit.Msg
-    | DueSaved Int (Result Failure ())
+    | DueSaved Int (KlarApi.Reply ( Api.IssueDetail, List String ))
     | Switch ProjectsTarget
     | Reload
 
 
 init : Context -> String -> ( Model, Cmd Msg )
-init _ key =
+init ctx key =
     load
         { key = key
         , detail = Remote.NotAsked
@@ -81,6 +83,7 @@ init _ key =
         , table = Table.init "roadmap-table"
         , children = Dict.empty
         , due = Dict.empty
+        , keys = KlarApi.keys (ctx.keySeed ++ "roadmap")
         }
 
 
@@ -108,11 +111,11 @@ update ctx msg model =
             ( model, Cmd.none, Just (Event.GoTo target) )
 
         GotDetail result ->
-            ( { model | detail = settle model.detail result }, Cmd.none, expired result )
+            ( { model | detail = Remote.settle model.detail result }, Cmd.none, expired result )
 
         GotRoadmap result ->
             ( { model
-                | roadmap = settle model.roadmap result
+                | roadmap = Remote.settle model.roadmap result
                 , due =
                     case result of
                         Ok roadmap ->
@@ -143,7 +146,7 @@ update ctx msg model =
             ( { model | children = Dict.insert e.id Remote.Loading model.children }, loadChildren e, Nothing )
 
         GotChildren id result ->
-            ( { model | children = Dict.insert id (settle Remote.Loading (Result.map .items result)) model.children }, Cmd.none, expired result )
+            ( { model | children = Dict.insert id (Remote.settle Remote.Loading (Result.map .items result)) model.children }, Cmd.none, expired result )
 
         DueMsg e inner ->
             let
@@ -158,35 +161,33 @@ update ctx msg model =
             in
             case ( InlineEdit.isSaving after && not (InlineEdit.isSaving before), InlineEdit.pending after ) of
                 ( True, Just text ) ->
-                    ( next
-                    , Cmd.batch
-                        [ Cmd.map (DueMsg e) cmd
-                        , Api.Issues.patch e.id
-                            e.version
-                            ( "dueDate", E.string text )
-                            (String.join "-" [ ctx.keySeed, "due", String.fromInt e.id, String.fromInt e.version, text ])
-                            (Result.map (always ()) >> DueSaved e.id)
-                        ]
-                    , Nothing
-                    )
+                    let
+                        ( sent, write ) =
+                            Api.Issues.patch e.id e.version ( "dueDate", E.string text ) (DueSaved e.id) next
+                    in
+                    ( sent, Cmd.batch [ Cmd.map (DueMsg e) cmd, write ], Nothing )
 
                 _ ->
                     ( next, Cmd.map (DueMsg e) cmd, Nothing )
 
-        DueSaved id (Ok ()) ->
-            -- The projection, the slip and the quarter follow the date: read them again.
+        DueSaved id reply ->
             let
-                ( next, cmd ) =
-                    load { model | due = Dict.update id (Maybe.map InlineEdit.saved) model.due }
-            in
-            ( next, cmd, Nothing )
+                ( settled, result ) =
+                    Api.settle reply model
 
-        DueSaved id (Err failure) ->
-            let
+                shown =
+                    case result of
+                        Ok _ ->
+                            InlineEdit.saved
+
+                        Err problem ->
+                            InlineEdit.failed problem
+
+                -- The projection, the slip and the quarter follow the date: read them again.
                 ( next, cmd ) =
-                    load { model | due = Dict.update id (Maybe.map (InlineEdit.failed (Api.failureProblem failure))) model.due }
+                    load { settled | due = Dict.update id (Maybe.map shown) settled.due }
             in
-            ( next, cmd, expired (Err failure) )
+            ( next, cmd, expired result )
 
 
 {-| A refreshed due date reaches its field; what a person is typing there stays (InlineEdit's rule).
@@ -218,16 +219,11 @@ epics model =
     Remote.toMaybe model.roadmap |> Maybe.map .items |> Maybe.withDefault []
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expired : Result Failure a -> Maybe Event
+expired : Result Remote.Problem a -> Maybe Event
 expired result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Event.Expired
 
             else

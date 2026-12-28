@@ -1,100 +1,75 @@
 module ApiTest exposing (suite)
 
-import Api exposing (Failure)
-import Dict
+import Api
 import Expect
+import Json.Decode as D
 import Json.Encode as E
-import Klar.Form.Submission as Submission
-import Klar.Remote as Remote
+import Klar.Api as KlarApi
 import Test exposing (Test, describe, test)
 
 
-failure : Int -> String -> List ( String, String ) -> Failure
-failure status code fields =
-    { status = status, code = code, message = "Message", fields = Dict.fromList fields, current = "" }
+{-| The key a write would be sent with, and the keys after it.
+-}
+keyOf : (KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request a )) -> KlarApi.Keys -> ( String, KlarApi.Keys )
+keyOf how keys =
+    let
+        ( next, request ) =
+            how keys
+    in
+    ( request.headers |> List.filter (\( name, _ ) -> name == "Idempotency-Key") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault "", next )
 
 
-body : String -> E.Value
-body name =
-    E.object [ ( "name", E.string name ) ]
+add : KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply ()) )
+add =
+    KlarApi.write { method = "POST", url = "/api/goals", body = Just (E.object [ ( "title", E.string "a" ) ]) } (D.succeed ())
+
+
+opened : Int -> KlarApi.Keys -> ( List KlarApi.Keys, KlarApi.Keys )
+opened times from =
+    List.foldl
+        (\_ ( dialogs, keys ) ->
+            let
+                ( next, dialog ) =
+                    KlarApi.newKeys keys
+            in
+            ( dialog :: dialogs, next )
+        )
+        ( [], from )
+        (List.range 1 times)
 
 
 suite : Test
 suite =
     describe "Api"
-        [ describe "toSubmission"
-            [ test "422 with fields is rejected per field" <|
+        [ describe "newKeys"
+            [ test "the same thing saved in a dialog that is opened again is a new write" <|
                 \_ ->
-                    Expect.equal (Submission.Rejected [ { field = "email", message = "Taken" } ])
-                        (Api.toSubmission (failure 422 "validation" [ ( "email", "Taken" ) ]))
-            , test "422 without fields is one problem on the form" <|
-                \_ ->
-                    Expect.equal (Submission.Rejected [ { field = "", message = "Message" } ])
-                        (Api.toSubmission (failure 422 "validation" []))
-            , test "a 403 is a failed submission with the forbidden problem" <|
-                \_ ->
-                    case Api.toSubmission (failure 403 "forbidden" []) of
-                        Submission.Failed problem ->
-                            Expect.equal Remote.forbidden (Remote.kind problem)
+                    case opened 2 (KlarApi.keys "seed") |> Tuple.first |> List.map (keyOf add >> Tuple.first) of
+                        [ second, first ] ->
+                            Expect.notEqual first second
 
                         _ ->
-                            Expect.fail "expected Failed"
-            ]
-        , describe "toProblem"
-            [ test "401 is unauthorized and keeps the code" <|
+                            Expect.fail "expected two dialogs"
+            , test "within one opening the same body keeps its key until the server has answered" <|
                 \_ ->
                     let
-                        problem =
-                            Api.toProblem (failure 401 "unauthenticated" [])
+                        ( first, keys ) =
+                            opened 1 (KlarApi.keys "seed") |> Tuple.first |> List.head |> Maybe.withDefault (KlarApi.keys "") |> keyOf add
                     in
-                    Expect.equal ( Remote.unauthorized, Just "unauthenticated" ) ( Remote.kind problem, Remote.code problem )
-            , test "status 0 with code timeout is a timeout" <|
+                    Expect.equal first (keyOf add keys |> Tuple.first)
+            , test "the key does not grow with the openings, so it stays under what the server takes" <|
                 \_ ->
-                    Expect.equal Remote.timeout (Remote.kind (Api.toProblem (failure 0 "timeout" [])))
-            , test "a 500 is a server problem" <|
+                    opened 500 (KlarApi.keys "0123456789abcdef0123456789abcdef-leave-balances")
+                        |> Tuple.first
+                        |> List.head
+                        |> Maybe.map (keyOf add >> Tuple.first >> String.length)
+                        |> Maybe.withDefault 999
+                        |> Expect.atMost 80
+            , test "without a seed there is still no key, which the server refuses out loud" <|
                 \_ ->
-                    Expect.equal Remote.server (Remote.kind (Api.toProblem (failure 500 "internal" [])))
-            ]
-        , describe "keyFor"
-            [ test "the same body keeps its key until the server answers" <|
-                \_ ->
-                    let
-                        ( first, writes ) =
-                            Api.keyFor "seed" "employee" (body "a") Api.noWrites
-
-                        ( again, _ ) =
-                            Api.keyFor "seed" "employee" (body "a") writes
-                    in
-                    Expect.equal first again
-            , test "another body gets a new key" <|
-                \_ ->
-                    let
-                        ( first, writes ) =
-                            Api.keyFor "seed" "employee" (body "a") Api.noWrites
-
-                        ( second, _ ) =
-                            Api.keyFor "seed" "employee" (body "b") writes
-                    in
-                    Expect.notEqual first second
-            , test "an answer from the server settles the key" <|
-                \_ ->
-                    let
-                        ( first, writes ) =
-                            Api.keyFor "seed" "employee" (body "a") Api.noWrites
-
-                        settled =
-                            Api.settleWrite (Err (failure 422 "validation" [])) writes
-
-                        ( second, _ ) =
-                            Api.keyFor "seed" "employee" (body "a") settled
-                    in
-                    Expect.notEqual first second
-            , test "no answer (network) keeps the key for a retry" <|
-                \_ ->
-                    let
-                        ( _, writes ) =
-                            Api.keyFor "seed" "employee" (body "a") Api.noWrites
-                    in
-                    Expect.equal True (Api.retryBody (Api.settleWrite (Err (failure 0 "network" [])) writes))
+                    opened 1 (KlarApi.keys "")
+                        |> Tuple.first
+                        |> List.map (keyOf add >> Tuple.first)
+                        |> Expect.equal [ "" ]
             ]
         ]

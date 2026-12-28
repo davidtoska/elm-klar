@@ -7,6 +7,7 @@ module Copy.Live exposing
     , empty
     , liveOn
     , livePaused
+    , notChanged
     , notificationLine
     , notifications
     , offline
@@ -53,6 +54,17 @@ resumeLive l =
 bell : Locale -> String
 bell l =
     p l "Varsler" "Notifications"
+
+
+{-| The title of a mark that failed. When its answer was `lost`, it may have gone through.
+-}
+notChanged : Locale -> Bool -> String
+notChanged l lost =
+    if lost then
+        p l "Det er ikke sikkert at varslene ble endret" "It is not certain that the notifications were changed"
+
+    else
+        p l "Varslene ble ikke endret" "The notifications were not changed"
 
 
 notifications : Locale -> String

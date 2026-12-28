@@ -1,4 +1,4 @@
-module Page.AutomationRuns exposing (Msg, Out(..), State, init, open, openList, openWizard, overlays, update, view, viewList, viewWizard)
+module Page.AutomationRuns exposing (Msg, Out(..), State, init, isForm, open, openList, openWizard, overlays, update, view, viewList, viewWizard)
 
 {-| The run log (screen 21, slice S22): what each run changed, field by field, in a drawer.
 It also holds the state of the list of rules (screen 19) and of the wizard (screen 20),
@@ -16,6 +16,7 @@ import Html.Attributes as Attr
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -41,6 +42,7 @@ import Page.Automations
 import Route
 import Time
 import Trail
+import Url.Builder as Builder
 
 
 type Out
@@ -72,7 +74,7 @@ type alias State =
 
 type Msg
     = ListMsg (ServerList.Msg Run)
-    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Run))
+    | GotList ServerList.Request (Result Remote.Problem (ServerList.Answer Run))
     | RulesMsg Page.Automations.Msg
     | WizardMsg Page.Automation.Msg
     | OpenRun Run
@@ -80,11 +82,27 @@ type Msg
     | CloseDrawer
 
 
-init : State
-init =
+{-| Whether a message is of the wizard, which begins anew at every address.
+-}
+isForm : Msg -> Bool
+isForm msg =
+    case msg of
+        WizardMsg _ ->
+            True
+
+        _ ->
+            False
+
+
+init : KlarApi.Keys -> State
+init before =
+    let
+        ( keys, part ) =
+            Api.parts before
+    in
     { list = (ServerList.init "automation-runs" []).state
-    , rules = Page.Automations.init
-    , wizard = Page.Automation.init Klar.Locale.default
+    , rules = Page.Automations.init keys
+    , wizard = Page.Automation.init (part "wizard") Klar.Locale.default
     , drawer = Drawer.init "run-drawer"
     , selected = Nothing
     }
@@ -137,13 +155,13 @@ follow l plan state =
 fetch : Locale -> ServerList.Request -> Cmd Msg
 fetch l request =
     Api.get l
-        (Api.listUrl "automation-runs" [] [] [] request)
+        (Builder.absolute [ "api", "automation-runs" ] (KlarApi.listParams (\_ -> []) request))
         (D.map2 ServerList.Answer (D.field "items" (D.list run)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         ListMsg inner ->
             follow l (ServerList.update inner state.list) state
@@ -152,16 +170,16 @@ update l seed msg state =
             follow l (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Expired )
 
             else
-                follow l (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l (ServerList.update (ServerList.got request (Err error)) state.list) state
 
         RulesMsg inner ->
             let
                 ( list, cmd, out ) =
-                    Page.Automations.update l seed inner state.rules
+                    Page.Automations.update l inner state.rules
             in
             ( { state | rules = list }
             , Cmd.map RulesMsg cmd
@@ -175,7 +193,7 @@ update l seed msg state =
         WizardMsg inner ->
             let
                 ( wizard, cmd, out ) =
-                    Page.Automation.update l seed inner state.wizard
+                    Page.Automation.update l inner state.wizard
             in
             ( { state | wizard = wizard }
             , Cmd.map WizardMsg cmd

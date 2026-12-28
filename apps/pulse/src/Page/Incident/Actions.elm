@@ -1,10 +1,15 @@
-module Page.Incident.Actions exposing (Model, Msg, addResponder, assignCommander, changeSeverity, escalate, init, menu, overlays, postmortemCard, print, rollbackButton, update)
+module Page.Incident.Actions exposing (Asked(..), Model, Msg(..), addResponder, assignCommander, changeSeverity, escalate, init, menu, overlays, postmortemCard, print, rollbackButton, update)
 
 {-| The incident's menu (S19): Escalate now (`e`), Add responder (`+`, a person searched on the server, in a
 `Modal`), Change severity, Assign commander (sent with the incident's version) and Merge into (an open incident searched
 on the server), all three `incident.manage`, and
 Roll back on the Suspect deploy card behind a `ConfirmDialog`. Every answer that changed the incident is told
 to the page, which loads the incident and its timeline again.
+
+A person is paged for each Escalate and each Add responder that the server carries out, so a press after a lost
+answer must be the same request as the first: it says the revision from when the wish began (`opened`, `escalating`),
+not the one on the screen, which the first press may have raised.
+
 -}
 
 import Api
@@ -19,6 +24,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -60,7 +66,10 @@ type alias Model =
     , busy : Bool
     , rollback : ConfirmDialog.State
     , reopen : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
+    , dialogKeys : KlarApi.Keys -- new ones each time the dialog opens
+    , opened : Int -- the incident's revision when the dialog opened
+    , escalating : Maybe Int -- the revision at the first press of Escalate now, until the server has done it
     }
 
 
@@ -68,6 +77,7 @@ type alias Model =
 -}
 type Asked
     = SomeonePaged
+    | Escalated
     | NewCommander
     | NewSeverity
 
@@ -78,28 +88,28 @@ type Msg
     | Open Dialog
     | PersonMsg (Select.Msg Int)
     | SeverityMsg (Select.Msg String)
-    | GotPeople String (Result Api.Failure (List (Select.Option Int)))
+    | GotPeople String (Result Remote.Problem (List (Select.Option Int)))
     | RetryPeople
     | Apply
     | Focused
     | Escalate
     | Print
-    | Applied Asked (Result Api.Failure Detail)
-    | MergedInto (Result Api.Failure Int)
+    | Applied Asked (KlarApi.Reply Detail)
+    | MergedInto (KlarApi.Reply Int)
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
     | RollbackConfirmed Int
-    | RolledBack (Result Api.Failure ())
+    | RolledBack (KlarApi.Reply ())
     | AskReopen
     | ReopenMsg ConfirmDialog.Msg
     | ReopenConfirmed
-    | Reopened (Result Api.Failure Detail)
+    | Reopened (KlarApi.Reply Detail)
     | StartPostmortem
-    | Started (Result Api.Failure Postmortems.Detail)
+    | Started (KlarApi.Reply Postmortems.Detail)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { menu = Menu.init "incident-menu"
     , modal = Modal.init "incident-action"
     , dialog = Responder
@@ -110,7 +120,10 @@ init =
     , busy = False
     , rollback = ConfirmDialog.init "rollback-dialog"
     , reopen = ConfirmDialog.init "reopen-dialog"
-    , counter = 0
+    , keys = KlarApi.keys (seed ++ "-actions")
+    , dialogKeys = KlarApi.keys (seed ++ "-dialog")
+    , opened = 0
+    , escalating = Nothing
     }
 
 
@@ -170,9 +183,9 @@ searchIncidents l self q =
         (GotPeople q)
 
 
-post : Context -> Model -> Asked -> String -> String -> Maybe E.Value -> Cmd Msg
-post ctx model asked method path body =
-    Api.send (Settings.locale ctx.settings) method path (ctx.keySeed ++ "-action-" ++ String.fromInt model.counter) body Incidents.detailDecoder (Applied asked)
+post : Context -> Asked -> String -> String -> Maybe E.Value -> KlarApi.Keys -> ( KlarApi.Keys, Cmd Msg )
+post ctx asked method path body =
+    Api.send (Settings.locale ctx.settings) method path body Incidents.detailDecoder (Applied asked)
 
 
 {-| The third value is True when the incident changed and the page should load it again.
@@ -196,8 +209,19 @@ update ctx d msg model =
         quiet ( m, c ) =
             ( m, c, ( [], False ) )
 
-        counted =
-            { model | counter = model.counter + 1, busy = True }
+        sent write next =
+            let
+                ( keys, cmd ) =
+                    write model.keys
+            in
+            ( { next | keys = keys, busy = True }, cmd, ( [], False ) )
+
+        sentFromDialog write =
+            let
+                ( keys, cmd ) =
+                    write model.dialogKeys
+            in
+            ( { model | dialogKeys = keys, busy = True }, cmd, ( [], False ) )
     in
     case msg of
         MenuMsg inner ->
@@ -216,6 +240,8 @@ update ctx d msg model =
                 , modal = modal
                 , person = Select.clear model.person
                 , missing = False
+                , dialogKeys = KlarApi.keys (ctx.keySeed ++ "-dialog")
+                , opened = d.row.revision
                 , severity = Select.setValue (Just d.row.severity) model.severity
                 , people =
                     if dialog == Merge then
@@ -274,19 +300,16 @@ update ctx d msg model =
             else
                 case ( model.dialog, Select.value model.person, Select.value model.severity ) of
                     ( Responder, Just id, _ ) ->
-                        ( counted, post ctx model SomeonePaged "POST" (path ++ "/responders") (Just (E.object [ ( "userId", E.int id ) ])), ( [], False ) )
+                        sentFromDialog (post ctx SomeonePaged "POST" (path ++ "/responders") (Just (E.object [ ( "userId", E.int id ), Api.seen (String.fromInt model.opened) ])))
 
                     ( Commander, Just id, _ ) ->
-                        ( counted, post ctx model NewCommander "PATCH" path (Just (E.object [ ( "commanderId", E.int id ), ( "version", E.int d.row.version ) ])), ( [], False ) )
+                        sentFromDialog (post ctx NewCommander "PATCH" path (Just (E.object [ ( "commanderId", E.int id ), ( "version", E.int d.row.version ) ])))
 
                     ( Merge, Just into, _ ) ->
-                        ( counted
-                        , Api.send l "POST" (path ++ "/merge") (ctx.keySeed ++ "-action-" ++ String.fromInt model.counter) (Just (E.object [ ( "intoNumber", E.int into ) ])) (D.succeed into) MergedInto
-                        , ( [], False )
-                        )
+                        sentFromDialog (Api.send l "POST" (path ++ "/merge") (Just (E.object [ ( "intoNumber", E.int into ) ])) (D.succeed into) MergedInto)
 
                     ( Severity, _, Just sev ) ->
-                        ( counted, post ctx model NewSeverity "PATCH" path (Just (E.object [ ( "severity", E.string sev ), ( "version", E.int d.row.version ) ])), ( [], False ) )
+                        sentFromDialog (post ctx NewSeverity "PATCH" path (Just (E.object [ ( "severity", E.string sev ), ( "version", E.int d.row.version ) ])))
 
                     _ ->
                         ( { model | missing = True }, Klar.focus "action-person" Focused, ( [], False ) )
@@ -302,28 +325,44 @@ update ctx d msg model =
                 ( model, Cmd.none, ( [], False ) )
 
             else
-                ( counted, post ctx model SomeonePaged "POST" (path ++ "/escalate") Nothing, ( [], False ) )
+                let
+                    revision =
+                        Maybe.withDefault d.row.revision model.escalating
+                in
+                sent (post ctx Escalated "POST" (path ++ "/escalate") (Just (E.object [ Api.seen (String.fromInt revision) ]))) { model | escalating = Just revision }
 
-        Applied asked result ->
+        Applied asked reply ->
             let
+                ( settled, result ) =
+                    if asked == Escalated then
+                        KlarApi.settle reply model.keys |> Tuple.mapFirst (\keys -> { model | busy = False, keys = keys })
+
+                    else
+                        KlarApi.settle reply model.dialogKeys |> Tuple.mapFirst (\keys -> { model | busy = False, dialogKeys = keys })
+
                 ( modal, cmd ) =
                     Modal.close model.modal
             in
             case result of
                 Ok changed ->
-                    ( { model | busy = False, modal = modal }, Cmd.map ModalMsg cmd, ( [ said l asked changed, PagesChanged ], True ) )
+                    ( { settled
+                        | modal = modal
+                        , escalating =
+                            if asked == Escalated then
+                                Nothing
+
+                            else
+                                model.escalating
+                      }
+                    , Cmd.map ModalMsg cmd
+                    , ( [ said l asked changed, PagesChanged ], True )
+                    )
 
                 Err failure ->
-                    ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
+                    ( settled, Cmd.none, ( failed l failure, True ) )
 
-        MergedInto (Ok into) ->
-            ( { model | busy = False, modal = Modal.init "incident-action" }
-            , Cmd.none
-            , ( [ Notify Theme.Success (pick l (label d.row.number ++ " was merged into " ++ label into ++ ".") (label d.row.number ++ " ble slått sammen med " ++ label into ++ ".")), Go (Route.Incident into) ], False )
-            )
-
-        MergedInto (Err failure) ->
-            ( { model | busy = False }, Cmd.none, ( failed failure, False ) )
+        MergedInto reply ->
+            KlarApi.settle reply model.dialogKeys |> (\( keys, result ) -> mergedInto l d result { model | dialogKeys = keys })
 
         AskRollback ->
             ConfirmDialog.open "rollback-deploy" model.rollback |> Tuple.mapBoth (\c -> { model | rollback = c }) (Cmd.map ConfirmMsg) |> quiet
@@ -332,21 +371,10 @@ update ctx d msg model =
             ConfirmDialog.update inner model.rollback |> Tuple.mapBoth (\c -> { model | rollback = c }) (Cmd.map ConfirmMsg) |> quiet
 
         RollbackConfirmed id ->
-            ( { counted | rollback = ConfirmDialog.setBusy model.rollback }
-            , Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") (ctx.keySeed ++ "-rollback-" ++ String.fromInt model.counter) Nothing (D.succeed ()) RolledBack
-            , ( [], False )
-            )
+            sent (Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") Nothing (D.succeed ()) RolledBack) { model | rollback = ConfirmDialog.setBusy model.rollback }
 
-        RolledBack (Ok ()) ->
-            let
-                ( confirm, cmd ) =
-                    ConfirmDialog.close model.rollback
-            in
-            -- a badge takes the place of the button that opened the question
-            ( { model | busy = False, rollback = confirm }, Cmd.batch [ Cmd.map ConfirmMsg cmd, Klar.focus "suspect-deploy" Focused ], ( [ Notify Theme.Success (pick l "Rolled back." "Rullet tilbake.") ], True ) )
-
-        RolledBack (Err failure) ->
-            ( { model | busy = False, rollback = ConfirmDialog.setFailed (Api.toProblem failure) model.rollback }, Cmd.none, ( ifEnded (Api.endsSession failure), False ) )
+        RolledBack reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> rolledBack l result { model | keys = keys })
 
         AskReopen ->
             ConfirmDialog.open (Menu.triggerId model.menu) model.reopen |> Tuple.mapBoth (\c -> { model | reopen = c }) (Cmd.map ReopenMsg) |> quiet
@@ -355,12 +383,37 @@ update ctx d msg model =
             ConfirmDialog.update inner model.reopen |> Tuple.mapBoth (\c -> { model | reopen = c }) (Cmd.map ReopenMsg) |> quiet
 
         ReopenConfirmed ->
-            ( { counted | reopen = ConfirmDialog.setBusy model.reopen }
-            , Incidents.transition l (ctx.keySeed ++ "-reopen-" ++ String.fromInt model.counter) d.row.number "reopen" False Reopened
-            , ( [], False )
-            )
+            sent (Incidents.transition l d.row "reopen" False Reopened) { model | reopen = ConfirmDialog.setBusy model.reopen }
 
-        Reopened (Ok _) ->
+        Reopened reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> reopened l d result { model | keys = keys })
+
+        StartPostmortem ->
+            if model.busy then
+                ( model, Cmd.none, ( [], False ) )
+
+            else
+                sent (Postmortems.start l d.row.number Started) model
+
+        Started reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> started l result { model | keys = keys })
+
+
+started : Locale -> Result Remote.Problem Postmortems.Detail -> Model -> ( Model, Cmd Msg, ( List Out, Bool ) )
+started l result model =
+    case result of
+        Ok made ->
+            ( { model | busy = False }, Cmd.none, ( [ Notify Theme.Success (Learn.started l), Go (Route.Postmortem made.row.id) ], False ) )
+
+        Err failure ->
+            -- somebody else may have started it: the page loads again and offers to open it
+            ( { model | busy = False }, Cmd.none, ( failed l failure, True ) )
+
+
+reopened : Locale -> Detail -> Result Remote.Problem Detail -> Model -> ( Model, Cmd Msg, ( List Out, Bool ) )
+reopened l d result model =
+    case result of
+        Ok _ ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.reopen
@@ -370,36 +423,57 @@ update ctx d msg model =
             , ( [ Notify Theme.Success (pick l (label d.row.number ++ " is open again.") (label d.row.number ++ " er åpen igjen.")), PagesChanged ], True )
             )
 
-        Reopened (Err failure) ->
-            ( { model | busy = False, reopen = ConfirmDialog.setFailed (Api.toProblem failure) model.reopen }, Cmd.none, ( ifEnded (Api.endsSession failure), False ) )
+        Err failure ->
+            ( { model | busy = False, reopen = ConfirmDialog.setFailed failure model.reopen }, Cmd.none, ( ifEnded (KlarApi.sessionEnded failure), False ) )
 
-        StartPostmortem ->
-            if model.busy then
-                ( model, Cmd.none, ( [], False ) )
 
-            else
-                ( counted, Postmortems.start l (ctx.keySeed ++ "-postmortem-" ++ String.fromInt model.counter) d.row.number Started, ( [], False ) )
+rolledBack : Locale -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, ( List Out, Bool ) )
+rolledBack l result model =
+    case result of
+        Ok () ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.close model.rollback
+            in
+            -- a badge takes the place of the button that opened the question
+            ( { model | busy = False, rollback = confirm }, Cmd.batch [ Cmd.map ConfirmMsg cmd, Klar.focus "suspect-deploy" Focused ], ( [ Notify Theme.Success (pick l "Rolled back." "Rullet tilbake.") ], True ) )
 
-        Started (Ok made) ->
-            ( { model | busy = False }, Cmd.none, ( [ Notify Theme.Success (Learn.started l), Go (Route.Postmortem made.row.id) ], False ) )
+        Err failure ->
+            ( { model | busy = False, rollback = ConfirmDialog.setFailed failure model.rollback }, Cmd.none, ( ifEnded (KlarApi.sessionEnded failure), False ) )
 
-        Started (Err failure) ->
-            -- somebody else may have started it: the page loads again and offers to open it
-            ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
+
+mergedInto : Locale -> Detail -> Result Remote.Problem Int -> Model -> ( Model, Cmd Msg, ( List Out, Bool ) )
+mergedInto l d result model =
+    case result of
+        Ok into ->
+            ( { model | busy = False, modal = Modal.init "incident-action" }
+            , Cmd.none
+            , ( [ Notify Theme.Success (pick l (label d.row.number ++ " was merged into " ++ label into ++ ".") (label d.row.number ++ " ble slått sammen med " ++ label into ++ ".")), Go (Route.Incident into) ], False )
+            )
+
+        Err failure ->
+            ( { model | busy = False }, Cmd.none, ( failed l failure, False ) )
 
 
 {-| What was done, with the name: the row it adds is easily missed, also under the toast itself.
 -}
 said : Locale -> Asked -> Detail -> Out
 said l asked d =
-    case asked of
-        SomeonePaged ->
+    let
+        paged =
             case d.paged of
                 Just p ->
                     Notify Theme.Success (Paging.paged l { name = Maybe.map .name p.user |> Maybe.withDefault "-", level = p.level })
 
                 Nothing ->
                     Notify Theme.Warning (Paging.nobodyLeft l)
+    in
+    case asked of
+        SomeonePaged ->
+            paged
+
+        Escalated ->
+            paged
 
         NewCommander ->
             Notify Theme.Success (Paging.commander l (Maybe.map .name d.row.commander |> Maybe.withDefault "-"))
@@ -417,13 +491,13 @@ ifEnded ended =
         []
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if Api.endsSession failure then
+failed : Locale -> Remote.Problem -> List Out
+failed l failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.explain l failure) ]
 
 
 menu : Context -> Detail -> Model -> Html Msg

@@ -72,7 +72,10 @@ var sentenceRules = map[string][]sentenceRule{
 		rule(`Changed the role of (.*) from (\w+) to (\w+)`, "Endret rollen til $1 fra $2 til $3", nil, roleNb, roleNb),
 		rule(`Changed own profile`, "Endret sin egen profil"),
 	},
-	"preferences":           {rule(`Changed preferences`, "Endret innstillinger")},
+	"preferences": {
+		rule(`Preferences changed`, "Endret innstillinger"),
+		rule(`Changed preferences`, "Endret innstillinger"), // before klar kept them
+	},
 	"notification-settings": {rule(`Changed notification settings`, "Endret varslingsinnstillinger")},
 	"notification": {
 		rule(`Marked notifications read`, "Merket varsler som lest"),

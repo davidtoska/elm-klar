@@ -1,4 +1,4 @@
-module Page.Simulator exposing (Model, Msg, init, subscriptions, update, view)
+module Page.Simulator exposing (Model, Msg(..), init, subscriptions, update, view)
 
 {-| Screen 30, the simulator: the state of the simulated clock, the four scenarios with a service picker,
 the faults that are active (each can be ended) and, for the newest injected fault, the steps from deploy to
@@ -15,12 +15,14 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -40,21 +42,22 @@ type alias Model =
     , scenario : Select.State String
     , service : Select.State String
     , busy : Bool
-    , counter : Int
+    , keys : KlarApi.Keys
+    , starting : Maybe String -- the faults on the screen at the first press of Run, until the server has done it
     }
 
 
 type Msg
-    = GotSim (Result Api.Failure Simulator)
-    | GotServices (Result Api.Failure (List ServiceRow))
+    = GotSim (Result Remote.Problem Simulator)
+    | GotServices (Result Remote.Problem (List ServiceRow))
     | ScenarioMsg (Select.Msg String)
     | ServiceMsg (Select.Msg String)
     | Run
-    | Ran String (Result Api.Failure ())
+    | Ran String (KlarApi.Reply ())
     | Step
-    | Stepped (Result Api.Failure ())
+    | Stepped (KlarApi.Reply ())
     | EndFault Int
-    | Ended Int (Result Api.Failure ())
+    | Ended Int (KlarApi.Reply ())
     | Focused
     | Refresh Time.Posix
     | Retry
@@ -67,7 +70,8 @@ init ctx =
       , scenario = Select.init "simulator-scenario"
       , service = Select.init "simulator-service"
       , busy = False
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
+      , starting = Nothing
       }
     , Cmd.batch [ fetchSim ctx, fetchServices ctx ]
     , []
@@ -92,12 +96,21 @@ subscriptions =
     Time.every 4000 Refresh
 
 
-write : Context -> Model -> String -> String -> Maybe E.Value -> (Result Api.Failure () -> Msg) -> ( Model, Cmd Msg, List Out )
+write : Context -> Model -> String -> String -> Maybe E.Value -> (KlarApi.Reply () -> Msg) -> ( Model, Cmd Msg, List Out )
 write ctx model method path body toMsg =
-    ( { model | busy = True, counter = model.counter + 1 }
-    , Api.send (Settings.locale ctx.settings) method path (ctx.keySeed ++ "-sim-" ++ String.fromInt model.counter) body (D.succeed ()) toMsg
-    , []
-    )
+    let
+        ( keys, cmd ) =
+            Api.send (Settings.locale ctx.settings) method path body (D.succeed ()) toMsg model.keys
+    in
+    ( { model | busy = True, keys = keys }, cmd, [] )
+
+
+{-| The faults on the screen: the same scenario once more, after the first has ended, is a new wish. A press after a lost
+answer says those of the first press (`starting`), since the first may have added one.
+-}
+faultsShown : Model -> String
+faultsShown model =
+    Remote.toMaybe model.sim |> Maybe.map (.faults >> List.map (.id >> String.fromInt) >> String.join " ") |> Maybe.withDefault ""
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -106,15 +119,28 @@ update ctx msg model =
         l =
             Settings.locale ctx.settings
 
-        done outs =
-            ( { model | busy = False }, fetchSim ctx, outs )
+        answered reply done =
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        failed failure =
-            if Api.endsSession failure then
-                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
+                next =
+                    { model | busy = False, keys = keys }
+            in
+            case result of
+                Ok () ->
+                    let
+                        ( cmd, outs ) =
+                            done
+                    in
+                    ( next, Cmd.batch [ fetchSim ctx, cmd ], outs )
 
-            else
-                ( { model | busy = False }, fetchSim ctx, [ Notify Theme.Danger (Remote.title l (Api.toProblem failure) ++ pieceOf failure) ] )
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        ( next, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( next, fetchSim ctx, [ Notify Theme.Danger (Remote.title l failure ++ pieceOf l failure) ] )
     in
     case msg of
         GotSim result ->
@@ -132,40 +158,41 @@ update ctx msg model =
         Run ->
             case ( Select.value model.scenario, Select.value model.service ) of
                 ( Just scenario, Just service ) ->
-                    write ctx model "POST" "/simulator/scenarios" (Just (E.object [ ( "scenario", E.string scenario ), ( "service", E.string service ) ])) (Ran scenario)
+                    let
+                        faultsAtFirst =
+                            Maybe.withDefault (faultsShown model) model.starting
+                    in
+                    write ctx { model | starting = Just faultsAtFirst } "POST" "/simulator/scenarios" (Just (E.object [ ( "scenario", E.string scenario ), ( "service", E.string service ), Api.seen faultsAtFirst ])) (Ran scenario)
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Ran scenario (Ok ()) ->
-            done [ Notify Theme.Success (Copy.scenarioStarted l (scenarioName model scenario)) ]
+        Ran scenario reply ->
+            case answered reply ( Cmd.none, [ Notify Theme.Success (Copy.scenarioStarted l (scenarioName model scenario)) ] ) of
+                ( next, cmd, outs ) ->
+                    if KlarApi.result reply == Ok () then
+                        ( { next | starting = Nothing }, cmd, outs )
 
-        Ran _ (Err failure) ->
-            failed failure
+                    else
+                        ( next, cmd, outs )
 
         Step ->
             write ctx model "POST" "/simulator/step" (Just (E.object [ ( "steps", E.int 1 ), ( "seconds", E.int 60 ) ])) Stepped
 
-        Stepped (Ok ()) ->
+        Stepped reply ->
             -- the clock in the first card says it: a toast for each minute piles up over the page
-            done []
-
-        Stepped (Err failure) ->
-            failed failure
+            answered reply ( Cmd.none, [] )
 
         EndFault id ->
             write ctx model "POST" ("/simulator/faults/" ++ String.fromInt id ++ "/end") Nothing (Ended id)
 
-        Ended id (Ok ()) ->
+        Ended id reply ->
             -- the button that was pressed goes away with its row
             let
                 next =
                     Remote.toMaybe model.sim |> Maybe.andThen (.faults >> Ui.neighbour .id id) |> Maybe.map (.id >> endId) |> Maybe.withDefault "simulator-scenario"
             in
-            ( { model | busy = False }, Cmd.batch [ fetchSim ctx, Klar.focus next Focused ], [ Notify Theme.Success (Copy.faultEnded l) ] )
-
-        Ended _ (Err failure) ->
-            failed failure
+            answered reply ( Klar.focus next Focused, [ Notify Theme.Success (Copy.faultEnded l) ] )
 
         Focused ->
             ( model, Cmd.none, [] )
@@ -186,13 +213,9 @@ endId id =
     "end-fault-" ++ String.fromInt id
 
 
-pieceOf : Api.Failure -> String
-pieceOf failure =
-    if String.isEmpty failure.message then
-        ""
-
-    else
-        ": " ++ failure.message
+pieceOf : Locale -> Remote.Problem -> String
+pieceOf l failure =
+    Remote.detail l failure |> Maybe.map ((++) ": ") |> Maybe.withDefault ""
 
 
 endOf : Bool -> List Out

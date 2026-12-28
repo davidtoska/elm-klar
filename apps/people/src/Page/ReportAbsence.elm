@@ -5,7 +5,7 @@ month, the table by department grouped by type, and three tiles. The rate is sic
 possible working days of each person's own work pattern; the definition is printed below.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Reports as Reports exposing (AbsenceMonth, AbsenceReport, AbsenceRow, HeatRow)
 import Context exposing (Context)
 import Copy.Leave as Leave
@@ -33,7 +33,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure AbsenceReport)
+    = Got (Result Remote.Problem AbsenceReport)
     | RangeMsg DateRangePicker.Msg
     | TableMsg Table.Msg
     | Retry
@@ -63,7 +63,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | report = Ui.settle model.report result }, Cmd.none, Ui.expired result )
+            ( { model | report = Remote.settle model.report result }, Cmd.none, Ui.expired result )
 
         RangeMsg inner ->
             let

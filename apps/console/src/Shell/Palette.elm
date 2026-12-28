@@ -6,10 +6,10 @@ still the palette's), and the records opened last. A pasted organisation number,
 gives an exact "Go to" hit that comes first, so one Enter lands on it.
 -}
 
-import Api
 import Api.Search as Search exposing (Hit)
 import Context exposing (Context, Out(..))
 import Copy.Shell as Texts
+import Klar.Api as KlarApi
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Locale as Locale
@@ -31,7 +31,7 @@ type alias Model =
 
 type Msg
     = Inner CommandPalette.Msg
-    | Got String (Result Api.Failure Search.Answer)
+    | Got String (Result Remote.Problem Search.Answer)
     | Retry
 
 
@@ -108,11 +108,11 @@ update context msg model =
                         ( { model | hits = Remote.Loaded answer.hits }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | hits = Remote.fromResult (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | hits = Remote.Failed failure }, Cmd.none, [] )
 
         Retry ->
             let
@@ -290,7 +290,8 @@ overlay context toMsg run model =
                     (CommandPalette.item (Texts.stopViewing locale) (run StopViewing)
                         |> CommandPalette.withIcon Icon.logOut
                     )
-                , Just
+                , -- the server keeps no preference during a support view (see `Page.Appearance`)
+                  whenTrue (not context.viewing)
                     (CommandPalette.item (Texts.switchLanguage locale)
                         (run
                             (Choose "locale"
@@ -305,7 +306,7 @@ overlay context toMsg run model =
                         |> CommandPalette.withIcon Icon.globe
                         |> CommandPalette.withKeywords [ "language", "norwegian", "english", "norsk", "språk" ]
                     )
-                , Just
+                , whenTrue (not context.viewing)
                     (CommandPalette.item (Texts.toggleDark locale)
                         (run
                             (Choose "mode"

@@ -5,9 +5,9 @@ and takes back a `Step`: the page's command, an address to go to (a control that
 query writes a new address; entering it reads the query again) and a failure that may end the session.
 -}
 
-import Api exposing (Failure)
 import Context exposing (Context)
 import Html exposing (Html)
+import Klar.Remote as Remote
 import Page.NotFound as NotFound
 import Page.ReportFailures as Failures
 import Page.ReportOnTime as OnTime
@@ -29,7 +29,7 @@ type Msg
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model

@@ -11,7 +11,6 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
-import Time
 import Workplace
 import Workplace.View
 
@@ -20,6 +19,7 @@ type alias Model =
     { workplace : Workplace.Model
     , connections : Connections.Model
     , session : Int
+    , seed : String
     }
 
 
@@ -28,11 +28,11 @@ type Msg
     | ConnectionsMsg Int Connections.Msg
 
 
-{-| Nothing loaded, for session number `n`.
+{-| Nothing loaded, for session number `n`; the keys of the writes begin with the seed.
 -}
-init : Int -> Model
-init n =
-    { workplace = Workplace.init n, connections = Connections.init n, session = n }
+init : String -> Int -> Model
+init seed n =
+    { workplace = Workplace.init seed, connections = Connections.init seed, session = n, seed = seed }
 
 
 session : Model -> Int
@@ -42,16 +42,16 @@ session model =
 
 {-| A person has signed in: session number `n` begins and both parts load.
 -}
-load : Int -> ( Model, Cmd Msg )
-load n =
+load : String -> Int -> ( Model, Cmd Msg )
+load seed n =
     let
         ( workplace, cmd ) =
-            Workplace.load (Workplace.init n)
+            Workplace.load (Workplace.init seed)
 
         ( connections, connectionCmd ) =
-            Connections.load (Connections.init n)
+            Connections.load (Connections.init seed)
     in
-    ( { workplace = workplace, connections = connections, session = n }
+    ( { workplace = workplace, connections = connections, session = n, seed = seed }
     , Cmd.batch [ Cmd.map (WorkplaceMsg n) cmd, Cmd.map (ConnectionsMsg n) connectionCmd ]
     )
 
@@ -68,7 +68,7 @@ subscriptions active model =
 {-| Nothing is sent while `active` is false (nobody is signed in, or the sign-out is on
 its way and a request would be refused).
 -}
-update : { now : Time.Posix, active : Bool, locale : Locale } -> Msg -> Model -> ( Model, Cmd Msg )
+update : { active : Bool, locale : Locale } -> Msg -> Model -> ( Model, Cmd Msg )
 update env msg model =
     case msg of
         WorkplaceMsg n inner ->
@@ -76,7 +76,7 @@ update env msg model =
                 ( model, Cmd.none )
 
             else
-                Workplace.update env.locale inner (Workplace.withClock (Time.posixToMillis env.now) model.workplace)
+                Workplace.update env.locale inner model.workplace
                     |> Tuple.mapBoth (\s -> { model | workplace = s }) (Cmd.map (WorkplaceMsg n))
 
         ConnectionsMsg n inner ->
@@ -84,7 +84,7 @@ update env msg model =
                 ( model, Cmd.none )
 
             else
-                Connections.update env.locale inner (Connections.withClock (Time.posixToMillis env.now) model.connections)
+                Connections.update env.locale inner model.connections
                     |> Tuple.mapBoth (\s -> { model | connections = s }) (Cmd.map (ConnectionsMsg n))
 
 

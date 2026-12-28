@@ -7,7 +7,7 @@ time, late stops, end time; only the differences on request) and the stops in th
 each with its customer and place and, when it changes, the number it has now. The page decides what Accept does (it puts the order into its draft and its history).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Routes as Routes exposing (Plan)
 import Context exposing (Context)
 import Copy.Proposal as Words
@@ -48,7 +48,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure Proposal)
+    = Got (Result Remote.Problem Proposal)
     | ModalMsg Modal.Msg
     | OnlyDifferences Bool
     | Retry
@@ -143,7 +143,7 @@ orderIds model =
             Nothing
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got (Err f) ->
@@ -157,7 +157,7 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Got result ->
-            ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | data = Remote.settle model.data result }, Cmd.none )
 
         ModalMsg inner ->
             let

@@ -1,10 +1,10 @@
-module Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, paletteEnv, place, routesEnv, vehiclesEnv, workOrdersEnv)
+module Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, isOfRoute, isOfSession, navigation, paletteEnv, place, routesEnv, seedOf, vehiclesEnv, workOrdersEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
 
 import AdminScreens
-import Api exposing (DemoUser, Failure, Order, User)
+import Api exposing (DemoUser, Order, User)
 import Api.Exceptions as ApiExceptions
 import Browser
 import Browser.Navigation as Nav
@@ -12,6 +12,7 @@ import Context exposing (Context)
 import CustomerPages
 import DriverPages
 import DriverScreens
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale
@@ -44,17 +45,22 @@ import VehicleScreens
 import WorkOrderScreens
 
 
+{-| `keys` are those of Main (the preferences and the sign-out); a page gets the seed and `visits`, which
+counts the pages that were opened, as the seed of its own. `person` counts the people who have used the page,
+`signIns` the sessions (see `Main.update`).
+-}
 type alias Model =
     { key : Nav.Key
     , route : Route
     , shell : AppShell.State String
     , settings : Settings.Settings
+    , browser : Settings.Settings
     , now : Time.Posix
     , userMenu : Menu.State
     , session : Remote User
     , checking : Bool
     , signIn : PageSignIn.Model
-    , signInFailure : Maybe Failure
+    , signInFailure : Maybe Remote.Problem
     , demoUsers : Remote (List DemoUser)
     , dashboard : PageDashboard.Model
     , query : String
@@ -78,6 +84,9 @@ type alias Model =
     , driver : DriverPages.Model
     , seed : String
     , visits : Int
+    , keys : KlarApi.Keys
+    , person : Int
+    , signIns : Int
     , order : Maybe PageOrder.Model
     , orderForm : Maybe PageOrderForm.Model
     , guard : LeaveGuard.Guard () String
@@ -87,24 +96,27 @@ type alias Model =
     , palette : Palette.Model
     , search : PageSearch.Model
     , lastUser : Maybe Int
+    , refusal : Maybe Navigation.Refusal
     , width : Int
     }
 
 
 type Msg
-    = ShellMsg AppShell.Msg
+    = From { person : Int, signIns : Int, route : Route } Msg
+    | ShellMsg AppShell.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | OrderFormMsg PageOrderForm.Msg
-    | GotSession (Result Failure User)
-    | GotDemoUsers (Result Failure (List DemoUser))
+    | GotSession (Result Remote.Problem User)
+    | GotDemoUsers (Result Remote.Problem (List DemoUser))
     | SignInMsg PageSignIn.Msg
-    | SignedIn (Result Failure User)
+    | SignedIn (Result Remote.Problem User)
     | RequestSignOut
     | UserMenuMsg Menu.Msg
     | SwitchDemo String
-    | Switched (Result Failure User)
-    | SignedOut (Result Failure ())
+    | Switched (Result Remote.Problem User)
+    | SignedOut (KlarApi.Reply ())
+    | RefusalRead
     | DashboardMsg PageDashboard.Msg
     | OrdersMsg (Lists.Msg Order)
     | OrdersBulkMsg OrdersBulk.Msg
@@ -115,13 +127,13 @@ type Msg
     | AdminMsg AdminScreens.Msg
     | ImportMsg PageImport.Msg
     | SettingsMsg PageSettings.Msg
-    | PreferencesSaved (Result Failure ())
-    | GotDepots (Result Failure (List Api.Depot))
+    | PreferencesSaved (KlarApi.Reply ())
+    | GotDepots (Result Remote.Problem (List Api.Depot))
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg
     | ExceptionsMsg PageExceptions.Msg
-    | GotCount (Result Failure ApiExceptions.Page)
+    | GotCount (Result Remote.Problem ApiExceptions.Page)
     | DriverMsg DriverPages.Msg
     | OrderMsg PageOrder.Msg
     | PrintNote
@@ -136,6 +148,114 @@ type Msg
     | PaletteMsg Palette.Msg
     | SearchMsg PageSearch.Msg
     | GotWidth Int
+
+
+{-| Whether a message belongs to the page of one route: a record or a form, which every visit opens afresh.
+-}
+isOfRoute : Msg -> Bool
+isOfRoute msg =
+    case msg of
+        OrderMsg _ ->
+            True
+
+        OrderFormMsg _ ->
+            True
+
+        WorkOrdersMsg _ ->
+            True
+
+        CustomersMsg inner ->
+            CustomerPages.isOfRoute inner
+
+        DriversMsg inner ->
+            DriverScreens.isOfRoute inner
+
+        VehiclesMsg inner ->
+            VehicleScreens.isOfRoute inner
+
+        RoutesMsg inner ->
+            RoutePages.isOfRoute inner
+
+        _ ->
+            False
+
+
+{-| Whether a message is about what the person who is signed in sees.
+-}
+isOfSession : Msg -> Bool
+isOfSession msg =
+    case msg of
+        OrderFormMsg _ ->
+            True
+
+        DashboardMsg _ ->
+            True
+
+        OrdersMsg _ ->
+            True
+
+        OrdersBulkMsg _ ->
+            True
+
+        VehiclesMsg _ ->
+            True
+
+        MaintenanceMsg _ ->
+            True
+
+        WorkOrdersMsg _ ->
+            True
+
+        ReportsMsg _ ->
+            True
+
+        AdminMsg _ ->
+            True
+
+        ImportMsg _ ->
+            True
+
+        SettingsMsg _ ->
+            True
+
+        GotDepots _ ->
+            True
+
+        CustomersMsg _ ->
+            True
+
+        DriversMsg _ ->
+            True
+
+        RoutesMsg _ ->
+            True
+
+        ExceptionsMsg _ ->
+            True
+
+        GotCount _ ->
+            True
+
+        DriverMsg _ ->
+            True
+
+        OrderMsg _ ->
+            True
+
+        LiveMsg _ ->
+            True
+
+        NoticesMsg _ ->
+            True
+
+        PaletteMsg _ ->
+            True
+
+        SearchMsg _ ->
+            True
+
+        _ ->
+            False
 
 
 context : Model -> Context
@@ -164,42 +284,49 @@ paletteEnv model user =
 -}
 place : Model -> Route -> Lists.Place
 place model route =
-    { onRoute = model.route == route, query = model.query }
+    { onRoute = model.route == route, query = model.query, settings = model.settings, seed = seedOf model }
+
+
+{-| The seed of the keys of the page that is open.
+-}
+seedOf : Model -> String
+seedOf model =
+    model.seed ++ "-" ++ String.fromInt model.visits
 
 
 {-| What the customer pages need from Main: the seed of the keys and where the list's address stands.
 -}
 customersEnv : Model -> CustomerPages.Env
 customersEnv model =
-    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Customers }
+    { seed = seedOf model, place = place model Route.Customers }
 
 
 {-| What the driver screens need from Main (as for the customers).
 -}
 driversEnv : Model -> DriverScreens.Env
 driversEnv model =
-    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Drivers, context = context model }
+    { seed = seedOf model, place = place model Route.Drivers, context = context model }
 
 
 {-| What the vehicle screens need from Main (as for the customers).
 -}
 vehiclesEnv : Model -> VehicleScreens.Env
 vehiclesEnv model =
-    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Vehicles }
+    { seed = seedOf model, place = place model Route.Vehicles }
 
 
 {-| What the audit log and the administration screens need from Main (as for the customers).
 -}
 adminEnv : Model -> AdminScreens.Env
 adminEnv model =
-    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Audit }
+    { seed = seedOf model, place = place model Route.Audit }
 
 
 {-| What the work order screens need from Main.
 -}
 workOrdersEnv : Model -> WorkOrderScreens.Env
 workOrdersEnv model =
-    { seed = model.seed ++ "-" ++ String.fromInt model.visits, query = model.query }
+    { seed = seedOf model, query = model.query }
 
 
 {-| What the route pages need from Main. A dispatcher with depots may change only those;
@@ -225,7 +352,7 @@ routesEnv model =
     in
     { zone = Settings.zone model.settings
     , now = model.now
-    , seed = model.seed ++ "-" ++ String.fromInt model.visits
+    , seed = seedOf model
     , place = place model Route.Routes
     , depotIds = depotIds
     , ui = Maybe.map .ui user |> Maybe.withDefault ""

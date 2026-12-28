@@ -5,7 +5,7 @@ state filter as a parameter of the list and the whole query in the address. A ro
 shipment (pick lines, actions, history); the board is one link away.
 -}
 
-import Api exposing (Failure)
+import Api
 import Context exposing (Context)
 import Copy.Delivery as T
 import Date.Text
@@ -18,13 +18,13 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Narrowed
 import Route
 import Ui
-import Url.Builder
 
 
 type alias Row =
@@ -45,7 +45,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Row))
     | SetStatus String
     | ClearFilters
 
@@ -95,11 +95,11 @@ update scope msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow scope model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
@@ -116,7 +116,7 @@ follow scope model step =
     ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: List.map (\request -> Api.get (scope (Api.listUrl "shipments" request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -131,16 +131,6 @@ follow scope model step =
 statusOf : List ( String, String ) -> String
 statusOf params =
     params |> List.filter (\( n, _ ) -> n == "status") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
-
-
-requestPath : ServerList.Request -> String
-requestPath request =
-    case Narrowed.parameters request.params of
-        [] ->
-            Api.listUrl "shipments" request.query
-
-        own ->
-            Api.listUrl "shipments" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 answerDecoder : Decoder (ServerList.Answer Row)

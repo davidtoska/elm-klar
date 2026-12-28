@@ -12,6 +12,7 @@ import Copy
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Api as KlarApi
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
 import Klar.Format as Format
@@ -36,7 +37,7 @@ type alias State =
 
 
 type Msg
-    = Got String (Result Api.Failure Ratings.Report)
+    = Got String (Result Remote.Problem Ratings.Report)
     | CommentsMsg Table.Msg
     | Retry
 
@@ -66,9 +67,9 @@ update context msg state =
                         ( { state | report = Remote.settle state.report (Ok report) }, Cmd.none, Nothing )
 
                     Err failure ->
-                        ( { state | report = Remote.settle state.report (Err failure.problem) }
+                        ( { state | report = Remote.settle state.report (Err failure) }
                         , Cmd.none
-                        , if Api.expired failure then
+                        , if KlarApi.sessionEnded failure then
                             Just SessionEnded
 
                           else

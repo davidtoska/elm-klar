@@ -1,17 +1,17 @@
-module CustomerPages exposing (Env, Model, Msg, Step, dirty, enter, init, overlays, refreshList, reloadDetail, update, view)
+module CustomerPages exposing (Env, Model, Msg, Step, dirty, enter, init, isOfRoute, overlays, refreshList, reloadDetail, update, view)
 
 {-| The customer screens as Main sees them (plan screens 7-9): the list, one customer and the
 form. Main holds one `Model`, hands it an `Env` and takes back a `Step`: the new model, what a
 list asks of Main (`Lists.Out`), and an address to go to after a save.
 -}
 
-import Api exposing (Failure)
 import Api.Customers as Customers
 import Context exposing (Context)
 import Copy.Customers as Words
 import Html exposing (Html)
 import Kinds
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote
 import Lists
 import Page.Customer as Customer
 import Page.CustomerForm as CustomerForm
@@ -55,7 +55,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -188,6 +188,18 @@ update env ctx msg model =
 
                 Nothing ->
                     idle env model Cmd.none
+
+
+{-| Whether a message belongs to the page of one route: every visit opens a new one.
+-}
+isOfRoute : Msg -> Bool
+isOfRoute msg =
+    case msg of
+        ListMsg _ ->
+            False
+
+        _ ->
+            True
 
 
 overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)

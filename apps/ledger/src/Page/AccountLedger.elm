@@ -8,7 +8,6 @@ the address (`/accounts/12?from=2026-01-01&customer=7&dir=desc`). With a counter
 running balance means nothing and is left out.
 -}
 
-import Api
 import Api.Accounts exposing (Account, Line, LinesAnswer)
 import Api.Customers
 import Api.Json
@@ -67,11 +66,11 @@ noFilters =
 
 
 type Msg
-    = GotAccount (Result Api.Failure Account)
-    | GotCustomers (Result Api.Failure (List Api.Customers.Customer))
-    | GotStats Filters (Result Api.Failure LinesAnswer)
+    = GotAccount (Result Remote.Problem Account)
+    | GotCustomers (Result Remote.Problem (List Api.Customers.Customer))
+    | GotStats Filters (Result Remote.Problem LinesAnswer)
     | ListMsg (ServerList.Msg Line)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Line))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Line))
     | OrderChosen String
     | CustomerMsg (Select.Msg Int)
     | RangeMsg DateRangePicker.Msg

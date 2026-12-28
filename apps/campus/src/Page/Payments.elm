@@ -4,7 +4,6 @@ module Page.Payments exposing (Model, Msg, enter, init, update, view)
 its invoice.
 -}
 
-import Api
 import Api.Fees as Data exposing (Payment)
 import Context exposing (Context)
 import Copy.Fees as Words
@@ -12,6 +11,7 @@ import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -27,7 +27,7 @@ type alias Model =
 
 type Msg
     = ListMsg (ServerList.Msg Payment)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Payment))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Payment))
 
 
 init : Model

@@ -148,15 +148,15 @@ func TestDowngradeIsScheduled(t *testing.T) {
 	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/cancel-change"), nil); r.code != 200 || r.obj(t)["pending"] != nil {
 		t.Fatalf("cancel change: %d %s", r.code, r.body)
 	}
-	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/cancel-change"), nil); r.code != 409 {
-		t.Fatalf("cancel change twice: %d", r.code)
+	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/cancel-change"), nil); r.code != 200 || r.obj(t)["pending"] != nil {
+		t.Fatalf("cancel change twice: %d %s", r.code, r.body)
 	}
 	// Cancel at period end and resume.
 	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/cancel"), nil); r.code != 200 || r.obj(t)["cancelAtPeriodEnd"] != true {
 		t.Fatalf("cancel: %d %s", r.code, r.body)
 	}
-	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/cancel"), nil); r.code != 409 {
-		t.Fatalf("cancel twice: %d", r.code)
+	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/cancel"), nil); r.code != 200 || r.obj(t)["cancelAtPeriodEnd"] != true {
+		t.Fatalf("cancel twice: %d %s", r.code, r.body)
 	}
 	if r := kari.send("POST", ts.tenantPath("nordlys", "subscription/resume"), nil); r.code != 200 || r.obj(t)["cancelAtPeriodEnd"] != false {
 		t.Fatalf("resume: %d %s", r.code, r.body)

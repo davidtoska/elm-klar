@@ -16,6 +16,7 @@ import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
+import Klar.Api as KlarApi
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -35,6 +36,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import ListAddress
 import Route
+import Url.Builder as Builder
 
 
 type Out
@@ -51,7 +53,7 @@ type alias State =
 
 type Msg
     = ListMsg (ServerList.Msg Api.Customer)
-    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Api.Customer))
+    | GotList ServerList.Request (Result Remote.Problem (ServerList.Answer Api.Customer))
 
 
 init : State
@@ -131,7 +133,7 @@ follow l current plan state =
 
 url : Locale -> ServerList.Request -> String
 url l request =
-    Api.listUrl "customers" (fields l) filterIds [] request
+    Builder.absolute [ "api", "customers" ] (KlarApi.listParams (Api.filterParams (fields l) filterIds) request)
 
 
 fetch : Locale -> ServerList.Request -> String -> Cmd Msg
@@ -156,11 +158,11 @@ update l current msg state =
             follow l current (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
-            if Remote.kind error.problem == Remote.unauthorized then
+            if KlarApi.sessionEnded error then
                 ( state, Cmd.none, Expired )
 
             else
-                follow l current (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l current (ServerList.update (ServerList.got request (Err error)) state.list) state
 
 
 

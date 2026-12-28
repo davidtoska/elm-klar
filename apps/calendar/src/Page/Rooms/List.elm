@@ -4,16 +4,16 @@ module Page.Rooms.List exposing (Model, Msg, addressChanged, enter, init, overla
 run the rooms adds one, and takes the selected ones out of use, also all that match over many pages.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.EventEdit
 import Api.RoomRecords as Records exposing (Room)
-import Api.Write as Write
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy.Events
 import Copy.RoomRecords as Copy
 import Copy.Rooms
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -31,7 +31,6 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Links
 import Route
-import WriteKey
 
 
 type Csv
@@ -52,32 +51,34 @@ type alias Model =
     , csv : Csv
     , dialog : ConfirmDialog.State
     , count : Int
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Room)
     | GotRows ServerList.Request (Result Problem (ServerList.Answer Room))
-    | GotSites (Result Failure (List Choice))
+    | GotSites (Result Problem (List Choice))
     | Refresh
     | ExportCsv
     | GotCsv (Result Problem String)
     | AskTakeOut
     | DialogMsg ConfirmDialog.Msg
     | TakeOut
-    | TakenOut (Result Failure Int)
+    | TakenOut (KlarApi.Reply Int)
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { list = (ServerList.init "room-list" []).state
     , sites = Nothing
     , query = ""
     , csv = NoCsv
     , dialog = ConfirmDialog.init "rooms-take-out-dialog"
     , count = 0
-    , keys = WriteKey.init "rooms-take-out"
+    , keys = KlarApi.keys (seed ++ "-rooms-take-out")
+    , openings = KlarApi.keys (seed ++ "-rooms-take-out-dialog")
     }
 
 
@@ -209,8 +210,12 @@ update ctx key msg model =
             ( { model | csv = Result.map Ready result |> Result.withDefault CsvFailed }, Cmd.none, [] )
 
         AskTakeOut ->
+            let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+            in
             ConfirmDialog.open "rooms-take-out" model.dialog
-                |> Tuple.mapBoth (\dialog -> { model | dialog = dialog, count = Table.selectedCount (ServerList.total model.list |> Maybe.withDefault 0) (ServerList.table model.list) }) (Cmd.map DialogMsg)
+                |> Tuple.mapBoth (\dialog -> { model | openings = openings, keys = keys, dialog = dialog, count = Table.selectedCount (ServerList.total model.list |> Maybe.withDefault 0) (ServerList.table model.list) }) (Cmd.map DialogMsg)
                 |> quiet
 
         DialogMsg inner ->
@@ -221,33 +226,35 @@ update ctx key msg model =
                 ( keys, cmd ) =
                     case ServerList.target Ids.string model.list of
                         Just target ->
-                            Write.send ctx.now TakenOut (Records.deactivate (fieldsOf ctx model) target) model.keys
+                            Api.write (Records.deactivate (fieldsOf ctx model) target) TakenOut model.keys
 
                         Nothing ->
                             ( model.keys, Cmd.none )
             in
             ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog }, cmd, [] )
 
-        TakenOut (Ok count) ->
-            let
-                ( dialog, closing ) =
-                    ConfirmDialog.close model.dialog
-            in
-            follow ctx
-                key
-                { model | dialog = dialog, keys = WriteKey.confirm model.keys, csv = NoCsv }
-                (ServerList.refresh (ServerList.mapTable Table.clearSelection model.list).state)
-                |> (\( next, cmd ) -> ( next, Cmd.batch [ Cmd.map DialogMsg closing, cmd ], [ Notify Theme.Success (Copy.takenOut (Context.locale ctx) count) ] ))
+        TakenOut reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok count ) ->
+                    let
+                        ( dialog, closing ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    follow ctx
+                        key
+                        { model | dialog = dialog, keys = keys, csv = NoCsv }
+                        (ServerList.refresh (ServerList.mapTable Table.clearSelection model.list).state)
+                        |> (\( next, cmd ) -> ( next, Cmd.batch [ Cmd.map DialogMsg closing, cmd ], [ Notify Theme.Success (Copy.takenOut (Context.locale ctx) count) ] ))
 
-        TakenOut (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionLost ]
+                ( keys, Err failure ) ->
+                    ( { model | keys = keys, dialog = ConfirmDialog.setFailed failure model.dialog }
+                    , Cmd.none
+                    , if KlarApi.sessionEnded failure then
+                        [ SessionLost ]
 
-              else
-                []
-            )
+                      else
+                        []
+                    )
 
 
 

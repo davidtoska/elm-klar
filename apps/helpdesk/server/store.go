@@ -384,6 +384,11 @@ var migrations = []klar.Migration{
 	  WHERE author_kind='system' AND author_name='System' AND body LIKE 'Follow-up to #%, which was closed.';
 	UPDATE messages SET body_nb=replace(replace(body,'The customer wrote again. Follow-up ticket ','Kunden skrev igjen. Oppfølgingssaken '),' was created.',' ble opprettet.')
 	  WHERE author_kind='system' AND author_name='System' AND body LIKE 'The customer wrote again. Follow-up ticket #% was created.';`},
+	{Version: 32, Name: "preferences to klar", SQL: `
+	-- klar-go keeps the preferences now. A row that is not a JSON object is one no client could read.
+	INSERT INTO klar_preferences(user_id,json) SELECT user_id,json FROM preferences
+	  WHERE CASE WHEN json_valid(json) THEN json_type(json)='object' AND json<>'{}' ELSE 0 END;
+	DROP TABLE preferences;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

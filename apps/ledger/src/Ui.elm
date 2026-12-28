@@ -16,18 +16,21 @@ module Ui exposing
     , trail
     , unauthorized
     , wholeNumber
+    , write
+    , writeAnew
     )
 
 {-| Small helpers the page modules share: copy, formatting, the form frame and the answer of
 a load. Nothing here knows a screen.
 -}
 
-import Api
 import Api.Journal
 import Copy
 import Copy.Trail
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.Form as Form
@@ -45,6 +48,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Time
+import Transport
 
 
 {-| What a page asks of the application after an update.
@@ -123,28 +127,48 @@ roleOf permissions permission =
     List.member permission permissions
 
 
-get : String -> Decoder a -> (Result Api.Failure a -> msg) -> Cmd msg
-get path decoder toMsg =
-    Api.request { method = "GET", path = path, key = "", body = Nothing, decoder = decoder, toMsg = toMsg }
+get : String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+get path decoder =
+    Transport.sendPlain (KlarApi.get path decoder)
+
+
+{-| One write in the person's language, with its Idempotency-Key. The answer is a `KlarApi.Reply`, which the
+page takes in with `KlarApi.settle`. The same write again, while the first is unanswered, is the same one to
+the server: for what adds something, or carries a revision that the change raises.
+-}
+write : Locale -> { method : String, url : String, body : Maybe Encode.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+write locale what decoder toMsg keys =
+    KlarApi.write what decoder keys
+        |> Tuple.mapSecond (\request -> Transport.send locale request toMsg)
+
+
+{-| As `write`, but every press is a new one: for what sets a state and may be done twice.
+-}
+writeAnew : Locale -> { method : String, url : String, body : Maybe Encode.Value } -> Decoder a -> (KlarApi.Reply a -> msg) -> KlarApi.Keys -> ( KlarApi.Keys, Cmd msg )
+writeAnew locale what decoder toMsg keys =
+    KlarApi.writeAnew what decoder keys
+        |> Tuple.mapSecond (\request -> Transport.send locale request toMsg)
 
 
 {-| Settle a load into its `Remote`; a 401 also asks to leave the session.
 -}
-settle : Remote a -> Result Api.Failure a -> ( Remote a, Effect )
+settle : Remote a -> Result Remote.Problem a -> ( Remote a, Effect )
 settle old result =
-    case result of
-        Ok value ->
-            ( Remote.settle old (Ok value), NoEffect )
+    ( Remote.settle old result
+    , case result of
+        Ok _ ->
+            NoEffect
 
-        Err failure ->
-            ( Remote.settle old (Err (Api.toProblem failure)), unauthorized failure )
+        Err problem ->
+            unauthorized problem
+    )
 
 
 {-| A 401 ends the session; any other failure is the page's to show.
 -}
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
+unauthorized : Remote.Problem -> Effect
+unauthorized problem =
+    if KlarApi.sessionEnded problem then
         Unauthorized
 
     else

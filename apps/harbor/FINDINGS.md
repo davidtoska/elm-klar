@@ -7,6 +7,27 @@ and Go toolchain helper are reused as tooling. Existing application source was
 not copied into Harbor. This is an implementation exercise, not a preregistered
 independent first-time builder trial.
 
+## The shared core of the client (27 Dec 2026)
+
+The sending of requests and the reading of answers moved to `Klar.Api` (`src/Transport.elm` is the only module that knows
+`elm/http`). What the app did wrong before, and does right now:
+
+- **A comment, a receipt or a set of draft purchases could be made twice.** The answer was lost, the live poll drew the record again, and the
+  next press had another id: the number of comments, or the revision just read, was part of it. The id belongs to the wish now, and the
+  revision the person saw is kept until there is an answer (`src/Wish.elm`). A 409 lets go of the revision, a new opening of the form is a new wish.
+  So are the rows of a delivery that begin anew at the receiving desk, the next step of a shipment, the comment after a visit to another record, and
+  the decisions on another line or order. A delivery that is taken up again with its typed rows keeps its unanswered posting (`tests/AnotherWishTest.elm`).
+- **A corrected command was refused as another command with a known id.** What is sent is part of the id now (`Api.commandId`).
+- **The saved views could be emptied.** A view saved before the stored ones had come replaced the whole list with one. Nothing is sent before they have
+  come, a read that is answered late is dropped, and the shared views, which the server owns, are not sent back to it (`Views.sync`).
+- **An answer that was asked for by one person reached the next one in the same tab**, and a late 401 ended the session after it. Every command
+  carries a mark of the person and the sign-in (`Main.late`).
+- **A page could wait for ever after the same person had signed in again**: the views, and a button that was busy when the session ended.
+- A command without an answer says in every form that it may have been saved, in Harbor's own words, and a refusal that names no field leaves the focus
+  on the button (`Api.toSubmission`): `KlarApi.submissionError` alone does neither.
+- The error code of a fault of the server is drawn below the message, as `Klar.RemoteView` does for every other problem.
+- The same choice, views, draft or read notification sent twice is one row in the log (`server/pressed_twice_test.go`).
+
 ## Two testers with every role (25 Dec 2026)
 
 - A role's own list, form and page were each right, and the hand-over between two roles was not: nobody was told that a quotation came back, a customer could not see the delivery change that waited for them. The tests followed one record through the API; they now also ask what the next person sees in the queue, the bell and the portal.
@@ -68,7 +89,7 @@ independent first-time builder trial.
 | H10 / list address | `ServerList.toQueryString` always writes `size`, so the customer list's address is `#/harbor/customers?size=25` even with nothing chosen; tests that compared the plain hash had to compare the part before `?`. With a search, the table draws its own no-hits state ("Clear search and filters"), not the page's `Table.emptyState`, so the empty state's "New customer" shows only for an empty list. Library behaviour as documented; noted for the next lists. | `Route.parse` ignores the fragment's query, `Route.query` reads it; C2, C10, J13 compare `location.hash.split("?")[0]`. |
 | H10 / fragment routes and lists | A list query inside a fragment route (`#/org/kind?query`) is the app's own plumbing: Main keeps the query beside the route, re-enters the list when only the query changed, and writes it back with `Nav.replaceUrl`. Application concern (fragment routes kept, SPEC 9.3). | `customersDid` in `Main.elm`; RouteTest case. |
 | H10 / masked field and Save | After a failed Save, a person types the organisation number (a `Spec.masked` field) and clicks Save at once: the field checks itself on blur, its "Required" message goes away, Save moves up under the pointer and the click is lost; the second click saves. Library behaviour worth a look (a message that only disappears should not move the next control, or the masked field could clear it on input). | C5 blurs the field, waits until it is no longer marked, and presses Save through the DOM (`scripts/browser.test.mjs`). Reported to the orchestrator. **Fixed in run 39** (`browser.mjs` click measures after the next render): C5 presses Save with `page.click` (H13). |
-| H10 / 409 with rows | `Api.Failure` carries no `current` from the 409 body, so the form asks `GET P/customers/{id}` for the server's version, as recipe 14 does. The resolver merges the account fields; the sites are not offered field by field (the run-38 recipe `fieldWith` per stored row + `Form.fillRows` would do it). Application scope cut. | C6 merges a name changed by Noor with an email changed by Morgan. |
+| H10 / 409 with rows | The 409 body carries no `current`, so the form asks `GET P/customers/{id}` for the server's version, as recipe 14 does. The resolver merges the account fields; the sites are not offered field by field (the run-38 recipe `fieldWith` per stored row + `Form.fillRows` would do it). Application scope cut. | C6 merges a name changed by Noor with an email changed by Morgan. |
 | H10 / Main size | Main grew to 792 lines with the list. Split: `App.elm` (model, messages, session helpers), `View.elm` (shell and screen switch); Main 580. Application concern. | Build and the browser file pass. |
 | H7 / zone | `Time.customZone` applies an era from the minute after its start. Library-adjacent (elm/time), not Klar. | `Zone.toZone` passes the server's start minus one minute; `ZoneTest` checks both clock changes of 2027. |
 | K1 / klar-go | The server moved onto klar-go (16 Dec 2026). Library shortfalls met on the way, each reported. (1) An application route could not end only its own session; fixed in klar-go bb127558 (`Ctx.SignOut`), used by `DELETE /api/v1/session`. (2) A list's page size was fixed at 25/200; fixed in bb127558 (`List.PageSize`, `MaxPageSize`), Harbor uses 50/100. (3) A list's conditions were not readable for a summary query; fixed in bb127558 (`Ctx.Filter`), used by the stock ledger. (4) Still open (`// KLAR-GO GAP` in `server/list.go`): `Ctx.Page` answers `page` and `pageSize` only; the ledger's block (offset, limit) is Harbor's own query over `Ctx.Filter`'s conditions. klar-go now documents a scrolling list as pages with a sum over `Ctx.Filter`; Harbor keeps the wire contract its clients and tests use. (5) Text ids: the tenant wildcard must be a positive number, so Harbor checks its own `{org}/{actor}` in `Config.Tenant` and answers the organisation's rowid; doc note, no request. (6) Sign-in by email alone does not fit an address that belongs to two organisations; Harbor keeps its own sign-in route calling `Ctx.SignIn` (`Credentials` finds nobody). (7) A request sorted without `dir` keeps the list's default direction in klar-go (Harbor used ascending); the client always sends both. | Go tests and the browser file pass on klar-go; the plan's K1 report lists the steps. |
@@ -321,3 +342,12 @@ Findings about Klar and the test tools:
 - The nine list pages asked the server once per address: `ServerList.fromQueryString` gives no request when the address is the one it shows, so a revisited list or a timer refresh kept old rows without a word. The app now calls `ServerList.refresh` in that case. The recipe for a `ServerList` page should say so: `fromQueryString` for a changed address, `refresh` for a visit.
 - `Popover` with `NotificationCenter` inside, wrapped in `Indicator.count`, needed nothing else; the poll never moves the focus because only `Remote` values are replaced.
 - The simulated steps leave out what does not exist yet (price versions, H37) and the removal of old command rows, which klar-go owns (`klar_idempotency`).
+
+## What did not reach the server (27 Dec 2026)
+
+- **What was counted for one delivery was lost when the answer about the one before came**, and a refusal was shown on the wrong delivery. The answer
+  names its delivery now (`Page.Receiving`).
+- **The answer about one record could reach the page of the next one.** Each page that is opened has a number, and an answer to an earlier one is dropped
+  (`App.Mark`, `Main.step`). A page with a step on its way asks before it is left. Browser case in `browser-persons`.
+- **A person with a long name could not comment on a quotation**: the key was longer than the 120 characters klar-go takes. The keys of comments, lines and
+  work no longer repeat the path, which is in their hash. Browser case in `browser-persons`.

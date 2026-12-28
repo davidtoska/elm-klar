@@ -5,7 +5,7 @@ number there are, the first eight of each, and the kind's own list for the rest.
 the address.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Search exposing (Group, Hit)
 import Context exposing (Context)
 import Copy
@@ -37,7 +37,7 @@ type alias Model =
 
 type Msg
     = InputMsg SearchInput.Msg
-    | Found String (Result Failure (List Group))
+    | Found String (Result Remote.Problem (List Group))
     | TabMsg (Tabs.Msg String)
     | Retry
 
@@ -45,7 +45,7 @@ type Msg
 type Out
     = Stay
     | Query String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -120,11 +120,11 @@ update scope msg model =
             else
                 case result of
                     Err failure ->
-                        if failure.status == 401 then
+                        if Api.endsSession failure then
                             ( model, Cmd.none, SignedOut failure )
 
                         else
-                            ( { model | groups = Remote.settle model.groups (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                            ( { model | groups = Remote.settle model.groups (Err failure) }, Cmd.none, Stay )
 
                     Ok groups ->
                         ( { model | groups = Remote.Loaded groups, tabs = keepTab groups model.tabs }, Cmd.none, Stay )

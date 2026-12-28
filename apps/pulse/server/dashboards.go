@@ -350,13 +350,17 @@ func (s *Server) starDashboard(c *Ctx) (any, error) {
 	if err = c.Decode(&b); err != nil {
 		return nil, err
 	}
+	var res sql.Result
 	if b.Starred {
-		_, err = c.DB.Exec(`INSERT OR IGNORE INTO dashboard_stars(user_id,dashboard_id) VALUES(?,?)`, c.User.ID, id)
+		res, err = c.DB.Exec(`INSERT OR IGNORE INTO dashboard_stars(user_id,dashboard_id) VALUES(?,?)`, c.User.ID, id)
 	} else {
-		_, err = c.DB.Exec(`DELETE FROM dashboard_stars WHERE user_id=? AND dashboard_id=?`, c.User.ID, id)
+		res, err = c.DB.Exec(`DELETE FROM dashboard_stars WHERE user_id=? AND dashboard_id=?`, c.User.ID, id)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 { // pressed again after a lost answer: nothing to tell in the log
+		c.NoAudit()
 	}
 	return map[string]bool{"starred": b.Starred}, nil
 }

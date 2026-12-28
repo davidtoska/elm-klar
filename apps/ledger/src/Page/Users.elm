@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -53,17 +54,18 @@ type alias Model =
     , latest : Maybe UserRow
     , conflict : ConflictResolver.State
     , password : PasswordInput.State
-    , failure : Maybe Api.Failure
+    , failure : Maybe Remote.Problem
     , saving : Bool
     , dialog : ConfirmDialog.State
     , target : Maybe ( UserRow, Bool )
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
     = NoOp
-    | GotUsers (Result Api.Failure (List UserRow))
+    | GotUsers (Result Remote.Problem (List UserRow))
     | Reload
     | TableMsg Table.Msg
     | NewUser
@@ -75,14 +77,14 @@ type Msg
     | ConflictMsg ConflictResolver.Msg
     | Merged
     | Save
-    | Saved (Result Api.Failure UserRow)
+    | Saved (KlarApi.Reply UserRow)
     | CloseModal
     | ModalMsg Modal.Msg
     | Ask UserRow Bool
     | Confirm
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
-    | Toggled (Result Api.Failure UserRow)
+    | Toggled (KlarApi.Reply UserRow)
 
 
 init : String -> ( Model, Cmd Msg )
@@ -99,7 +101,8 @@ init seed =
       , saving = False
       , dialog = ConfirmDialog.init "user-dialog"
       , target = Nothing
-      , keys = Api.initKeys (seed ++ "-users")
+      , keys = KlarApi.keys (seed ++ "-users")
+      , openings = KlarApi.keys (seed ++ "-users")
       }
     , load
     )
@@ -195,66 +198,61 @@ update settings msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-
-                    ( method, path ) =
+                    ( method, url ) =
                         case model.editing of
                             Just user ->
                                 ( "PUT", "/api/users/" ++ String.fromInt user.id )
 
                             Nothing ->
                                 ( "POST", "/api/users" )
+
+                    ( keys, send ) =
+                        Ui.write (Settings.locale settings)
+                            { method = method
+                            , url = url
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "name", Encode.string model.draft.name )
+                                        , ( "email", Encode.string model.draft.email )
+                                        , ( "role", Encode.string model.draft.role )
+                                        , ( "version", Encode.string (model.editing |> Maybe.map .version |> Maybe.withDefault "") )
+                                        , ( "password", Encode.string (PasswordInput.value model.password) )
+                                        ]
+                                    )
+                            }
+                            Api.Admin.userDecoder
+                            Saved
+                            model.keys
                 in
-                ( { model | saving = True, keys = keys, failure = Nothing, latest = Nothing, conflict = ConflictResolver.reset model.conflict }
-                , Api.requestIn (Settings.locale settings)
-                    { method = method
-                    , path = path
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "name", Encode.string model.draft.name )
-                                , ( "email", Encode.string model.draft.email )
-                                , ( "role", Encode.string model.draft.role )
-                                , ( "version", Encode.string (model.editing |> Maybe.map .version |> Maybe.withDefault "") )
-                                , ( "password", Encode.string (PasswordInput.value model.password) )
-                                ]
-                            )
-                    , decoder = Api.Admin.userDecoder
-                    , toMsg = Saved
-                    }
-                , NoEffect
-                )
+                ( { model | saving = True, keys = keys, failure = Nothing, latest = Nothing, conflict = ConflictResolver.reset model.conflict }, send, NoEffect )
 
-        Saved (Ok _) ->
-            let
-                ( modal, cmd ) =
-                    Modal.close model.modal
-            in
-            ( { model | saving = False, modal = modal, keys = Api.settleKey (Ok ()) model.keys, users = Remote.refresh model.users }
-            , Cmd.batch [ Cmd.map ModalMsg cmd, load ]
-            , NoEffect
-            )
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    let
+                        ( modal, cmd ) =
+                            Modal.close model.modal
+                    in
+                    ( { model | saving = False, modal = modal, keys = keys, users = Remote.refresh model.users }
+                    , Cmd.batch [ Cmd.map ModalMsg cmd, load ]
+                    , NoEffect
+                    )
 
-        Saved (Err failure) ->
-            let
-                next =
-                    { model | saving = False, keys = Api.settleKey (Err failure) model.keys }
-            in
-            ( case Api.current Api.Admin.userDecoder failure of
-                Just theirs ->
-                    { next | latest = Just theirs }
+                ( keys, Err failure ) ->
+                    let
+                        next =
+                            { model | saving = False, keys = keys }
+                    in
+                    ( case Remote.extension "current" Api.Admin.userDecoder failure of
+                        Just theirs ->
+                            { next | latest = Just theirs }
 
-                Nothing ->
-                    { next | failure = Just failure }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+                        Nothing ->
+                            { next | failure = Just failure }
+                    , Cmd.none
+                    , Ui.unauthorized failure
+                    )
 
         CloseModal ->
             let
@@ -295,51 +293,43 @@ update settings msg model =
             case model.target of
                 Just ( user, activate ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-                    in
-                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                    , Api.requestIn (Settings.locale settings)
-                        { method = "POST"
-                        , path =
-                            "/api/users/"
-                                ++ String.fromInt user.id
-                                ++ (if activate then
-                                        "/activate"
+                        ( keys, send ) =
+                            Ui.writeAnew (Settings.locale settings)
+                                { method = "POST"
+                                , url =
+                                    "/api/users/"
+                                        ++ String.fromInt user.id
+                                        ++ (if activate then
+                                                "/activate"
 
-                                    else
-                                        "/deactivate"
-                                   )
-                        , key = key
-                        , body = Just (Encode.object [])
-                        , decoder = Api.Admin.userDecoder
-                        , toMsg = Toggled
-                        }
-                    , NoEffect
-                    )
+                                            else
+                                                "/deactivate"
+                                           )
+                                , body = Just (Encode.object [])
+                                }
+                                Api.Admin.userDecoder
+                                Toggled
+                                model.keys
+                    in
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }, send, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Toggled (Ok _) ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.close model.dialog
-            in
-            ( { model | dialog = dialog, target = Nothing, keys = Api.settleKey (Ok ()) model.keys, users = Remote.refresh model.users }
-            , Cmd.batch [ Cmd.map DialogMsg cmd, load ]
-            , NoEffect
-            )
+        Toggled reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok _ ) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { model | dialog = dialog, target = Nothing, keys = keys, users = Remote.refresh model.users }
+                    , Cmd.batch [ Cmd.map DialogMsg cmd, load ]
+                    , NoEffect
+                    )
 
-        Toggled (Err failure) ->
-            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = Api.settleKey (Err failure) model.keys }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+                ( keys, Err failure ) ->
+                    ( { model | dialog = ConfirmDialog.setFailed failure model.dialog, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
 
 {-| Every value of the modal, as a conflict settles it.
@@ -365,11 +355,16 @@ edited change model =
 openModal : Maybe UserRow -> Draft -> Model -> ( Model, Cmd Msg, Effect )
 openModal editing draft model =
     let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         ( modal, cmd ) =
             Modal.open "" model.modal
     in
     ( { model
         | modal = modal
+        , keys = keys
+        , openings = openings
         , editing = editing
         , draft = draft
         , latest = Nothing

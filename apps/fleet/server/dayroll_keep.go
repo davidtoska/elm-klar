@@ -135,7 +135,7 @@ func resolveStale(db querier, now time.Time, system int64) error {
 				stamp(now), resolution, stamp(now), s.id); err != nil {
 				return err
 			}
-			if _, err := db.Exec("UPDATE notifications SET read_at=? WHERE kind='exception' AND entity_id=? AND read_at IS NULL", stamp(now), s.id); err != nil {
+			if _, err := db.Exec("UPDATE klar_notifications SET read_at=? WHERE entity='exception' AND entity_id=? AND kind='exception' AND read_at IS NULL", stamp(now), s.id); err != nil {
 				return err
 			}
 			if _, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,'System','exception.resolve','exception',?,?,?,'')`,
@@ -162,7 +162,7 @@ func notifyDue(db querier, today string, now time.Time) error {
 	}
 	type item struct {
 		id          int64
-		title, body string
+		name, about string
 	}
 	read := func(query string, args ...any) ([]item, error) {
 		rows, err := db.Query(query, args...)
@@ -173,7 +173,7 @@ func notifyDue(db querier, today string, now time.Time) error {
 		var out []item
 		for rows.Next() {
 			var it item
-			if err := rows.Scan(&it.id, &it.title, &it.body); err != nil {
+			if err := rows.Scan(&it.id, &it.name, &it.about); err != nil {
 				return nil, err
 			}
 			out = append(out, it)
@@ -185,7 +185,7 @@ func notifyDue(db querier, today string, now time.Time) error {
 		return err
 	}
 	for _, it := range orders {
-		if err := notifyUsers(db, mechanics, notifyWorkOrder, "workOrder", it.id, "Work order due: "+it.title, it.body, now); err != nil {
+		if err := notifyUsers(db, mechanics, notifyWorkOrder, "workOrder", it.id, map[string]any{"order": it.name, "plate": it.about}, now); err != nil {
 			return err
 		}
 	}
@@ -195,7 +195,7 @@ func notifyDue(db querier, today string, now time.Time) error {
 		return err
 	}
 	for _, it := range plans {
-		if err := notifyUsers(db, mechanics, notifyPlan, "maintenancePlan", it.id, "Plan runs out of dates: "+it.title, it.body, now); err != nil {
+		if err := notifyUsers(db, mechanics, notifyPlan, "maintenancePlan", it.id, map[string]any{"plan": it.name, "plate": it.about}, now); err != nil {
 			return err
 		}
 	}
@@ -205,7 +205,7 @@ func notifyDue(db querier, today string, now time.Time) error {
 		return err
 	}
 	for _, it := range standing {
-		if err := notifyUsers(db, dispatchers, notifyStanding, "customer", it.id, "Standing order runs out of dates: "+it.title, it.body, now); err != nil {
+		if err := notifyUsers(db, dispatchers, notifyStanding, "customer", it.id, map[string]any{"customer": it.name, "repeat": it.about}, now); err != nil {
 			return err
 		}
 	}

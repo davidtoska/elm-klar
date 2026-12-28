@@ -4,7 +4,7 @@ module Page.InspectForm exposing (Exit(..), Model, Msg, init, isDirty, update, v
 units) and what the customer gets (replace or credit, together at most all units).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Quality as Quality exposing (Return)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -18,8 +18,10 @@ import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote
 import Klar.Text as Text
 import Klar.TextArea as TextArea
+import Wish exposing (Wish)
 
 
 type alias RowFields =
@@ -105,14 +107,14 @@ type alias Model =
     , revision : Int
     , pending : Maybe Submission.Ticket
     , key : String
-    , sequence : Int
+    , wish : Wish
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved (Result Failure Outcome)
+    | Saved (Result Remote.Problem Outcome)
     | Cancel
 
 
@@ -120,7 +122,7 @@ type Exit
     = Stay
     | Done
     | Cancelled
-    | Unauthenticated Failure
+    | Unauthenticated Remote.Problem
 
 
 {-| Everything back to stock and everything credited is where the form starts.
@@ -145,7 +147,7 @@ init locale key return =
     , revision = return.revision
     , pending = Nothing
     , key = key
-    , sequence = 0
+    , wish = Wish.first
     }
 
 
@@ -176,7 +178,7 @@ update ctx scope msg model =
                     ( { model | form = attempt.state, pending = Just request.ticket }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Quality.dispose scope { key = model.key ++ "-" ++ String.fromInt model.sequence, id = model.id, revision = model.revision } { lines = List.map line request.values.lines, reason = request.values.reason } Saved
+                        , Quality.dispose scope { key = model.key ++ "-" ++ Wish.number model.wish, id = model.id, revision = model.revision } { lines = List.map line request.values.lines, reason = request.values.reason } Saved
                         ]
                     , Stay
                     )
@@ -202,16 +204,10 @@ update ctx scope msg model =
                             ( { model
                                 | form = state
                                 , pending = Nothing
-                                , sequence =
-                                    -- A lost answer keeps the command id, so Try again sends the same command.
-                                    if failure.status == 0 then
-                                        model.sequence
-
-                                    else
-                                        model.sequence + 1
+                                , wish = Wish.settle (Err failure) model.wish
                               }
                             , Cmd.map FormMsg cmd
-                            , if failure.status == 401 then
+                            , if Api.endsSession failure then
                                 Unauthenticated failure
 
                               else

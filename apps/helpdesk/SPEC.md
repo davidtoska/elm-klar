@@ -78,7 +78,7 @@ English copy for every text.
 - Poll: `GET /api/changes?since=<audit id>` every 10 s while the tab is visible and Live is not paused; the first answer only sets the position. Entity `ticket` refreshes the dashboard, the inbox (list and selected ticket, `Page.Inbox.refresh`, never `open`), the ticket list and the open ticket; `notification` refreshes the bell. A page with a form or dialog (customers, macros, SLA, views) is not refreshed.
 - Live mark (`#live-mark`): pauses and resumes the polls. Bell (`#bell-trigger`, unread count in `#bell-unread`, list `#bell-list`, newest ten, kinds assigned, customerReply, slaBreached, badRating). Offline banner (`#offline-banner`) after two failed polls; Try again polls at once.
 - Demo menu (only with `--demo`, permission `demo.simulate`): Simulate new ticket (anywhere), and on a ticket Simulate a customer reply, Simulate a customer rating (cycles 5, 4, 2, 3, 1; only a solved ticket takes it) and Simulate Jonas replying here.
-- Notifications (S27, 17 Dec 2026, built): the bell's popover and `/notifications` (screen 34) are one `NotificationCenter` (unread-only switch, Mark as read, Dismiss, Mark loaded as read, unread count from the server). `POST /api/notifications/read` and `/dismiss` take `ids` (read also `all: true`) and change only the caller's own rows; opening an item marks it read and goes to its ticket. Settings has a Notifications tab with a switch per kind (assigned, customerReply, slaBreached, badRating, unassigned, automation); `PUT /api/me` `notificationsOff` (known kinds only, else 422) is stored in `users.notification_kinds_off` (migration 15) and `notify` writes nothing for a kind that is off. `GET /api/notifications?limit=` 1 to 100 (default 30; the client asks for 100).
+- Notifications (S27, 17 Dec 2026, built): the bell's popover and `/notifications` (screen 34) are one `NotificationCenter` (unread-only switch, Mark as read, Dismiss, Mark loaded as read, unread count from the server). `POST /api/notifications/read` and `/dismiss` take `ids` (read also `all: true`) and change only the caller's own rows; when that fails the item is as it was, and a toast says that the notifications were not changed; opening an item marks it read and goes to its ticket. Settings has a Notifications tab with a switch per kind (assigned, customerReply, slaBreached, badRating, unassigned, automation); `PUT /api/me` `notificationsOff` (known kinds only, else 422) is stored in `users.notification_kinds_off` (migration 15) and `notify` writes nothing for a kind that is off. `GET /api/notifications?limit=` 1 to 100 (default 30; the client asks for 100).
 
 ## Data model (SQLite)
 
@@ -98,7 +98,7 @@ English copy for every text.
   actions: status, priority, tag, assign to me, internal)
 - `saved_views` (owner or none for a system view, name, `key`, `json` from `SavedViews.encode`, `params` (the list's filters), shared, pinned, system, position, version; migration 7)
 - `sla_policies` (per priority: minutes to first response, minutes to resolution)
-- `klar_audit` (kept by klar-go: at, user, action, entity, summary, detail JSON, idempotency key), `klar_idempotency` (kept by klar-go; per user: key, method, path, body hash, reply), `preferences` (per user JSON) and `sessions` (SHA-256 of the token)
+- `klar_audit` (kept by klar-go: at, user, action, entity, summary, detail JSON, idempotency key), `klar_idempotency` (kept by klar-go; per user: key, method, path, body hash, reply), `klar_preferences` (kept by klar-go: one JSON object per user; copied from `preferences` by migration 32)
 - `schema_migrations` (versioned, applied in order at start by klar-go). Migration 8 `klar_tables` copies every `audit_log` row into `klar_audit` (same id) and drops `sessions`, `idempotency`, `audit_log`; sessions end once. Server Go (non-test): 7 805 lines before K1, 6 979 after.
 
 The seed is deterministic for a given time and size: 24 staff, 160 organisations, 2 400
@@ -180,7 +180,7 @@ and a hidden column in the ticket list.
 
 `/survey/<token>` (`Page/Survey.elm`) is the only page for someone without an account: no shell, in the customer's language with a switch to the other. It shows the customer's first name and the ticket's number and subject, takes a rating of 1 to 5 and an optional comment (1 000 characters), and then thanks. It says so when the ticket is already rated, open again or merged, or was first solved more than 30 days ago.
 
-Table `surveys` (migration 26): `ticket_id` (primary key: one link per ticket), `token` (128 random bits), `created_by`, `created_at`. `POST /api/tickets/{id}/survey` (`ticket.reply` and membership of the queue) answers `{url}`, the same one every time; 409 `notSolved`, `alreadyRated` or `surveyExpired`. `GET /api/surveys/{token}` is public; `POST /api/surveys/{token}` (`{score, comment}`) is the only change anyone may make without a session. A rating goes the same way as one from the demo menu: it tells the assignee when it is 1 or 2, starts the automations on `csat.received` and is audited as `ticket.rated`, with no user when nobody was signed in ("Customer" on the screen). The token is not written to the audit trail.
+Table `surveys` (migration 26): `ticket_id` (primary key: one link per ticket), `token` (128 random bits), `created_by`, `created_at`. `POST /api/tickets/{id}/survey` (`ticket.reply` and membership of the queue) answers `{url}`, the same one every time; 409 `notSolved`, `alreadyRated` or `surveyExpired`. `GET /api/surveys/{token}` is public; `POST /api/surveys/{token}` (`{score, comment}`) is the only change anyone may make without a session. A rating goes the same way as one from the demo menu: it tells the assignee when it is 1 or 2, starts the automations on `csat.received` and is audited as `ticket.rated`, with no user when nobody was signed in ("Customer" on the screen). The token is not written to the audit trail or to the stored answers (`NoReplay`).
 
 The rating card of a solved ticket has "Make a survey link", then the link with Copy. The desk sends no mail: the agent pastes the link into the reply.
 
@@ -215,7 +215,8 @@ The rest is done in the app: `POST /api/queues` (`queue.manage`; the button "New
   per-list filters; an unknown sort or filter value is a 422 with a field message.
 - Every POST, PUT and DELETE carries an `Idempotency-Key`; sign-in is the one exception. A
   repeat answers the first reply (`Idempotent-Replay: true`) and writes nothing; the same key
-  for another user or path is a 422; a failed request stores nothing.
+  for another user or path is a 422; a failed request stores nothing. A write with a new key that asks for
+  what is so already changes nothing: no audit row, no line in the history, no new version.
 - Errors are `{ code, message, fields }`; `fields` is keyed by the JSON field name. A stale
   `version` is a 409 `conflict` with the current ticket.
 - Every write writes its audit row in the same transaction as the change.

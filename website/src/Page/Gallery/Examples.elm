@@ -21,7 +21,7 @@ preview : Html msg
 preview =
     Layout.stack [ Layout.gap 4 ]
         [ Text.heading "Real applications"
-        , Text.paragraph "Three independent consumers of the public Klar API. Each has an Elm client, a Go HTTP backend and persistent SQLite data. Run npm run dev in the repository to start the website and all applications together. Hosted documentation links to their source; the applications run locally."
+        , Text.paragraph "Complete applications that use the public Klar API. Each has an Elm client, a Go HTTP backend and persistent SQLite data. Run npm run dev in the repository to start the website and these applications together. Hosted documentation links to their source; the applications run locally."
         , Layout.grid [ Layout.minColumn 300, Layout.gap 4 ]
             [ application "Northstar / Calendar"
                 "A company workspace with 5,006 employees, 30,000 tasks, roles, approvals, shared calendars, invitations, notifications and Google Calendar synchronization."

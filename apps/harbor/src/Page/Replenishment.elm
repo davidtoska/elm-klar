@@ -7,7 +7,7 @@ currency) with their totals, then sends the one command `create-purchases`. Empt
 below its reorder point".
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Supply as Supply exposing (Suggestion)
 import Context exposing (Context)
 import Copy
@@ -33,33 +33,34 @@ import Klar.RemoteView as RemoteView
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Route
+import Wish exposing (Wish)
 
 
 type alias Model =
     { rows : Remote (List Suggestion)
     , table : Table.State String
     , dialog : ConfirmDialog.State
-    , sequence : Int
+    , wish : Wish
     , created : Maybe Int
     , query : String
     }
 
 
 type Msg
-    = Loaded (Result Failure (List Suggestion))
+    = Loaded (Result Remote.Problem (List Suggestion))
     | TableMsg Table.Msg
     | Ask
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | Cancel
-    | Created (Result Failure (List String))
+    | Created (Result Remote.Problem (List String))
     | Retry
     | NoOp
 
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
@@ -67,7 +68,7 @@ init =
     { rows = Remote.NotAsked
     , table = Table.init "replenishment"
     , dialog = ConfirmDialog.init "replenishment-confirm"
-    , sequence = 0
+    , wish = Wish.first
     , created = Nothing
     , query = ""
     }
@@ -105,7 +106,7 @@ update scope keySeed msg model =
                         ( model, Cmd.none, SignedOut failure )
 
                     else
-                        ( { model | rows = Remote.settle model.rows (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                        ( { model | rows = Remote.settle model.rows (Err failure) }, Cmd.none, Stay )
 
                 Ok rows ->
                     ( { model | rows = Remote.settle model.rows (Ok rows) }, Cmd.none, Stay )
@@ -124,7 +125,7 @@ update scope keySeed msg model =
                 ( dialog, cmd ) =
                     ConfirmDialog.open "replenishment-create" model.dialog
             in
-            ( { model | dialog = dialog, created = Nothing }, Cmd.map DialogMsg cmd, Stay )
+            ( { model | dialog = dialog, created = Nothing, wish = Wish.next model.wish }, Cmd.map DialogMsg cmd, Stay )
 
         DialogMsg inner ->
             ConfirmDialog.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Stay ))
@@ -139,9 +140,9 @@ update scope keySeed msg model =
         Confirm ->
             let
                 key =
-                    keySeed ++ "-replenish-" ++ String.fromInt model.sequence
+                    keySeed ++ "-replenish-" ++ Wish.number model.wish
             in
-            ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
+            ( { model | dialog = ConfirmDialog.setBusy model.dialog }
             , Supply.createPurchases scope key (selected model) Created
             , Stay
             )
@@ -149,11 +150,14 @@ update scope keySeed msg model =
         Created result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, SignedOut failure )
+                    ( { model | dialog = ConfirmDialog.setFailed failure model.dialog }
+                    , Cmd.none
+                    , if Api.endsSession failure then
+                        SignedOut failure
 
-                    else
-                        ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Stay )
+                      else
+                        Stay
+                    )
 
                 Ok records ->
                     let

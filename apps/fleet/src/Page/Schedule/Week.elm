@@ -5,7 +5,7 @@ against the contract, and under each day how many of its routes have a driver on
 its day on the grid. "Copy last week" plans the week before again and lists what a rule stopped.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Drivers as Drivers
 import Api.Schedule as Schedule exposing (Copied, Cover, Shift)
 import Clock
@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
@@ -40,22 +41,20 @@ type alias Model =
     , absences : List Drivers.Absence
     , table : Table.State Int
     , copying : Bool
-    , copied : Maybe (Result Failure Copied)
+    , copied : Maybe (Result Remote.Problem Copied)
     , monday : Date
-    , attempt : Ui.Attempt
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotShifts (Result Failure ( List Shift, List Cover ))
-    | GotAbsences (Result Failure (List Drivers.Absence))
+    = GotShifts (Result Remote.Problem ( List Shift, List Cover ))
+    | GotAbsences (Result Remote.Problem (List Drivers.Absence))
     | TableMsg Table.Msg
     | Retry
     | OpenDay Int Date
     | Copy
-    | GotCopied (Result Failure Copied)
+    | GotCopied (KlarApi.Reply Copied)
 
 
 {-| What the page does with a message of the week: nothing, show a driver's day, or read the shifts
@@ -67,17 +66,17 @@ type Out
     | Changed
 
 
-init : String -> Date -> Model
-init seed day =
+{-| Another depot starts again with the keys as they are: a key is never given out twice.
+-}
+init : KlarApi.Keys -> Date -> Model
+init keys day =
     { data = Remote.Loading
     , absences = []
     , table = Table.init "schedule-week"
     , copying = False
     , copied = Nothing
     , monday = Date.startOfWeek 1 day
-    , attempt = Nothing
-    , seed = seed ++ "-week"
-    , counter = 0
+    , keys = keys
     }
 
 
@@ -120,40 +119,27 @@ load depot day model =
     )
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
-    let
-        ended result =
-            case result of
-                Err f ->
-                    if f.status == 401 then
-                        Just f
-
-                    else
-                        Nothing
-
-                Ok _ ->
-                    Nothing
-    in
     case msg of
         GotShifts r ->
-            ended r
+            Ui.errorOf r
 
         GotAbsences r ->
-            ended r
+            Ui.errorOf r
 
-        GotCopied r ->
-            ended r
+        GotCopied reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
 
 
-update : Int -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update depot msg model =
+update : Context -> Int -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update ctx depot msg model =
     case msg of
         GotShifts result ->
-            ( { model | data = Remote.settle model.data (result |> Result.map (\( shifts, cover ) -> Data shifts cover) |> Result.mapError Api.failureProblem) }, Cmd.none, Quiet )
+            ( { model | data = Remote.settle model.data (Result.map (\( shifts, cover ) -> Data shifts cover) result) }, Cmd.none, Quiet )
 
         GotAbsences (Ok rows) ->
             ( { model | absences = rows }, Cmd.none, Quiet )
@@ -183,33 +169,18 @@ update depot msg model =
                             , ( "toWeek", E.string (Date.toIso model.monday) )
                             ]
 
-                    ( key, attempt ) =
-                        Ui.attemptKey (model.seed ++ "-copy-" ++ String.fromInt model.counter) model.attempt (E.encode 0 body)
+                    -- a shift that is there already is skipped, so a second time does no harm
+                    ( keys, cmd ) =
+                        Api.writeAnew ctx.locale { method = "POST", url = "/api/shifts/copy-week", body = Just body } Schedule.copiedDecoder GotCopied model.keys
                 in
-                ( { model | copying = True, copied = Nothing, attempt = attempt, counter = model.counter + 1 }
-                , Api.send "POST" "/api/shifts/copy-week" (Just key) (Just body) Schedule.copiedDecoder GotCopied
-                , Quiet
-                )
+                ( { model | copying = True, copied = Nothing, keys = keys }, cmd, Quiet )
 
-        GotCopied result ->
+        GotCopied reply ->
             let
-                answered =
-                    { model
-                        | copying = False
-                        , copied = Just result
-                        , attempt =
-                            Ui.attemptAnswered
-                                (case result of
-                                    Err f ->
-                                        Just f
-
-                                    Ok _ ->
-                                        Nothing
-                                )
-                                model.attempt
-                    }
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
-            ( answered, Cmd.none, Changed )
+            ( { model | copying = False, copied = Just result, keys = keys }, Cmd.none, Changed )
 
 
 
@@ -259,7 +230,7 @@ view ctx { canWrite, drivers } model =
         ]
 
 
-copiedView : Context -> Maybe (Result Failure Copied) -> Html Msg
+copiedView : Context -> Maybe (Result Remote.Problem Copied) -> Html Msg
 copiedView ctx copied =
     case copied of
         Nothing ->
@@ -282,7 +253,7 @@ copiedView ctx copied =
             Layout.stack [ Layout.gap 1, Layout.id "week-copied" ]
                 (Alert.view
                     [ Alert.tone
-                        (if List.isEmpty done.skipped then
+                        (if List.isEmpty done.skipped && done.created > 0 then
                             Theme.Success
 
                          else

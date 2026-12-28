@@ -13,6 +13,7 @@ import Copy.Assist as Copy
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.AiChat as AiChat
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -34,21 +35,21 @@ type alias State =
     , messages : Remote (List Chat.Message)
     , run : Maybe { id : Int, after : Int }
     , status : AiChat.Status
-    , asked : Maybe { submission : AiChat.Submission, key : String }
-    , writes : Int
+    , asked : Maybe AiChat.Submission
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
     = ChatMsg AiChat.Msg
-    | Got Int (Result Api.Failure (List Chat.Message))
+    | Got Int (Result Remote.Problem (List Chat.Message))
     | Retry
     | Send AiChat.Submission
-    | Asked Int AiChat.Submission (Result Api.Failure Chat.Started)
+    | Asked Int AiChat.Submission (KlarApi.Reply Chat.Started)
     | Next Int
-    | GotPiece Int (Result Api.Failure Chat.Piece)
+    | GotPiece Int (Result Remote.Problem Chat.Piece)
     | Stop
-    | Stopped (Result Api.Failure Chat.Message)
+    | Stopped (KlarApi.Reply Chat.Message)
     | Use String
 
 
@@ -58,15 +59,15 @@ type Out
     | Reply String
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { ticket = 0
     , chat = AiChat.init "assist-chat"
     , messages = Remote.NotAsked
     , run = Nothing
     , status = AiChat.Idle
     , asked = Nothing
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -74,11 +75,15 @@ init =
 -}
 open : Context -> Int -> State -> ( State, Cmd Msg )
 open context id state =
+    let
+        fresh =
+            init state.keys
+    in
     if id == state.ticket && Remote.toMaybe state.messages /= Nothing then
         ( state, Cmd.none )
 
     else
-        ( { init | ticket = id, messages = Remote.Loading, writes = state.writes, chat = AiChat.reset state.chat }, load context id )
+        ( { fresh | ticket = id, messages = Remote.Loading, chat = AiChat.reset state.chat }, load context id )
 
 
 load : Context -> Int -> Cmd Msg
@@ -111,17 +116,22 @@ update context msg state =
             ( next, Cmd.none, Stay )
 
         failed error next =
-            if Api.expired error then
+            if KlarApi.sessionEnded error then
                 ( { next | status = AiChat.Idle }, Cmd.none, Expired )
 
             else
-                stay { next | status = AiChat.Failed error.message }
+                stay { next | status = AiChat.Failed (Api.message l error) }
 
-        ask submission key next =
-            ( { next | status = AiChat.Generating, asked = Just { submission = submission, key = key } }
-            , Api.write l "POST" key (path state.ticket) (E.object [ ( "question", E.string (AiChat.submissionText submission) ) ]) Chat.started (Asked state.ticket submission)
-            , Stay
-            )
+        ask submission before =
+            let
+                ( next, cmd ) =
+                    Api.write l
+                        { method = "POST", url = path before.ticket, body = Just (E.object [ ( "question", E.string (AiChat.submissionText submission) ) ]) }
+                        Chat.started
+                        (Asked before.ticket submission)
+                        before
+            in
+            ( { next | status = AiChat.Generating, asked = Just submission }, cmd, Stay )
     in
     case msg of
         ChatMsg inner ->
@@ -141,9 +151,9 @@ update context msg state =
                         stay { state | messages = Remote.Loaded messages }
 
                     Err error ->
-                        ( { state | messages = Remote.settle state.messages (Err error.problem) }
+                        ( { state | messages = Remote.settle state.messages (Err error) }
                         , Cmd.none
-                        , if Api.expired error then
+                        , if KlarApi.sessionEnded error then
                             Expired
 
                           else
@@ -156,17 +166,21 @@ update context msg state =
                     ( { state | status = AiChat.Generating }, poll context run, Stay )
 
                 ( Nothing, Just asked ) ->
-                    ask asked.submission asked.key state
+                    ask asked state
 
                 _ ->
                     ( { state | messages = Remote.Loading, status = AiChat.Idle }, load context state.ticket, Stay )
 
         Send submission ->
-            ask submission (context.keySeed ++ "-chat" ++ String.fromInt (state.writes + 1)) { state | writes = state.writes + 1, run = Nothing }
+            ask submission { state | run = Nothing }
 
-        Asked id submission result ->
-            if id /= state.ticket then
-                stay state
+        Asked id submission reply ->
+            let
+                ( settled, result ) =
+                    Api.settle reply state
+            in
+            if id /= settled.ticket then
+                stay settled
 
             else
                 case result of
@@ -175,9 +189,9 @@ update context msg state =
                             run =
                                 { id = started.runId, after = 0 }
                         in
-                        ( { state
-                            | chat = AiChat.acknowledge submission state.chat
-                            , messages = Remote.map (\list -> list ++ [ started.question ]) state.messages
+                        ( { settled
+                            | chat = AiChat.acknowledge submission settled.chat
+                            , messages = Remote.map (\list -> list ++ [ started.question ]) settled.messages
                             , asked = Nothing
                             , run = Just run
                           }
@@ -186,7 +200,7 @@ update context msg state =
                         )
 
                     Err error ->
-                        failed error state
+                        failed error settled
 
         Next id ->
             case state.run of
@@ -223,19 +237,22 @@ update context msg state =
         Stop ->
             case state.run of
                 Just run ->
-                    ( { state | run = Nothing, status = AiChat.Interrupted, writes = state.writes + 1 }
-                    , Api.write l "DELETE" (context.keySeed ++ "-stop" ++ String.fromInt (state.writes + 1)) (runPath run) E.null Chat.message Stopped
-                    , Stay
-                    )
+                    let
+                        ( next, cmd ) =
+                            Api.writeAnew l { method = "DELETE", url = runPath run, body = Nothing } Chat.message Stopped state
+                    in
+                    ( { next | run = Nothing, status = AiChat.Interrupted }, cmd, Stay )
 
                 Nothing ->
                     stay state
 
-        Stopped (Ok message) ->
-            stay { state | messages = Remote.map (replace message) state.messages }
+        Stopped reply ->
+            case Api.settle reply state of
+                ( settled, Ok message ) ->
+                    stay { settled | messages = Remote.map (replace message) settled.messages }
 
-        Stopped (Err error) ->
-            failed error state
+                ( settled, Err error ) ->
+                    failed error settled
 
         Use text ->
             ( state, Cmd.none, Reply text )

@@ -7,13 +7,14 @@ is saved; one all-or-nothing save of every changed row. When someone else saved 
 meantime, the new values come into the grid and the cells both changed are marked.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Calibration as Calibration exposing (Calibration, Row)
 import Context exposing (Context, Out(..))
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -42,18 +43,18 @@ type alias Model =
     , dirty : Bool
     , saving : Bool
     , notice : Maybe ( Theme.Tone, String )
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Failure Calibration)
+    = Got (Result Remote.Problem Calibration)
     | Retry
     | GridMsg Grid.Msg
     | DepartmentMsg (Select.Msg String)
     | ManagerMsg (Select.Msg String)
     | Save
-    | Saved (List Row) (Result Failure (List Row))
+    | Saved (List Row) (KlarApi.Reply (List Row))
     | Discard
     | KeepMine
     | TakeTheirs
@@ -71,7 +72,7 @@ init ctx id =
       , dirty = False
       , saving = False
       , notice = Nothing
-      , writes = Api.noWrites
+      , keys = Context.keys ctx "calibrate"
       }
     , load ctx id Nothing
     )
@@ -246,7 +247,7 @@ update ctx msg model =
             case result of
                 Ok data ->
                     ( { model
-                        | data = Ui.settle model.data result
+                        | data = Remote.settle model.data result
                         , department = model.department |> Select.setValue (Just ("d" ++ String.fromInt data.department))
                         , manager = Select.setValue (Just "all") model.manager
                         , grid = Grid.revertAll model.grid
@@ -258,7 +259,7 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    ( { model | data = Ui.settle model.data result }, Cmd.none, ended failure )
+                    ( { model | data = Remote.settle model.data result }, Cmd.none, ended failure )
 
         Retry ->
             ( { model | data = Remote.refresh model.data }, load ctx model.id (Remote.toMaybe model.data |> Maybe.map .department), [] )
@@ -337,25 +338,26 @@ update ctx msg model =
                 payload =
                     Calibration.bodyOf versionOf sent
 
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed "calibrate" payload model.writes
+                ( keys, cmd ) =
+                    Api.write (Ui.lang ctx)
+                        { method = "PUT", url = "/api/review-cycles/" ++ String.fromInt model.id ++ "/calibration", body = Just payload }
+                        Calibration.savedDecoder
+                        (Saved sent)
+                        model.keys
             in
             if List.isEmpty sent || model.saving then
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | saving = True, writes = writes, notice = Nothing }
-                , Api.send (Ui.lang ctx) "PUT" ("/api/review-cycles/" ++ String.fromInt model.id ++ "/calibration") key payload Calibration.savedDecoder (Saved sent)
-                , []
-                )
+                ( { model | saving = True, keys = keys, notice = Nothing }, cmd, [] )
 
-        Saved sent result ->
+        Saved sent reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 base =
-                    { model | saving = False, writes = writes }
+                    { model | saving = False, keys = keys }
             in
             case result of
                 Ok saved ->
@@ -379,7 +381,7 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( next, cmd ) =
-                            case Api.current Calibration.savedDecoder failure of
+                            case Remote.extension "current" Calibration.savedDecoder failure of
                                 Just current ->
                                     conflicted ctx current base
 
@@ -480,14 +482,14 @@ answers ctx model =
 
 {-| A refused save: the cells the server found wrong get its message.
 -}
-rejectedBy : Context -> List Row -> Failure -> Model -> ( Model, Cmd Msg )
+rejectedBy : Context -> List Row -> Remote.Problem -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
             List.head (List.drop i sent)
 
         cells =
-            Dict.toList failure.fields
+            Dict.toList (KlarApi.fields failure)
                 |> List.filterMap
                     (\( key, message ) ->
                         case String.split "." key of
@@ -505,7 +507,7 @@ rejectedBy ctx sent failure model =
     in
     { model
         | grid = Grid.rejected (gridAttributes ctx model) cells model.grid
-        , notice = Just ( Theme.Danger, failure.message )
+        , notice = Just ( Theme.Danger, Ui.explain (Ui.lang ctx) failure )
     }
         |> refused ctx cells
 
@@ -526,9 +528,9 @@ columnOf field =
             Nothing
 
 
-ended : Failure -> List Out
+ended : Remote.Problem -> List Out
 ended failure =
-    if failure.status == 401 then
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else

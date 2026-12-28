@@ -4,13 +4,13 @@ module Page.BillPay exposing (Model, Msg, Outcome(..), init, open, overlay, upda
 the bank account the money left. The server's field errors land on their fields.
 -}
 
-import Api
 import Api.Bills exposing (Bill)
 import Api.Invoices exposing (BankAccount)
 import Copy.Bills as B
 import Copy.Invoices as T
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
@@ -31,17 +31,18 @@ type alias Model =
     { dialog : Modal.State
     , form : Form.State ()
     , accounts : Remote (List BankAccount)
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
     = DialogMsg Modal.Msg
     | Close
-    | GotAccounts (Result Api.Failure (List BankAccount))
+    | GotAccounts (Result Remote.Problem (List BankAccount))
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Bill)
+    | Saved Submission.Ticket (KlarApi.Reply Bill)
 
 
 {-| What the page has to do after an update.
@@ -57,7 +58,8 @@ init seed =
     { dialog = Modal.init "bill-pay-dialog"
     , form = Form.init payForm
     , accounts = Remote.NotAsked
-    , keys = Api.initKeys (seed ++ "-billpay")
+    , keys = KlarApi.keys (seed ++ "-billpay")
+    , openings = KlarApi.keys (seed ++ "-billpay")
     }
 
 
@@ -66,11 +68,16 @@ init seed =
 open : Settings -> Bill -> Model -> ( Model, Cmd Msg )
 open settings bill model =
     let
+        ( openings, keys ) =
+            KlarApi.newKeys model.openings
+
         ( dialog, cmd ) =
             Modal.open "bill-pay" model.dialog
     in
     ( { model
         | dialog = dialog
+        , keys = keys
+        , openings = openings
         , accounts = Remote.refresh model.accounts
         , form =
             Form.init payForm
@@ -135,14 +142,10 @@ update settings bill msg model =
                 attempt =
                     Form.submit locale payForm model.form
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
                 send r =
-                    Api.requestIn locale
+                    Ui.write locale
                         { method = "POST"
-                        , path = "/api/bills/" ++ String.fromInt bill ++ "/payments"
-                        , key = key
+                        , url = "/api/bills/" ++ String.fromInt bill ++ "/payments"
                         , body =
                             Just
                                 (Encode.object
@@ -151,25 +154,32 @@ update settings bill msg model =
                                     , ( "bankAccountId", Encode.int (String.toInt r.values.account |> Maybe.withDefault 0) )
                                     ]
                                 )
-                        , decoder = Api.Bills.billDecoder
-                        , toMsg = Saved r.ticket
                         }
+                        Api.Bills.billDecoder
+                        (Saved r.ticket)
+                        model.keys
+
+                ( keys, sent ) =
+                    Maybe.map send attempt.request |> Maybe.withDefault ( model.keys, Cmd.none )
             in
             ( { model | form = attempt.state, keys = keys }
-            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, sent ]
             , Stay
             )
 
-        Saved ticket result ->
+        Saved ticket reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> B.paymentRegistered locale) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> B.paymentRegistered locale) |> Result.mapError KlarApi.submissionError)
                         payForm
                         model.form
 
                 settled =
-                    { model | form = state, keys = Api.settleKey result model.keys }
+                    { model | form = state, keys = keys }
             in
             case result of
                 Ok paid ->
@@ -183,11 +193,11 @@ update settings bill msg model =
                     ( settled, Cmd.map FormMsg cmd, lostBy result )
 
 
-lostBy : Result Api.Failure a -> Outcome
+lostBy : Result Remote.Problem a -> Outcome
 lostBy result =
     case result of
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 Lost
 
             else

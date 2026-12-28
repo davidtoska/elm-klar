@@ -13,6 +13,7 @@ import Fmt
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Diff as Diff
@@ -38,23 +39,23 @@ type alias State =
     , diffState : Diff.State
     , problem : Maybe String
     , busy : Maybe Int
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Kb.Revisions)
+    = Got Int (Result Remote.Problem Kb.Revisions)
     | Retry
     | TableMsg Table.Msg
     | FromMsg (Select.Msg Int)
     | ToMsg (Select.Msg Int)
     | DiffMsg Diff.Msg
     | Restore Int
-    | Restored (Result Api.Failure Kb.Article)
+    | Restored (KlarApi.Reply Kb.Article)
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { id = 0
     , revisions = Remote.NotAsked
     , table = Table.init "article-versions"
@@ -64,13 +65,17 @@ init =
     , diffState = Diff.init "article-diff"
     , problem = Nothing
     , busy = Nothing
-    , writes = 0
+    , keys = keys
     }
 
 
 open : Locale -> Int -> State -> ( State, Cmd Msg )
 open l id state =
-    ( { init | id = id, revisions = Remote.Loading, writes = state.writes }, fetch l id )
+    let
+        fresh =
+            init state.keys
+    in
+    ( { fresh | id = id, revisions = Remote.Loading }, fetch l id )
 
 
 fetch : Locale -> Int -> Cmd Msg
@@ -133,7 +138,7 @@ update context msg state =
                         )
 
                     Err error ->
-                        ( { state | revisions = Remote.settle state.revisions (Err error.problem) }, Cmd.none, ended error )
+                        ( { state | revisions = Remote.settle state.revisions (Err error) }, Cmd.none, ended error )
 
         Retry ->
             ( { state | revisions = Remote.Loading }, fetch l state.id, Nothing )
@@ -169,26 +174,30 @@ update context msg state =
         Restore revision ->
             case ( state.busy, Remote.toMaybe state.revisions ) of
                 ( Nothing, Just answer ) ->
-                    ( { state | busy = Just revision, problem = Nothing, writes = state.writes + 1 }
-                    , Api.write l
-                        "POST"
-                        (context.keySeed ++ "-restore-" ++ String.fromInt (state.writes + 1))
-                        ("/api/kb/articles/" ++ String.fromInt state.id ++ "/restore")
-                        (E.object [ ( "revisionId", E.int revision ), ( "version", E.int answer.version ) ])
-                        Kb.article
-                        Restored
-                    , Nothing
-                    )
+                    let
+                        ( next, cmd ) =
+                            Api.write l
+                                { method = "POST"
+                                , url = "/api/kb/articles/" ++ String.fromInt state.id ++ "/restore"
+                                , body = Just (E.object [ ( "revisionId", E.int revision ), ( "version", E.int answer.version ) ])
+                                }
+                                Kb.article
+                                Restored
+                                state
+                    in
+                    ( { next | busy = Just revision, problem = Nothing }, cmd, Nothing )
 
                 _ ->
                     ( state, Cmd.none, Nothing )
 
-        Restored (Ok article) ->
-            ( { state | busy = Nothing }, Cmd.none, Just (Go (Route.KbArticle article.id)) )
+        Restored reply ->
+            case Api.settle reply state of
+                ( next, Ok article ) ->
+                    ( { next | busy = Nothing }, Cmd.none, Just (Go (Route.KbArticle article.id)) )
 
-        Restored (Err error) ->
-            -- Someone changed the article meanwhile: show the versions as they are now.
-            ( { state | busy = Nothing, problem = Just error.message }, fetch l state.id, ended error )
+                ( next, Err error ) ->
+                    -- Someone changed the article meanwhile: show the versions as they are now.
+                    ( { next | busy = Nothing, problem = Just (Api.message l error) }, fetch l next.id, ended error )
 
 
 chosen : State -> State -> State
@@ -200,9 +209,9 @@ chosen before after =
         compare after
 
 
-ended : Api.Failure -> Maybe Out
+ended : Remote.Problem -> Maybe Out
 ended error =
-    if Api.expired error then
+    if KlarApi.sessionEnded error then
         Just SessionEnded
 
     else

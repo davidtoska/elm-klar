@@ -4,7 +4,7 @@ module Page.Reviews exposing (Model, Msg, init, overlays, update, view)
 write, my goals, and with `reviews.manage` the cycles as cards with phase and completion.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Review as Review exposing (Cycle, Mine, MyForm)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
@@ -40,8 +40,8 @@ type alias Model =
 
 
 type Msg
-    = GotMine (Result Failure Mine)
-    | GotCycles (Result Failure (List Cycle))
+    = GotMine (Result Remote.Problem Mine)
+    | GotCycles (Result Remote.Problem (List Cycle))
     | TabsMsg (Tabs.Msg String)
     | MineTable Table.Msg
     | WriteTable Table.Msg
@@ -54,7 +54,7 @@ init : Context -> ( Model, Cmd Msg )
 init ctx =
     let
         ( goals, goalsCmd ) =
-            Goals.load ctx (Goals.init ctx.user.employeeId)
+            Goals.load ctx (Goals.init ctx ctx.user.employeeId)
     in
     ( { mine = Remote.Loading
       , cycles =
@@ -88,10 +88,10 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         GotMine result ->
-            ( { model | mine = Ui.settle model.mine result }, Cmd.none, ended result )
+            ( { model | mine = Remote.settle model.mine result }, Cmd.none, ended result )
 
         GotCycles result ->
-            ( { model | cycles = Ui.settle model.cycles result }, Cmd.none, ended result )
+            ( { model | cycles = Remote.settle model.cycles result }, Cmd.none, ended result )
 
         TabsMsg inner ->
             let
@@ -135,7 +135,7 @@ update ctx msg model =
             ( { model | mine = Remote.refresh model.mine, cycles = Remote.refresh model.cycles }, load ctx, [] )
 
 
-ended : Result Failure a -> List Out
+ended : Result Remote.Problem a -> List Out
 ended result =
     if Ui.expired result then
         [ SessionEnded ]

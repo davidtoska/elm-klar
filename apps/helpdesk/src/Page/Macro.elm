@@ -15,6 +15,7 @@ import Copy
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -122,26 +123,26 @@ type alias State =
     , lang : String
     , preview : Maybe String
     , previewSeq : Int
-    , key : Maybe String
-    , writes : Int
+    , keys : KlarApi.Keys
+    , forms : KlarApi.Keys
     }
 
 
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Macro)
-    | GotMacros Int (Result Api.Failure (List Macro))
-    | GotQueues (Result Api.Failure (List { id : Int, name : String }))
-    | GotTags (Result Api.Failure (List Tickets.Tag))
-    | GotPreview Int (Result Api.Failure Macros.Preview)
+    | Saved Submission.Ticket (KlarApi.Reply Macro)
+    | GotMacros Int (Result Remote.Problem (List Macro))
+    | GotQueues (Result Remote.Problem (List { id : Int, name : String }))
+    | GotTags (Result Remote.Problem (List Tickets.Tag))
+    | GotPreview Int (Result Remote.Problem Macros.Preview)
     | SetLang String
     | Cancel
     | Retry
 
 
-init : Locale -> State
-init l =
+init : KlarApi.Keys -> Locale -> State
+init keys l =
     { form = Form.init (form l)
     , target = Nothing
     , loaded = Remote.NotAsked
@@ -150,8 +151,8 @@ init l =
     , lang = "en"
     , preview = Nothing
     , previewSeq = 0
-    , key = Nothing
-    , writes = 0
+    , keys = keys
+    , forms = keys
     }
 
 
@@ -164,10 +165,10 @@ open : Locale -> Target -> State -> ( State, Cmd Msg )
 open l target state =
     let
         fresh =
-            init l
+            init state.forms l |> Api.newKeys
 
         base =
-            { fresh | target = Just target, queues = Remote.Loading, tags = Remote.Loading, writes = state.writes }
+            { fresh | target = Just target, queues = Remote.Loading, tags = Remote.Loading }
 
         common =
             [ Api.get l "/api/queues" Admin.queues GotQueues, Api.get l "/api/tags" Tickets.tags GotTags ]
@@ -258,11 +259,11 @@ resetValues l before after =
 
 previewCmd : Locale -> String -> Int -> String -> Cmd Msg
 previewCmd l lang seq text =
-    Api.write l "POST" "" "/api/macros/preview" (E.object [ ( "body", E.string text ), ( "language", E.string lang ) ]) Macros.preview (GotPreview seq)
+    Api.query l "/api/macros/preview" (E.object [ ( "body", E.string text ), ( "language", E.string lang ) ]) Macros.preview (GotPreview seq)
 
 
-update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update l seed msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     let
         f =
             fields l
@@ -289,19 +290,19 @@ update l seed msg state =
                             ( rejected, rejectCmd ) =
                                 Form.rejected [ Form.problem (bodyField l state.lang) (Copy.p l ("Ukjent plassholder " ++ bad ++ ".") ("Unknown placeholder " ++ bad ++ ".")) ] (form l) next
                         in
-                        ( { state | form = rejected, key = Nothing, preview = Nothing, previewSeq = state.previewSeq + 1 }
+                        ( { state | form = rejected, preview = Nothing, previewSeq = state.previewSeq + 1 }
                         , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FormMsg rejectCmd ]
                         , Stay
                         )
 
                     Nothing ->
-                        ( { state | form = next, key = Nothing, previewSeq = state.previewSeq + 1 }
+                        ( { state | form = next, previewSeq = state.previewSeq + 1 }
                         , Cmd.batch [ Cmd.map FormMsg cmd, previewCmd l state.lang (state.previewSeq + 1) after ]
                         , Stay
                         )
 
             else
-                ( { state | form = next, key = Nothing }, Cmd.map FormMsg cmd, Stay )
+                ( { state | form = next }, Cmd.map FormMsg cmd, Stay )
 
         SetLang lang ->
             ( { state | lang = lang, preview = Nothing, previewSeq = state.previewSeq + 1 }
@@ -329,7 +330,7 @@ update l seed msg state =
                         else
                             ( f.bodyEn, "body" )
                 in
-                case Dict.get key error.fields of
+                case Dict.get key (KlarApi.fields error) of
                     Just text ->
                         let
                             ( next, cmd ) =
@@ -351,14 +352,6 @@ update l seed msg state =
 
                 Just request ->
                     let
-                        ( key, writes ) =
-                            case state.key of
-                                Just existing ->
-                                    ( existing, state.writes )
-
-                                Nothing ->
-                                    ( seed ++ "-macro-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-
                         version =
                             Remote.toMaybe state.loaded |> Maybe.map .version |> Maybe.withDefault 0
 
@@ -369,40 +362,43 @@ update l seed msg state =
 
                                 _ ->
                                     ( "POST", "/api/macros" )
-                    in
-                    ( { state | form = attempt.state, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l method key path (encode version request.values) Macros.macro (Saved request.ticket)
-                        ]
-                    , Stay
-                    )
 
-        Saved ticket result ->
+                        ( next, cmd ) =
+                            Api.write l { method = method, url = path, body = Just (encode version request.values) } Macros.macro (Saved request.ticket) state
+                    in
+                    ( { next | form = attempt.state }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Stay )
+
+        Saved ticket reply ->
             let
+                ( settled, result ) =
+                    Api.settle reply state
+
                 ( next, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> Copy.p l "Makroen er lagret." "The macro is saved.") |> Result.mapError Api.toSubmission)
+                        (result |> Result.map (\_ -> Copy.p l "Makroen er lagret." "The macro is saved.") |> Result.mapError KlarApi.submissionError)
                         (form l)
-                        state.form
+                        settled.form
             in
             case result of
                 Ok macro ->
-                    ( { state | form = Form.markClean next, key = Nothing }, Cmd.map FormMsg cmd, Done macro.name )
+                    ( { settled | form = Form.markClean next }, Cmd.map FormMsg cmd, Done macro.name )
 
                 Err error ->
                     let
+                        refused name =
+                            Dict.member name (KlarApi.fields error)
+
                         lang =
-                            if Dict.member "bodyNb" error.fields && not (Dict.member "body" error.fields) then
+                            if refused "bodyNb" && not (refused "body") then
                                 "nb"
 
-                            else if Dict.member "body" error.fields then
+                            else if refused "body" then
                                 "en"
 
                             else
-                                state.lang
+                                settled.lang
                     in
-                    ( { state | form = next, lang = lang }, Cmd.map FormMsg cmd, expired error )
+                    ( { settled | form = next, lang = lang }, Cmd.map FormMsg cmd, expired error )
 
         GotMacros id (Ok macros) ->
             case List.filter (\m -> m.id == id) macros of
@@ -413,19 +409,19 @@ update l seed msg state =
                     ( { state | loaded = Remote.settle state.loaded (Err (Remote.problem Remote.notFound)) }, Cmd.none, Stay )
 
         GotMacros _ (Err error) ->
-            ( { state | loaded = Remote.settle state.loaded (Err error.problem) }, Cmd.none, expired error )
+            ( { state | loaded = Remote.settle state.loaded (Err error) }, Cmd.none, expired error )
 
         GotQueues (Ok queues) ->
             ( { state | queues = Remote.settle state.queues (Ok (List.map (\q -> Select.option q.id q.name) queues)) }, Cmd.none, Stay )
 
         GotQueues (Err error) ->
-            ( { state | queues = Remote.settle state.queues (Err error.problem) }, Cmd.none, expired error )
+            ( { state | queues = Remote.settle state.queues (Err error) }, Cmd.none, expired error )
 
         GotTags (Ok tags) ->
             ( { state | tags = Remote.settle state.tags (Ok tags) }, Cmd.none, Stay )
 
         GotTags (Err error) ->
-            ( { state | tags = Remote.settle state.tags (Err error.problem) }, Cmd.none, expired error )
+            ( { state | tags = Remote.settle state.tags (Err error) }, Cmd.none, expired error )
 
         Cancel ->
             ( state, Cmd.none, Cancelled )
@@ -443,9 +439,9 @@ update l seed msg state =
                     ( state, Cmd.none, Stay )
 
 
-expired : Api.Failure -> Out
+expired : Remote.Problem -> Out
 expired error =
-    if Remote.kind error.problem == Remote.unauthorized then
+    if KlarApi.sessionEnded error then
         Expired
 
     else

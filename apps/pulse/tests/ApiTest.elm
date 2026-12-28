@@ -1,11 +1,10 @@
 module ApiTest exposing (suite)
 
 import Api
-import Dict
 import Expect
 import Json.Decode as D
 import Json.Encode as E
-import Klar.Form.Submission as Submission
+import Klar.Api as KlarApi
 import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -27,11 +26,6 @@ withRequest check =
 
         Nothing ->
             Expect.fail "ServerList.init asks for rows"
-
-
-failure : Int -> String -> List ( String, String ) -> Api.Failure
-failure status code fields =
-    { status = status, code = code, message = "m", fields = Dict.fromList fields, current = Nothing }
 
 
 suite : Test
@@ -60,14 +54,6 @@ suite =
                                     , Expect.equal False << String.contains "status="
                                     ]
                         )
-            , test "the page follows offset and limit" <|
-                \_ ->
-                    withRequest
-                        (\request ->
-                            Api.listUrl "/services" { request | offset = 50, limit = 25 }
-                                |> String.contains "page=3&pageSize=25"
-                                |> Expect.equal True
-                        )
             , test "sort and search are sort, dir and q" <|
                 \_ ->
                     withRequest
@@ -83,47 +69,17 @@ suite =
                                     ]
                         )
             ]
-        , describe "toSubmission"
-            [ test "422 with fields rejects each field" <|
+        , describe "settle"
+            [ test "the end of the session keeps what is shown and is told apart, a wrong password is an ordinary failure" <|
                 \_ ->
-                    case Api.toSubmission (failure 422 "validation" [ ( "key", "Taken." ) ]) of
-                        Submission.Rejected [ problem ] ->
-                            Expect.equal ( "key", "Taken." ) ( problem.field, problem.message )
-
-                        _ ->
-                            Expect.fail "expected Rejected"
-            , test "422 without fields puts the message on no field" <|
-                \_ ->
-                    case Api.toSubmission (failure 422 "validation" []) of
-                        Submission.Rejected [ problem ] ->
-                            Expect.equal "" problem.field
-
-                        _ ->
-                            Expect.fail "expected Rejected"
-            , test "anything else fails the whole save" <|
-                \_ ->
-                    case Api.toSubmission (failure 500 "internal" []) of
-                        Submission.Failed _ ->
-                            Expect.pass
-
-                        _ ->
-                            Expect.fail "expected Failed"
-            ]
-        , describe "toProblem"
-            [ test "401 is unauthorized, and the code of the server is not on the screen" <|
-                \_ ->
-                    let
-                        problem =
-                            Api.toProblem (failure 401 "unauthenticated" [])
-                    in
-                    Expect.equal ( Remote.unauthorized, Nothing ) ( Remote.kind problem, Remote.code problem )
-            , test "0 is no network and -1 a timeout" <|
-                \_ ->
-                    Expect.equal ( Remote.network, Remote.timeout ) ( Remote.kind (Api.toProblem (failure 0 "network" [])), Remote.kind (Api.toProblem (failure -1 "timeout" [])) )
-            ]
-        , describe "endsSession"
-            [ test "a 401 ends it but a wrong password does not" <|
-                \_ -> Expect.equal [ True, False, False ] [ Api.endsSession (failure 401 "unauthenticated" []), Api.endsSession (failure 401 "badCredentials" []), Api.endsSession (failure 403 "forbidden" []) ]
+                    [ """{"code":"unauthorized"}""", """{"code":"badCredentials"}""" ]
+                        |> List.map
+                            (\body ->
+                                (KlarApi.get "/api/x" D.int).read (KlarApi.Answered 401 body)
+                                    |> Api.settle (Remote.Loaded 1)
+                                    |> Tuple.mapFirst Remote.isFailed
+                            )
+                        |> Expect.equal [ ( False, True ), ( Remote.isFailed (Remote.settle (Remote.Loaded 1) (Err (Remote.problem Remote.unauthorized))), False ) ]
             ]
         , describe "moment"
             [ test "a moment is Unix milliseconds" <|

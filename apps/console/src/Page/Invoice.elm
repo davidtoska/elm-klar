@@ -15,6 +15,7 @@ import Copy.Invoices as Texts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -38,6 +39,7 @@ import Klar.Timeline as Timeline
 import Page.Invoices as Invoices
 import Page.NotFound
 import Route
+import Transport
 import Ui
 
 
@@ -52,12 +54,12 @@ type alias Model =
     , voiding : Ask.State Billing.Invoice
     , busy : Bool
     , said : String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Detail)
+    = Got Int (Result Remote.Problem Detail)
     | Retry
     | LinesMsg Table.Msg
     | PaymentsMsg Table.Msg
@@ -66,7 +68,7 @@ type Msg
     | Act String String
     | AskVoid Billing.Invoice
     | VoidMsg Ask.Msg
-    | Acted (Result Api.Failure ())
+    | Acted (KlarApi.Reply ())
 
 
 type Event
@@ -85,7 +87,7 @@ init =
     , voiding = Ask.init "invoice-void-dialog"
     , busy = False
     , said = ""
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -107,15 +109,7 @@ enter context tenant id model =
 
 fetch : Context -> Maybe Int -> Int -> Cmd Msg
 fetch context tenant id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = Billing.detailPath tenant id
-        , key = ""
-        , body = Nothing
-        , decoder = Billing.detailDecoder
-        , toMsg = Got id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (Billing.detailPath tenant id) Billing.detailDecoder) (Got id)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -131,14 +125,14 @@ update context msg model =
                         ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
-                        else if failure.status == 404 then
+                        else if Remote.kind failure == Remote.notFound then
                             ( { model | missing = True }, Cmd.none, [] )
 
                         else
-                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | detail = Remote.Loading }, fetch context model.tenant model.id, [] )
@@ -202,37 +196,38 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = "/api/invoices/" ++ String.fromInt model.id ++ "/" ++ suffix
+                            , body = Just (Encode.object [])
+                            }
+                            (Decode.succeed ())
+                            model.keys
                 in
                 ( { model | busy = True, said = said, keys = keys }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "POST"
-                    , path = "/api/invoices/" ++ String.fromInt model.id ++ "/" ++ suffix
-                    , key = key
-                    , body = Just (Encode.object [])
-                    , decoder = Decode.succeed ()
-                    , toMsg = Acted
-                    }
+                , Transport.send (Settings.locale context.settings) request Acted
                 , []
                 )
 
-        Acted result ->
+        Acted reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
                     ( settled, fetch context model.tenant model.id, [ Notify Theme.Success model.said ] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message (Settings.locale context.settings) failure) ] )
 
 
 dunning : Locale -> Detail -> Machine.Machine String Event

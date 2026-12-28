@@ -53,5 +53,5 @@ func (s *Server) putSessionProject(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE users SET current_project=? WHERE id=?`, id, c.User.ID); err != nil {
 		return nil, err
 	}
-	return s.sessionBody(c.DB, c.User)
+	return s.sessionBody(c, c.User)
 }

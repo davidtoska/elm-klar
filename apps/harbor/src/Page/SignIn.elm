@@ -4,7 +4,7 @@ module Page.SignIn exposing (Credentials, Model, Msg, clearPassword, demoUsersOf
 Main sends the session request when `update` hands back credentials.
 -}
 
-import Api exposing (DemoUser, Failure, User)
+import Api exposing (DemoUser, User)
 import Copy
 import Copy.SignIn as T
 import Html exposing (Html)
@@ -40,7 +40,7 @@ type alias Credentials =
 type Msg
     = EmailInput String
     | PasswordMsg PasswordInput.Msg
-    | DemoUsersReply (Result Failure (List DemoUser))
+    | DemoUsersReply (Result Remote.Problem (List DemoUser))
     | PickDemoUser DemoUser
     | OrganizationMsg (Select.Msg String)
     | Login
@@ -59,7 +59,7 @@ init =
 
 {-| The session request for the credentials.
 -}
-request : Locale -> Credentials -> (Result Failure User -> msg) -> Cmd msg
+request : Locale -> Credentials -> (Result Remote.Problem User -> msg) -> Cmd msg
 request locale credentials toMsg =
     Api.post locale "session" (E.object [ ( "email", E.string credentials.email ), ( "password", E.string credentials.password ), ( "org", E.string credentials.org ) ]) Api.userDecoder toMsg
 

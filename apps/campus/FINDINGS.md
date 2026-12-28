@@ -125,9 +125,9 @@
   relies on (the room is put in the `detail` instead). Fine, but the doc does not say it.
 
 - Problem body (B20, S10): the 409 `clash` of a save carries `clashes` and `suggestions` in the body's `current`.
-  `Remote.withBody` and `Remote.extension` (answered request 4ffba0c9) read it: `Api.Failure` keeps the raw body, `Api.toProblem`
-  adds it, `Page.TimetableChange.clashOf` reads `current`. The earlier workaround is gone; no `-- KLAR GAP` marker is left for it.
-  Tested in `tests/ApiTest.elm`. Note: a problem with a body is not `==` to one without, so the plain-409 test names `withBody Encode.null`.
+  `Remote.withBody` and `Remote.extension` (answered request 4ffba0c9) read it: `Klar.Api` keeps the body in the problem and
+  `Page.TimetableChange.clashOf` reads `current`. The earlier workaround is gone; no `-- KLAR GAP` marker is left for it.
+  Tested in `tests/ApiTest.elm`.
 - Browser case waits (B20, S10): the week grid case waits for the new room code on the event, which the page did not show before
   the save (checked first), not for words already on screen.
 
@@ -223,9 +223,8 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 
 - Main.elm is at 596 of 600 lines: the bell lives in `Chrome` (new `Bell.elm`), the change poll reaches the start page through one `Chrome.Changed` command. A second page that refreshes on change needs Main to be split first.
 - The flaky browser-teaching case (the rate tile asserted `%` before the tile had its final text) now waits for the `%`.
-- `Api.request` needs an Idempotency-Key from the caller; the bell builds one from the last poll time and a counter instead of `Api.Keys` so that `Chrome` needs no nonce.
 - The browser case C16 starts its own server with `--simulate` because the shared server runs a stopped clock and other cases rely on untaken registers.
-- B26 S21 finish: `Bell.update` now returns `Maybe Out` (`Moved`, `OpenLink path`); `Chrome` turns a link into `Open route` with `Route.fromPath`, so a notification opens its page (and marks itself read). The Live mark is a pressed toggle `#live-toggle` beside the bell; paused means no polling subscription. My day cards live in `Page.StartDay`, which took them out of `Start`. Tiles open lists with the filter that makes the count equal: students `?status=active`, unexplained `?status=absent&noNotice=true&from=today&to=today`. The ticker has `step` (register 88 %, waiting place 6 %, cover 6 %); the waiting step drops the newest enrolled non-guardian-child student of a non-fixture section and promotes, the cover step gives Jonas Berg (at most three times) a later lesson of another teacher. `Clock.startSettings` applies the school's language first and then the stored preferences (the decoder accepts null).
+- B26 S21 finish: `Bell.update` returns an `Out` (`Moved`, `Open route`, `Ended`), so a notification opens its page (and marks itself read). The Live mark is a pressed toggle `#live-toggle` beside the bell; paused means no polling subscription. My day cards live in `Page.StartDay`, which took them out of `Start`. Tiles open lists with the filter that makes the count equal: students `?status=active`, unexplained `?status=absent&noNotice=true&from=today&to=today`. The ticker has `step` (register 88 %, waiting place 6 %, cover 6 %); the waiting step drops the newest enrolled non-guardian-child student of a non-fixture section and promotes, the cover step gives Jonas Berg (at most three times) a later lesson of another teacher. `Clock.startSettings` applies the school's language first and then the stored preferences (the decoder accepts null).
 - B26 S22: `Page.Admin` is one page of the application (one `Page` constructor, one Main branch) that hosts Users, Roles, Audit and School, because Main has 592 of 600 lines. Users edit in a Drawer, not a Modal (the pattern of Staff). School settings are plain text inputs with one save; the terms save their dates one by one. A 422 marks its field and opens the section (`Page.School.placeOf`).
 
 - B26 S22 (L21): the audit filters are a `ServerList.viewFilterBar` whose rule is turned into the address parameters (`entity`, `action`, `user`, `from`, `to`) in `Page.Audit.paramsOf` and back by `ruleOf`; the fields are choice fields with `withOperators [ Is ]` and two date fields with `GreaterOrEqual` / `LessOrEqual`. The user choices come from `GET /api/users?pageSize=100`. The term status is a `StateMachine` (planned, open, grading, closed); `closed` is reached on the Close term screen, so that button navigates. Strings of the four screens are in `Copy.Admin` and `Copy.School`. Not built: deactivating a user with a `ConfirmDialog` (the drawer has an Active switch and a Save); the Users form is a `Drawer`, not a `Modal`.
@@ -353,8 +352,8 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 
 - A list in an answer is never nil in Go: `null` is not a list to the client, so a drop that was saved was told as a failure. `promote`
   and `suggest` give an empty list themselves now, and no caller has to remember it. The preview of a withdrawal had the same fault.
-- What the server stores as a sentence (the audit trail, the bell, the notes of the enrolment events) is read by people of both
-  languages. `server/sentences.go` has each sentence in both and says it in the reader's language when it is read, so older rows are right
+- What the server stores as a sentence (the audit trail and the notes of the enrolment events) is read by people of both
+  languages. The bell has kept kinds and parts since 27 Dec. `server/sentences.go` has each sentence in both and says it in the reader's language when it is read, so older rows are right
   too, and the search of the audit log reads what the page shows. A new `Audit` needs its sentence there: `sentences_test.go` finds a
   missing one in the source, and `newApp` in the tests finds a changed text. What a person typed stays as it was typed.
   Days and amounts in it are in the reader's format since the third tester (below).
@@ -383,7 +382,7 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 
 ## After the closing test (26 Dec, campus-g1-1 to g1-7)
 
-- "Some fields need attention" is only an answer where the fields are on the screen. `Api.toProblem` and `Api.reason` say the messages of the
+- "Some fields need attention" is only an answer where the fields are on the screen. `Api.reason` says the messages of the
   fields instead, so a dialog, a toast or an alert has the reason; `Api.reason` is never empty, also when the connection is lost. Use it
   wherever a refusal is shown as text.
 - A record a page waits for is a `Remote`, not a `Maybe`: with `Nothing` drawn as loading, a failed read was a skeleton for ever (the edit forms
@@ -410,3 +409,50 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - Open: the setup of a gradebook is saved whole. An assessment without scores that somebody else added meanwhile is not in the save and is
   deleted without a refusal; only changed rows have a version to compare.
 - The browser cases are in `scripts/browser-again.test.mjs`.
+
+## The shared core of the server and the client (27 Dec)
+
+The preferences, the saved views, the inbox, the `Idempotency-Key`s and the reading of answers moved to klar-go and `Klar.Api`. What the app
+did wrong before, and does right now:
+
+- **A corrected form was sent with the key of the lost answer.** When a write got no answer and the person changed the form before trying again,
+  the old key went with the new body and the server refused it. A key belongs to a body and an address now.
+- **Somebody else in the same tab got what the one before had open**: the saved views of the students (and a save wrote them over their own), and
+  the draft of a student form after a session that ended. The views, the bell and the drafts start empty for another person, and what was asked
+  for in another session is dropped (`Main.late`).
+- **A late 401, or the late answer to a sign-out, ended the session of whoever had signed in since**, also the same person's next one.
+- **A save of the views could be lost without a word**, and a list that a role may show only in part was saved without the hidden part.
+  `Page.ListViews` keeps reads and saves apart, says when a save failed, and saves the hidden views with the rest.
+- **The words of a notification were the server's**, in both languages. klar-go keeps the kind and the parts, and `Bell.wording` makes the
+  sentence. A row from before migration 19 whose sentence the migration knew got its parts; one it did not know shows its old text.
+- **The bell marked "all" without naming them**, also those that came after the list was drawn. It names the ids it shows. A notification can be
+  dismissed now, one at a time. The list stands as it was until the server has answered.
+- **The bell asked for its inbox every ten seconds.** The poll says how many are unread and which is the newest, and the inbox is read when that
+  differs from what is shown.
+- The audit log tells a changed preference in the words of the settings page, not in codes. The entries of saved views from before stand under
+  "Saved views (older)".
+- A bell that hears a 401 ends the session on the screen too; it was silent, and the page went on until the next press.
+- A failed mark or dismissal was told by the inbox itself, as "Old data. Refresh failed". The list stays as it was, and an alert in the bell says
+  that the notifications were not changed, or, without an answer, that it is not certain.
+- **A save answered after its form was left** marked the next form of the same kind as saved and left it, so what was typed there was lost without a
+  question. An answer to a page that was left is dropped now (`Types.isOfPageLeft`,
+  `browser-persons.test.mjs`).
+- **A sign-out that failed looked like one that was done**, while the session lived on. The page stays and says that the person is still signed in
+  (`browser-persons.test.mjs`). A demo switch that fails is told too.
+- **Somebody who never chose a language got that of the one before** at the same machine, and the look too. They get the browser's, a guardian
+  the one in the school's records (`Clock.startSettings`, `SettingsTest`).
+- **A press repeated after a lost answer was a second change or an error**: one more row in the log and a raised version for each student of a bulk
+  change, and "There is no draft to publish" for report cards that were out. The handlers look first (`Ctx.asItIs`,
+  `server/pressed_twice_test.go`). The reminder of an invoice is still refused the second time, with the day of the last one.
+- **Grades, offers and withdrawals sent no version.** The same press after somebody had undone the first one could get the first answer again, and grades
+  that were returned and submitted again could be approved unseen. The page sends the version it shows; the server compares it
+  (`changedFirst`), and a caller that leaves it out is served as before.
+- **Two parts of one page had the same seed.** The notes of a student and the student page both counted from the page's own seed, so the
+  first note and the first withdrawal sent one key for two requests, and the second was refused. Each `Keys` of a page has a word of its own.
+- **A refusal was told twice** in the gradebook and the final grades: `Api.reason` has the texts of the fields already.
+- **A message whose send got no answer could not be pressed again.** The page saved the draft first, and a message that is sent cannot be
+  saved. A draft that is as it was saved goes straight to the send, with the key it had. The send has the version of the draft now, so
+  what somebody else wrote since is not sent.
+- **A bulk excuse asked for again after its answer was lost and somebody undid it got the old answer, and nothing was done.** The question
+  opens only when the server has counted something to change, so each opening is a new wish with new keys.
+- The browser cases are in `scripts/browser-persons.test.mjs` and the last five of `scripts/browser-again.test.mjs`; the Elm tests are `BellTest`, `InboxTest` and `ListViewsTest`.

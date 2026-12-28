@@ -10,6 +10,7 @@ import Api.Slos as Slos exposing (BurnPoint, Detail, Incident)
 import Context exposing (Context, Out(..))
 import Copy.Slos as Copy
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -38,28 +39,28 @@ type alias Model =
     , detail : Remote Detail
     , form : SloForm.Model
     , confirm : ConfirmDialog.State
-    , counter : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDetail Int (Result Api.Failure Detail)
+    = GotDetail Int (Result Remote.Problem Detail)
     | Retry
     | Edit
     | FormMsg SloForm.Msg
     | AskDelete
     | ConfirmMsg ConfirmDialog.Msg
     | DeleteConfirmed
-    | Deleted (Result Api.Failure ())
+    | Deleted (KlarApi.Reply ())
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
 init ctx id =
     ( { id = id
       , detail = Remote.Loading
-      , form = SloForm.init
+      , form = SloForm.init (ctx.keySeed ++ "-form")
       , confirm = ConfirmDialog.init "slo-delete"
-      , counter = 0
+      , keys = KlarApi.keys ctx.keySeed
       }
     , Slos.loadDetail (Settings.locale ctx.settings) id (GotDetail id)
     , []
@@ -146,12 +147,20 @@ update ctx msg model =
             ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] )
 
         DeleteConfirmed ->
-            ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-            , Slos.delete l (ctx.keySeed ++ "-slo-delete-" ++ String.fromInt model.counter) model.id Deleted
-            , []
-            )
+            let
+                ( keys, cmd ) =
+                    Slos.delete l model.id Deleted model.keys
+            in
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, [] )
 
-        Deleted (Ok ()) ->
+        Deleted reply ->
+            KlarApi.settle reply model.keys |> (\( keys, result ) -> deleted l result { model | keys = keys })
+
+
+deleted : Locale -> Result Remote.Problem () -> Model -> ( Model, Cmd Msg, List Out )
+deleted l result model =
+    case result of
+        Ok () ->
             let
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
@@ -164,12 +173,12 @@ update ctx msg model =
             , [ Notify Theme.Success (Copy.deleted l name), Go Route.Slos ]
             )
 
-        Deleted (Err failure) ->
-            if Api.endsSession failure then
+        Err failure ->
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+                ( { model | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, [] )
 
 
 statusTone : String -> Theme.Tone

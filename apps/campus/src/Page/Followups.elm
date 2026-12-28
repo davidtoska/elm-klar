@@ -19,6 +19,7 @@ import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Chart as Chart
@@ -59,23 +60,23 @@ type alias Model =
     , noteError : Maybe String
     , busy : Bool
     , failure : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got String (Result Api.Failure Page)
+    = Got String (Result Remote.Problem Page)
     | SearchMsg SearchInput.Msg
     | ReasonMsg (Select.Msg String)
     | LoadMore
-    | GotDetail Int (Result Api.Failure Detail)
+    | GotDetail Int (Result Remote.Problem Detail)
     | QueueMsg WorkQueue.Msg
     | Retry
     | NoteInput Int String
     | Act Followup String
-    | Acted Int (Result Api.Failure Followup)
+    | Acted Int (KlarApi.Reply Followup)
     | Warn Followup
-    | Warned (Result Api.Failure Int)
+    | Warned (KlarApi.Reply Int)
     | Dismiss
 
 
@@ -95,7 +96,7 @@ init context nonce =
             , noteError = Nothing
             , busy = False
             , failure = Nothing
-            , keys = Api.initKeys nonce
+            , keys = KlarApi.keys nonce
             }
     in
     ( model, load context model )
@@ -211,46 +212,28 @@ update context msg model =
 
         post id suffix body decoder toMsg =
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                ( keys, sending ) =
+                    Api.write
+                        { language = Context.language settings
+                        , method = "POST"
+                        , path = "/api/followups/" ++ String.fromInt id ++ suffix
+                        , body = Just body
+                        , decoder = decoder
+                        , toMsg = toMsg
+                        }
+                        model.keys
             in
-            ( { model | busy = True, failure = Nothing, keys = keys }
-            , Api.request
-                { language = Context.language settings
-                , method = "POST"
-                , path = "/api/followups/" ++ String.fromInt id ++ suffix
-                , key = key
-                , body = Just body
-                , decoder = decoder
-                , toMsg = toMsg
-                }
-            , NoEffect
-            )
+            ( { model | busy = True, failure = Nothing, keys = keys }, sending, NoEffect )
 
-        failed failure =
-            ( { model
-                | busy = False
-                , keys = Api.settleKey (Err failure) model.keys
-                , failure =
-                    Just
-                        (if String.isEmpty failure.message then
-                            text locale "Kunne ikke lagre." "Could not save."
-
-                         else
-                            Api.reason locale failure
-                        )
-              }
-            , if failure.status == 409 then
+        failed failure settled =
+            ( { settled | failure = Just (Api.reason locale failure) }
+            , if Remote.kind failure == Remote.conflict then
                 -- somebody else was first: the queue and the follow-up as they are now
                 Cmd.batch [ load context model, model.detailId |> Maybe.map (loadDetail context) |> Maybe.withDefault Cmd.none ]
 
               else
                 Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
+            , Ui.ended (Err failure)
             )
     in
     case msg of
@@ -352,35 +335,42 @@ update context msg model =
                     (Decode.field "followup" Data.followupDecoder)
                     (Acted f.id)
 
-        Acted id (Ok _) ->
+        Acted id reply ->
             let
-                items =
-                    model.data |> Remote.toMaybe |> Maybe.map .items |> Maybe.withDefault []
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-                next =
-                    nextAfter id items
-
-                remaining =
-                    Remote.map (\d -> { d | items = List.filter (\f -> f.id /= id) d.items, total = d.total - 1 }) model.data
-
-                ( synced, cmd ) =
-                    syncDetail context
-                        { model
-                            | busy = False
-                            , keys = Api.settleKey (Ok ()) model.keys
-                            , data = Remote.refresh remaining
-                            , queue = WorkQueue.setSelected ids next model.queue
-                            , notes = Dict.remove id model.notes
-                            , noteError = Nothing
-                        }
+                settled =
+                    { model | busy = False, keys = keys }
             in
-            ( synced
-            , Cmd.batch [ cmd, load context synced, Cmd.map QueueMsg (WorkQueue.focusSelected synced.queue) ]
-            , Notice (text locale "Oppfølgingen er lagret" "Follow-up saved") (text locale "Et notat er lagt til eleven." "A note was added to the student.")
-            )
+            case result of
+                Ok _ ->
+                    let
+                        items =
+                            model.data |> Remote.toMaybe |> Maybe.map .items |> Maybe.withDefault []
 
-        Acted _ (Err failure) ->
-            failed failure
+                        next =
+                            nextAfter id items
+
+                        remaining =
+                            Remote.map (\d -> { d | items = List.filter (\f -> f.id /= id) d.items, total = d.total - 1 }) model.data
+
+                        ( synced, cmd ) =
+                            syncDetail context
+                                { settled
+                                    | data = Remote.refresh remaining
+                                    , queue = WorkQueue.setSelected ids next model.queue
+                                    , notes = Dict.remove id model.notes
+                                    , noteError = Nothing
+                                }
+                    in
+                    ( synced
+                    , Cmd.batch [ cmd, load context synced, Cmd.map QueueMsg (WorkQueue.focusSelected synced.queue) ]
+                    , Notice (text locale "Oppfølgingen er lagret" "Follow-up saved") (text locale "Et notat er lagt til eleven." "A note was added to the student.")
+                    )
+
+                Err failure ->
+                    failed failure settled
 
         Warn f ->
             if model.busy then
@@ -389,14 +379,23 @@ update context msg model =
             else
                 post f.id "/warning" (Encode.object []) Data.messageIdDecoder Warned
 
-        Warned (Ok messageId) ->
-            ( { model | busy = False, keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, GoTo (Route.href (Route.MessageDetail messageId)) )
+        Warned reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-        Warned (Err failure) ->
-            failed failure
+                settled =
+                    { model | busy = False, keys = keys }
+            in
+            case result of
+                Ok messageId ->
+                    ( settled, Cmd.none, GoTo (Route.href (Route.MessageDetail messageId)) )
+
+                Err failure ->
+                    failed failure settled
 
 
-got : Context -> Result Api.Failure Page -> Model -> ( Model, Cmd Msg, Effect )
+got : Context -> Result Remote.Problem Page -> Model -> ( Model, Cmd Msg, Effect )
 got context result model =
     let
         ( data, effect ) =

@@ -5,7 +5,6 @@ kept in the address (`/invoices?status=issued&overdue=true&page=2`), and the bul
 drafts" over the chosen rows or over every row the list matches.
 -}
 
-import Api
 import Api.Invoices
 import Context exposing (Context)
 import Copy
@@ -16,6 +15,7 @@ import Copy.Reminders as R
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -36,6 +36,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
+import Transport
 import Ui exposing (Effect(..))
 import Url
 import Url.Builder
@@ -50,7 +51,8 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , pending : Maybe Pending
     , outcome : Maybe Api.Invoices.BulkSummary
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -82,20 +84,20 @@ noFilters =
 
 type Msg
     = ListMsg (ServerList.Msg Api.Invoices.InvoiceRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Invoices.InvoiceRow))
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Api.Invoices.InvoiceRow))
     | StatusChosen String
     | KindChosen String
     | OverdueChosen Bool
     | RangeMsg DateRangePicker.Msg
     | ClearFilters
-    | GotSummary (Result Api.Failure Api.Invoices.Summary)
+    | GotSummary (Result Remote.Problem Api.Invoices.Summary)
     | ReloadSummary
     | AskBulk
     | Remind
     | ConfirmBulk
     | CancelBulk
     | ConfirmMsg ConfirmDialog.Msg
-    | Bulked (Result Api.Failure Api.Invoices.BulkSummary)
+    | Bulked (KlarApi.Reply Api.Invoices.BulkSummary)
     | DismissOutcome
 
 
@@ -111,7 +113,8 @@ init =
     , confirm = ConfirmDialog.init "invoice-bulk-dialog"
     , pending = Nothing
     , outcome = Nothing
-    , keys = Api.initKeys ""
+    , keys = KlarApi.keys ""
+    , openings = KlarApi.keys ""
     }
 
 
@@ -128,8 +131,8 @@ enter : Settings.Settings -> String -> String -> Model -> ( Model, Cmd Msg, Effe
 enter settings seed query start =
     let
         model =
-            if start.keys.seed == "" then
-                { start | keys = Api.initKeys seed }
+            if start.keys == KlarApi.keys "" then
+                { start | keys = KlarApi.keys seed, openings = KlarApi.keys seed }
 
             else
                 start
@@ -170,10 +173,13 @@ update settings msg model =
             case bulkTarget model of
                 Just pending ->
                     let
+                        ( openings, keys ) =
+                            KlarApi.newKeys model.openings
+
                         ( dialog, cmd ) =
                             ConfirmDialog.open "invoice-bulk-issue" (ConfirmDialog.clearFailure model.confirm)
                     in
-                    ( { model | confirm = dialog, pending = Just pending }, Cmd.map ConfirmMsg cmd, NoEffect )
+                    ( { model | confirm = dialog, pending = Just pending, keys = keys, openings = openings }, Cmd.map ConfirmMsg cmd, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
@@ -216,28 +222,21 @@ update settings msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey model.keys
+                            ( keys, request ) =
+                                KlarApi.write { method = "POST", url = "/api/invoices/bulk/issue", body = Just pending.body } Api.Invoices.bulkDecoder model.keys
                         in
                         ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                        , Api.requestIn (Settings.locale settings)
-                            { method = "POST"
-                            , path = "/api/invoices/bulk/issue"
-                            , key = key
-                            , body = Just pending.body
-                            , decoder = Api.Invoices.bulkDecoder
-                            , toMsg = Bulked
-                            }
+                        , Transport.send (Settings.locale settings) request Bulked
                         , NoEffect
                         )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Bulked result ->
+        Bulked reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok outcome ->
@@ -257,13 +256,9 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }
                     , Cmd.none
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , Ui.unauthorized failure
                     )
 
         DismissOutcome ->

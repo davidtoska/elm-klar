@@ -3,8 +3,9 @@ module Page.ProjectSettings.Types exposing (Model, Msg(..))
 {-| The state and the messages of a project's settings.
 -}
 
-import Api exposing (Failure, Label, ProjectDetail)
+import Api exposing (Label, ProjectDetail)
 import Json.Encode as E
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
@@ -23,7 +24,7 @@ type alias Model =
     , base : Maybe General.Base
     , conflict : Maybe ProjectDetail
     , resolver : ConflictResolver.State
-    , keys : Api.KeyBook
+    , keys : KlarApi.Keys
     , archiveDialog : ConfirmDialog.State
     , unassignDialog : ConfirmDialog.State
     , pendingMembers : List Int
@@ -40,23 +41,23 @@ type alias Model =
 
 
 type Msg
-    = GotDetail (Result Failure ProjectDetail)
-    | GotUsers (Result Failure (List Api.User))
+    = GotDetail (Result Remote.Problem ProjectDetail)
+    | GotUsers (Result Remote.Problem (List Api.User))
     | FormMsg Form.Msg
     | Save
-    | Replied Submission.Ticket (Result Failure ProjectDetail)
+    | Replied Submission.Ticket (KlarApi.Reply ProjectDetail)
     | ResolverMsg ConflictResolver.Msg
     | Merged
     | TakeCurrent
     | AskArchive
     | ArchiveDialogMsg ConfirmDialog.Msg
     | ConfirmArchive
-    | Archived (Result Failure ProjectDetail)
+    | Archived (KlarApi.Reply ProjectDetail)
     | Unarchive
     | AddMemberMsg (Select.Msg Int)
     | AddMember
     | RemoveMember Int
-    | MembersReplied (Result Failure ProjectDetail)
+    | MembersReplied (KlarApi.Reply ProjectDetail)
     | UnassignDialogMsg ConfirmDialog.Msg
     | ConfirmUnassign
     | NewLabelInput String
@@ -69,6 +70,6 @@ type Msg
     | AskDelete Label
     | DeleteDialogMsg ConfirmDialog.Msg
     | ConfirmDelete
-    | LabelChanged String (Result Failure ())
+    | LabelChanged String (KlarApi.Reply ())
     | Reload
     | NoOp

@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Accordion as Accordion
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
@@ -54,13 +55,14 @@ type alias Model =
     , pending : Maybe Action
     , text : String
     , fieldError : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
 type Msg
-    = GotDetail (Result Api.Failure Detail)
-    | GotChecklist (Result Api.Failure Checklist)
+    = GotDetail (Result Remote.Problem Detail)
+    | GotChecklist (Result Remote.Problem Checklist)
     | Reload
     | AccordionMsg (Accordion.Msg String)
     | Ask Action
@@ -68,7 +70,7 @@ type Msg
     | Confirm
     | Cancel
     | DialogMsg ConfirmDialog.Msg
-    | Done (Result Api.Failure Detail)
+    | Done (KlarApi.Reply Detail)
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -81,7 +83,8 @@ init seed id =
       , pending = Nothing
       , text = ""
       , fieldError = Nothing
-      , keys = Api.initKeys (seed ++ "-period")
+      , keys = KlarApi.keys (seed ++ "-period")
+      , openings = KlarApi.keys (seed ++ "-period")
       }
     , load id
     )
@@ -140,10 +143,13 @@ update settings msg model =
 
         Ask action ->
             let
+                ( openings, keys ) =
+                    KlarApi.newKeys model.openings
+
                 ( dialog, cmd ) =
                     ConfirmDialog.open ("period-" ++ pathOf action) (ConfirmDialog.clearFailure model.dialog)
             in
-            ( { model | dialog = dialog, pending = Just action, text = "", fieldError = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+            ( { model | dialog = dialog, pending = Just action, text = "", fieldError = Nothing, keys = keys, openings = openings }, Cmd.map DialogMsg cmd, NoEffect )
 
         TextChanged text ->
             ( { model | text = text, fieldError = Nothing }, Cmd.none, NoEffect )
@@ -170,9 +176,6 @@ update settings msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey model.keys
-
                             body =
                                 case action of
                                     DoRequest ->
@@ -183,42 +186,37 @@ update settings msg model =
 
                                     _ ->
                                         Encode.object [ ( "reason", Encode.string model.text ) ]
+
+                            ( keys, send ) =
+                                Ui.write (Settings.locale settings)
+                                    { method = "POST", url = "/api/periods/" ++ String.fromInt model.id ++ "/" ++ pathOf action, body = Just body }
+                                    Api.Period.detailDecoder
+                                    Done
+                                    model.keys
                         in
-                        ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys, fieldError = Nothing }
-                        , Api.requestIn (Settings.locale settings)
-                            { method = "POST"
-                            , path = "/api/periods/" ++ String.fromInt model.id ++ "/" ++ pathOf action
-                            , key = key
-                            , body = Just body
-                            , decoder = Api.Period.detailDecoder
-                            , toMsg = Done
-                            }
-                        , NoEffect
-                        )
+                        ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys, fieldError = Nothing }, send, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
 
-        Done (Ok detail) ->
-            let
-                ( closed, cmd, effect ) =
-                    closeDialog { model | detail = Remote.settle model.detail (Ok detail), keys = Api.settleKey (Ok detail) model.keys }
-            in
-            ( closed, Cmd.batch [ cmd, load model.id ], effect )
+        Done reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok detail ) ->
+                    let
+                        ( closed, cmd, effect ) =
+                            closeDialog { model | detail = Remote.settle model.detail (Ok detail), keys = keys }
+                    in
+                    ( closed, Cmd.batch [ cmd, load model.id ], effect )
 
-        Done (Err failure) ->
-            ( { model
-                | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog
-                , fieldError = Api.fieldMessage "reason" failure
-                , keys = Api.settleKey (Err failure) model.keys
-              }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+                ( keys, Err failure ) ->
+                    ( { model
+                        | dialog = ConfirmDialog.setFailed failure model.dialog
+                        , fieldError = Api.fieldMessage "reason" failure
+                        , keys = keys
+                      }
+                    , Cmd.none
+                    , Ui.unauthorized failure
+                    )
 
 
 closeDialog : Model -> ( Model, Cmd Msg, Effect )

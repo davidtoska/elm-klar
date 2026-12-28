@@ -1,4 +1,4 @@
-module Page.Shipment exposing (Model, Msg, Out(..), init, isDirty, leave, load, update, view)
+module Page.Shipment exposing (Model, Msg(..), Out(..), init, isDirty, leave, load, update, view)
 
 {-| Screen 19, Shipment (H19): one shipment of a delivery with its state, its pick lines (oldest
 batch first, a held batch marked and not pickable), the quantity picked from each batch, and the
@@ -8,7 +8,7 @@ what was ordered is a short pick: the page says so and offers to plan the rest a
 delivery (a backorder) instead of refusing without a word.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Records exposing (Action, Detail, Outcome)
 import Command
 import Context exposing (Context)
@@ -40,6 +40,7 @@ import Klar.Theme as Theme
 import Page.Customer
 import Route
 import Scan
+import Wish exposing (Wish)
 
 
 type alias PickLine =
@@ -62,14 +63,14 @@ type alias Model =
     , backorder : Bool
     , busy : Bool
     , problem : Maybe String
-    , sequence : Int
+    , wish : Wish
     , filled : String
     , moved : Bool
     }
 
 
 type Msg
-    = Loaded (Result Failure Detail)
+    = Loaded (Result Remote.Problem Detail)
     | Typed String String
     | ScanInput String
     | ScanEnter
@@ -77,34 +78,35 @@ type Msg
     | Backorder Bool
     | Start
     | Pack
-    | Replied (Result Failure Outcome)
+    | Replied (Result Remote.Problem Outcome)
     | NoOp
 
 
 type Out
     = Stay
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
 init =
-    { detail = Remote.NotAsked, typed = Dict.empty, scan = "", counting = False, scanNote = Nothing, reason = "", backorder = False, busy = False, problem = Nothing, sequence = 0, filled = "", moved = False }
+    { detail = Remote.NotAsked, typed = Dict.empty, scan = "", counting = False, scanNote = Nothing, reason = "", backorder = False, busy = False, problem = Nothing, wish = Wish.first, filled = "", moved = False }
 
 
-{-| Another page is entered. The count goes on, so no command id is used twice.
+{-| Another page is entered. The wish goes on, so no command id is used twice.
 -}
 leave : Model -> Model
 leave model =
-    { init | sequence = model.sequence }
+    { init | wish = Wish.next model.wish }
 
 
-{-| Something is counted or written, and the pick is not confirmed.
+{-| Something is counted or written and the pick is not confirmed, or a step is sent and not answered: the answer
+is not heard on another page.
 -}
 isDirty : Model -> Bool
 isDirty model =
     case Remote.toMaybe model.detail of
         Just detail ->
-            detail.record.status == "picking" && not model.moved && (model.counting || model.reason /= "" || model.typed /= filledIn detail)
+            not model.moved && (model.busy || detail.record.status == "picking" && (model.counting || model.reason /= "" || model.typed /= filledIn detail))
 
         Nothing ->
             False
@@ -222,11 +224,11 @@ update ctx scope msg model =
             )
 
         Loaded (Err failure) ->
-            if failure.status == 401 then
+            if Api.endsSession failure then
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | detail = Remote.settle model.detail (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                ( { model | detail = Remote.settle model.detail (Err failure) }, Cmd.none, Stay )
 
         Typed batch text ->
             ( { model | typed = Dict.insert batch text model.typed, problem = Nothing }, Cmd.none, Stay )
@@ -280,17 +282,17 @@ update ctx scope msg model =
         Replied (Ok _) ->
             case Remote.toMaybe model.detail of
                 Just detail ->
-                    load scope detail.record.id { model | problem = Nothing, reason = "", backorder = False, moved = True } |> (\( m, cmd ) -> ( m, cmd, Stay ))
+                    load scope detail.record.id { model | problem = Nothing, reason = "", backorder = False, moved = True, wish = Wish.next model.wish } |> (\( m, cmd ) -> ( m, cmd, Stay ))
 
                 Nothing ->
                     ( { model | busy = False }, Cmd.none, Stay )
 
         Replied (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, SignedOut failure )
+            if Api.endsSession failure then
+                ( { model | busy = False }, Cmd.none, SignedOut failure )
 
             else
-                ( { model | busy = False, problem = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
+                ( { model | busy = False, wish = Wish.settle (Err failure) model.wish, problem = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
         NoOp ->
             ( model, Cmd.none, Stay )
@@ -362,19 +364,18 @@ send ctx scope model action fields =
 
             else
                 let
-                    key =
-                        ctx.keySeed ++ "-shipment-" ++ String.fromInt model.sequence
+                    -- The next step of the shipment is another wish than the one before, on the revision that one made.
+                    ( wish, press ) =
+                        Wish.begin (detail.record.id ++ "/" ++ action) detail.record.revision model.wish
 
-                    payload =
-                        E.object
-                            [ ( "id", E.string key )
-                            , ( "action", E.string action )
-                            , ( "revision", E.int detail.record.revision )
-                            , ( "fields", E.object (List.map (\( k, v ) -> ( k, E.string v )) fields) )
-                            ]
+                    parts =
+                        [ ( "action", E.string action )
+                        , ( "revision", E.int press.revision )
+                        , ( "fields", E.object (List.map (Tuple.mapSecond E.string) fields) )
+                        ]
                 in
-                ( { model | busy = True, sequence = model.sequence + 1, problem = Nothing }
-                , Api.command key (scope ("shipments/" ++ detail.record.id ++ "/commands")) payload Api.Records.outcomeDecoder Replied
+                ( { model | busy = True, wish = wish, problem = Nothing }
+                , Api.repeatable (ctx.keySeed ++ "-shipment-" ++ press.number) (scope ("shipments/" ++ detail.record.id ++ "/commands")) parts Api.Records.outcomeDecoder Replied
                 , Stay
                 )
 

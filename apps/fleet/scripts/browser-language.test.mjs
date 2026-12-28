@@ -70,7 +70,7 @@ test('C9 Norwegian: navigation, headings, both kinds of message, dates and amoun
 test('C10 dark and compact persist, and every navigation entry is right in Norwegian, dark and compact', { timeout: 300000 }, async () => {
   await signOut(page);
   await signIn(page, server.url, people.ada, '/settings');
-  await heading('Innstillinger'); // the language of the browser's last person, until this one chooses
+  await heading('Settings'); // the language of the browser, until this person chooses: not that of the one before
   await press(page, 'main button', /^Norsk$/);
   await press(page, 'main button', /^Mørk$/);
   await press(page, 'main button', /^Kompakt$/);

@@ -48,7 +48,7 @@ Slice S13 (16 Dec, B21): absence notices, the register lock and student attendan
 Slice S12 (16 Dec, B20): registers. Migration 6 (`attendance_marks`, `student_days`, `absence_notices`), `server/attendance.go` (`GET /api/attendance/day`, `/api/attendance/missing-days`, `GET`, `PUT /api/lessons/{id}/register`, `GET /api/my-day`, the tile `registersMissing`), `server/seed_attendance.go` (full seed time: not measured by the lane). Client: `Page.Registers` (`/attendance`), `Page.Register` (`/attendance/lessons/:id`, a `DataGrid` with one-letter status codes, Ctrl+S through `Chrome`, `LeaveGuard` key `register`), "My day" and the missing-registers tile on `Page.Start`. Also this run: `Page.TimetableGesture` split into `TimetableGestureState` and `TimetableGestureView` (S11 repair). Tests: 10 Go in `attendance_test.go`, browser file `scripts/browser-teaching.test.mjs` (J1, J13, a series change keeps a lesson with a register).
 
 Slice S11 (16 Dec, B20): timetable gestures, series changes, added lessons. Server `server/meetings.go`: `PATCH /api/meetings/{id}` (series from `effectiveFrom`, answers `kept`, `generated`, `removed`), `POST /api/meetings`, `DELETE /api/meetings/{id}?from&version`, `POST /api/lessons`; a double lesson is only P1+P2, P3+P4, P5+P6; lessons carry `meetingId` and `meetingVersion`. Client: `Page.TimetableGesture` (the finished `TimeGrid.change`, the pending draft, a `Modal` with a `Radio` "This lesson only / Every week from" and a `DatePicker`, the clash `Alert` and suggestion buttons in the dialog, spring-back on Cancel, "Add a lesson" from an empty slot with `Select.serverSearch`); the day and week grids are no longer read-only for `timetable.write`. Tests: 4 Go in `meetings_test.go`, 1 elm-test, browser J6, J14, a refused gesture and Add a lesson in `browser-timetable.test.mjs`; J7-J9 moved to `browser-enrolment.test.mjs`.
-Slice S10 (16 Dec, B20): timetable changes by form. `PATCH /api/lessons/{id}` (date, period, length, room, substitute, status, note; `version`; a clash is a 409 `clash` whose `current` holds `clashes`, `suggestions` and `overridable`), `POST /api/timetable/check`, `GET /api/timetable/suggest`, `GET /api/timetable/free-teachers`; `server/findclashes.go` is the one place a clash is decided on write, `server/clashes.go` the read side, and `locateClashes` gives each row of the report a date, building and room page. Client: `Page.TimetableChange` (the drawer's actions, check then save, suggestions as buttons, the override reason), the week grid reloads after a save (`WeekPlan.reload`), `Api.Failure` keeps the body of an error and `Api.toProblem` hands it to `Remote.withBody` so a 409 is read with `Remote.extension`. Tests: 9 Go in `timetable_write_test.go`/`timetable_test.go` for S10, 2 elm-test, browser file `scripts/browser-timetable.test.mjs` (J5, the week grid after a save, the clash links).
+Slice S10 (16 Dec, B20): timetable changes by form. `PATCH /api/lessons/{id}` (date, period, length, room, substitute, status, note; `version`; a clash is a 409 `clash` whose `current` holds `clashes`, `suggestions` and `overridable`), `POST /api/timetable/check`, `GET /api/timetable/suggest`, `GET /api/timetable/free-teachers`; `server/findclashes.go` is the one place a clash is decided on write, `server/clashes.go` the read side, and `locateClashes` gives each row of the report a date, building and room page. Client: `Page.TimetableChange` (the drawer's actions, check then save, suggestions as buttons, the override reason), the week grid reloads after a save (`WeekPlan.reload`), `Klar.Api` keeps the body of an error, so a 409 is read with `Remote.extension`. Tests: 9 Go in `timetable_write_test.go`/`timetable_test.go` for S10, 2 elm-test, browser file `scripts/browser-timetable.test.mjs` (J5, the week grid after a save, the clash links).
 
 Slice S9 (16 Dec, B19): week views and the clash report. `GET /api/timetable` takes `group` (core sections of a homeroom group) and `student` (enrolled sections); `GET /api/timetable/teachers` feeds the picker; `GET /api/rooms` adds `lessonsWeek`. Client: `WeekPlan` (read-only `TimeGrid.workWeek`, used by `Page.TimetableWeek`, staff detail and the student Overview), `Page.Clashes` at `/timetable/clashes`, the Week view of `/timetable`, keys `t` `[` `]`, a 390 px layout (the window width comes from `Browser.Events.onResize`, `Context.narrow`). Tests: 4 Go, 2 elm-test, 6 browser cases.
 
@@ -66,6 +66,10 @@ Slice S4 (students list complete, guardians) is built in part: the server side i
 
 ## Run
 
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`data/campus.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 19 moves what klar-go keeps now into its tables and drops the
+application's own; an older build cannot open the file afterwards.
+
     npm start                                  # go run ./server --demo (full seed) on http://127.0.0.1:8807
     node scripts/run.mjs --seed-size small --clock 2026-12-14T10:20:00+01:00
 
@@ -79,7 +83,9 @@ Slice S3 (student form) is built: `/students/new` and `/students/:id/edit` (`src
 
 ## Patterns
 
-A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one request per save with its own key from `Api.takeKey`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. A list (copy these): `src/Page/Students.elm` with the filters in `src/Page/StudentFilters.elm` (address, saved views as a `Rule`, `tests/FiltersTest.elm`), `Api.listUrlWith` and `Api.exportUrl`, bulk actions with `Table.selectable` and `ConfirmDialog` (its overlay is given to the shell by `Page.Students.overlays`), and the browser cases C4, C12, C15 (CSV), bulk and saved views in `scripts/browser.test.mjs`. The detail page with tabs: `src/Page/Student.elm` (Overview, History). A drawer edit (copy these): the declaration `src/Page/GuardianSpec.elm`, the page `src/Page/Guardian.elm` (the page opens the `Drawer` with `Drawer.open` from the Edit button, refills one `Form.State` from the loaded record each time, saves with one keyed PUT carrying the version, closes the drawer and announces on success; a 409 reloads the record and shows the `ConflictResolver` inside the open drawer with the draft kept; the drawer is given to the shell by `Page.Guardian.overlays`, and `Ui.trailEntry` draws the History tab), the list `src/Page/Guardians.elm` and the browser case "guardian edit" in `scripts/browser-office.test.mjs`.
+Transport: `src/Transport.elm` is the one module that sends; the library's `Klar.Api` makes the requests, reads the answers and keeps the `Idempotency-Key`s, and `src/Api.elm` adds the app's two or three words about them. A write is `Api.write` (the same body to the same address keeps its key until an answer has come) when sending it again must not do it twice, and `Api.writeAnew` when an older answer would be wrong and doing it again is harmless (publishing report cards, the bulk change of students, a reminder, the sign-out). A write that can be meant again after somebody undid it sends the version it was decided on (submit, approve, return, an offer, withdrawing a student, sending a message), which makes it another write. A dialog that creates something, and the question of the bulk excuse, takes new keys each time it opens (`Klar.Api.newKeys`). Every `Keys` of a page has a seed of its own (`nonce ++ "-notes"`). `Main` marks every command with the person and the sign-in (`Main.late`), so an answer that comes after another sign-in is dropped; a student form that was open when the session ended waits for the same person only.
+
+A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one `Api.write` per save with the page's own `Klar.Api.Keys`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. A list (copy these): `src/Page/Students.elm` with the filters in `src/Page/StudentFilters.elm` (address, saved views as a `Rule`, `tests/FiltersTest.elm`), `Api.listUrl`, `Api.exportUrl` and `Page.ListViews` (the views of a person), bulk actions with `Table.selectable` and `ConfirmDialog` (its overlay is given to the shell by `Page.Students.overlays`), and the browser cases C4, C12, C15 (CSV), bulk and saved views in `scripts/browser.test.mjs`. The detail page with tabs: `src/Page/Student.elm` (Overview, History). A drawer edit (copy these): the declaration `src/Page/GuardianSpec.elm`, the page `src/Page/Guardian.elm` (the page opens the `Drawer` with `Drawer.open` from the Edit button, refills one `Form.State` from the loaded record each time, saves with one keyed PUT carrying the version, closes the drawer and announces on success; a 409 reloads the record and shows the `ConflictResolver` inside the open drawer with the draft kept; the drawer is given to the shell by `Page.Guardian.overlays`, and `Ui.trailEntry` draws the History tab), the list `src/Page/Guardians.elm` and the browser case "guardian edit" in `scripts/browser-office.test.mjs`.
 
 ## Test
 
@@ -87,7 +93,7 @@ A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels 
     npm run build:server # go vet ./server and go build
     npm test             # go test ./server (the full seed included)
     npm run test:elm     # elm-test --offline: RouteTest, ApiTest, FormTest
-    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit), browser-enrolment, browser-timetable and browser-teaching (J1, J13); package.json lists every file, browser-again (a late save, a list that was not read) is the newest
+    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit), browser-enrolment, browser-timetable and browser-teaching (J1, J13); package.json lists every file, browser-persons (two people after each other on one page, and the bell) is the newest
     go test ./server -short -timeout 600s
 
 The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
@@ -125,8 +131,9 @@ starts with `=SUM(`; a student on leave; the deactivated teacher Signe Vik.
 ## API shape
 
 JSON under `/api`; errors `{code, message, fields, current?}` in English or Norwegian, and so are the stored
-sentences of the audit trail and the bell (`server/sentences.go` says them in the language of the reader, days and amounts in its format);
-writes need `Idempotency-Key`; lists answer `{items, total, page, pageSize}`. The routes are
+sentences of the audit trail (`server/sentences.go` says them in the language of the reader, days and amounts in its format; the bell's are
+made in the client from the parts klar-go keeps: `Bell.wording`);
+writes need `Idempotency-Key`; preferences, saved views and the inbox are klar-go's routes; lists answer `{items, total, page, pageSize}`. The routes are
 in `SPEC.md` and `server/routes.go`.
 
 ## A tour in five minutes
@@ -185,14 +192,14 @@ The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the
 | Item | Bar | Now |
 |---|---|---|
 | Routed screens | 39 + settings, search, not found, no access | all of them, see section "Screens" of SPEC.md |
-| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 53488 with tests, Go 20389, Go tests 8371 |
+| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 54316 with tests, Go 20383, Go tests 8587 |
 | Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
-| Go tests | 145+ functions | 268; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
-| elm-test | 34+ | 174 |
-| Browser | 41 cases, a file under 600 lines and 4 minutes | 145 cases in 20 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Go tests | 145+ functions | 274; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
+| elm-test | 34+ | 205 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 157 cases in 21 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
 | Speed | COMMON 2.6 | the table above: one row over |
 | Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
-| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 798 (`Page/Timetable.elm`), 536; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
+| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 799 (`Page/Timetable.elm`), 536; `main.js` is 7.8 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
 | Rules proven by a test | every invariant has a named Go test | yes; `TestNoUnbuiltExtension` checks that every permission guards something and every role has a user |
 
 Open: the seed's time, the approvals page and the size of `main.js`, as above. Nothing of the plan's slice board is unbuilt.

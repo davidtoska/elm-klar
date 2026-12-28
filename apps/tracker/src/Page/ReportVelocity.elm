@@ -12,13 +12,14 @@ sprints in a period, a line of the rolling three-sprint velocity, and the same n
 table. The chart, the table and the CSV all come from one answer, so they agree.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Home as Api exposing (Velocity, VelocityRow)
 import Context exposing (Context)
 import Copy
 import Copy.Home as T
 import CopyReports as Text
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -52,10 +53,10 @@ type alias Model =
 
 
 type Msg
-    = ProjectsGot (Result Failure (List Api.Project))
+    = ProjectsGot (Result Remote.Problem (List Api.Project))
     | ProjectMsg (Select.Msg String)
     | PeriodMsg DateRangePicker.Msg
-    | ReportGot Int (Result Failure Velocity)
+    | ReportGot Int (Result Remote.Problem Velocity)
     | TableMsg Table.Msg
     | Reload
 
@@ -82,16 +83,11 @@ init ctx =
     )
 
 
-settle : Remote a -> Result Failure a -> Remote a
-settle remote result =
-    Remote.settle remote (Result.mapError Api.failureProblem result)
-
-
-expiredOf : Result Failure a -> Maybe Event
+expiredOf : Result Remote.Problem a -> Maybe Event
 expiredOf result =
     case result of
-        Err failure ->
-            if failure.status == 401 then
+        Err problem ->
+            if KlarApi.sessionEnded problem then
                 Just Expired
 
             else
@@ -150,7 +146,7 @@ update msg model =
                             List.head projects |> Maybe.map .key
 
                 ( loaded, cmd ) =
-                    load { model | projects = settle model.projects result, project = Select.setValue chosen model.project }
+                    load { model | projects = Remote.settle model.projects result, project = Select.setValue chosen model.project }
             in
             ( loaded, cmd, expiredOf result )
 
@@ -195,7 +191,7 @@ update msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model | report = settle model.report result }, Cmd.none, expiredOf result )
+                ( { model | report = Remote.settle model.report result }, Cmd.none, expiredOf result )
 
         TableMsg inner ->
             let

@@ -50,11 +50,24 @@ type incidentOut struct {
 	MergedInto       *int64     `json:"mergedInto"`
 	ServiceCount     int        `json:"serviceCount"`
 	Version          int        `json:"version"`
+	// Revision is the newest event of the timeline. Everything that happens to an incident writes one, also what
+	// leaves the version alone (rule V), so it says which state of the incident a person looked at. See seen.
+	Revision int64 `json:"revision"`
+}
+
+// seen is what a person looked at when they pressed: the client sends it with a change that can be wanted again
+// later in the same words. No handler reads it. It is part of the request, so that the same press again after a
+// lost answer is a repeat (the same Idempotency-Key), and a press after something has happened is a new change
+// and not answered with the outcome of the old one. Decode refuses a field that no body names, hence the type.
+type seen struct {
+	Seen string `json:"seen"`
 }
 
 const incidentFrom = `incidents i JOIN services s ON s.id=i.service_id LEFT JOIN users cu ON cu.id=i.commander_id LEFT JOIN users mu ON mu.id=i.comms_id LEFT JOIN users au ON au.id=i.acked_by LEFT JOIN incidents mi ON mi.id=i.merged_into_id`
 
-const incidentColumns = `i.id,i.number,i.title,i.severity,i.status,i.service_id,s.key,s.name,i.commander_id,cu.name,i.comms_id,mu.name,i.acked_by,au.name,i.opened_at,i.acked_at,i.mitigated_at,i.resolved_at,i.source,i.customer_impact,i.escalation_level,i.next_escalation_at,i.policy_id,i.episode_id,mi.number,i.version,i.summary_md,(SELECT COUNT(*) FROM incident_services x WHERE x.incident_id=i.id)`
+const incidentColumns = `i.id,i.number,i.title,i.severity,i.status,i.service_id,s.key,s.name,i.commander_id,cu.name,i.comms_id,mu.name,i.acked_by,au.name,i.opened_at,i.acked_at,i.mitigated_at,i.resolved_at,i.source,i.customer_impact,i.escalation_level,i.next_escalation_at,i.policy_id,i.episode_id,mi.number,i.version,i.summary_md,(SELECT COUNT(*) FROM incident_services x WHERE x.incident_id=i.id),` + incidentRevision
+
+const incidentRevision = `(SELECT COALESCE(MAX(y.id),0) FROM incident_events y WHERE y.incident_id=i.id)`
 
 func optMillis(s sql.NullString) *int64 {
 	if !s.Valid {
@@ -85,7 +98,7 @@ func scanIncident(r interface{ Scan(...any) error }) (incidentOut, error) {
 	var opened string
 	var acked, mit, res, next sql.NullString
 	err := r.Scan(&o.id, &o.Number, &o.Title, &o.Severity, &o.Status, &o.serviceID, &o.Service.Key, &o.Service.Name, &cid, &cname, &mid, &mname, &aid, &aname,
-		&opened, &acked, &mit, &res, &o.Source, &o.CustomerImpact, &o.EscalationLevel, &next, &pid, &eid, &mnum, &o.Version, &o.summary, &o.ServiceCount)
+		&opened, &acked, &mit, &res, &o.Source, &o.CustomerImpact, &o.EscalationLevel, &next, &pid, &eid, &mnum, &o.Version, &o.summary, &o.ServiceCount, &o.Revision)
 	if err != nil {
 		return o, err
 	}

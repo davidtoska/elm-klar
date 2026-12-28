@@ -18,7 +18,6 @@ import Klar.Drawer as Drawer
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
@@ -63,9 +62,9 @@ type alias Model =
 
 
 type Msg
-    = GotRooms (Result Api.Failure (List Room))
-    | GotLessons String (Result Api.Failure (List Lesson))
-    | GotMarks ( String, String ) (Result Api.Failure CalendarAnswer)
+    = GotRooms (Result Remote.Problem (List Room))
+    | GotLessons String (Result Remote.Problem (List Lesson))
+    | GotMarks ( String, String ) (Result Remote.Problem CalendarAnswer)
     | GridMsg TimeGrid.Msg
     | CalendarMsg Calendar.Msg
     | BuildingMsg (Select.Msg String)

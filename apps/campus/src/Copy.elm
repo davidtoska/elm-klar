@@ -40,6 +40,7 @@ module Copy exposing
     , timetable
     , transcript
     , undocumentedAbsence
+    , viewsNotSaved
     , waitingList
     )
 
@@ -297,3 +298,8 @@ invoice locale =
 reminder : Locale -> String
 reminder locale =
     Locale.pick locale { nb = "Purring", en = "Reminder" }
+
+
+viewsNotSaved : Locale -> String
+viewsNotSaved locale =
+    Locale.pick locale { nb = "Visningene ble ikke lagret", en = "The views were not saved" }

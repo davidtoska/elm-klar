@@ -55,7 +55,7 @@ func TestMigrateFromB1Database(t *testing.T) {
 		t.Fatal("the session did not survive")
 	}
 	var prefs string
-	db.QueryRow(`SELECT json FROM preferences WHERE user_id=1`).Scan(&prefs)
+	db.QueryRow(`SELECT json FROM klar_preferences WHERE user_id=1`).Scan(&prefs)
 	if prefs != `{"locale":"nb","mode":"dark","density":"compact"}` {
 		t.Fatalf("preferences: %s", prefs)
 	}
@@ -81,7 +81,7 @@ func TestMigrateFreshAndAgain(t *testing.T) {
 		t.Fatalf("a second open: %v", err)
 	}
 	defer db.Close()
-	if n := count(db, `SELECT COUNT(*) FROM schema_migrations`); n != len(migrations) || len(migrations) != 18 {
+	if n := count(db, `SELECT COUNT(*) FROM schema_migrations`); n != len(migrations) || len(migrations) != 19 {
 		t.Fatalf("%d migrations recorded, %d known", n, len(migrations))
 	}
 }

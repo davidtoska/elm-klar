@@ -4,7 +4,7 @@ module Page.ReservationForm exposing (Env, Model, Msg, Out(..), init, isDirty, o
 back to free stock or to another order that waits for the product.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Allocation as Allocation exposing (Claim)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
@@ -25,6 +25,7 @@ import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.TextArea as TextArea
+import Wish exposing (Wish)
 
 
 type alias Fields =
@@ -68,7 +69,7 @@ type alias Model =
     , others : List Claim
     , form : Form.State ()
     , pending : Maybe Submission.Ticket
-    , sequence : Int
+    , wish : Wish
     }
 
 
@@ -77,18 +78,18 @@ type Msg
     | ModalMsg Modal.Msg
     | Close
     | Send
-    | Answered (Result Failure Outcome)
+    | Answered (Result Remote.Problem Outcome)
 
 
 type Out
     = Stay
     | Changed
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 init : Model
 init =
-    { modal = Modal.init "reservation-dialog", product = "", claim = Nothing, others = [], form = Form.init form, pending = Nothing, sequence = 0 }
+    { modal = Modal.init "reservation-dialog", product = "", claim = Nothing, others = [], form = Form.init form, pending = Nothing, wish = Wish.first }
 
 
 isDirty : Model -> Bool
@@ -96,11 +97,11 @@ isDirty model =
     Modal.isOpen model.modal && Form.isDirty model.form
 
 
-{-| As new, but the sequence goes on, so no command id is used twice.
+{-| As new, but the wish goes on, so no command id is used twice.
 -}
 reset : Model -> Model
 reset model =
-    { init | sequence = model.sequence + 1 }
+    { init | wish = Wish.next model.wish }
 
 
 {-| `claims` are all open orders of the product: those that wait for goods can get them.
@@ -120,6 +121,7 @@ open opener product claims claim model =
         , claim = Just claim
         , others = others
         , pending = Nothing
+        , wish = Wish.next model.wish
         , form =
             Form.init form
                 |> Form.set fields.mode
@@ -154,7 +156,7 @@ update env msg model =
 
                 command values claim =
                     Allocation.send env.scope
-                        { key = String.join "-" [ env.seed, "reservation", String.fromInt model.sequence ]
+                        { key = String.join "-" [ env.seed, "reservation", Wish.number model.wish ]
                         , kind = "orders"
                         , id = claim.id
                         , revision = claim.revision
@@ -208,22 +210,16 @@ update env msg model =
                                 ( modal, closing ) =
                                     Modal.close model.modal
                             in
-                            ( { model | form = state, pending = Nothing, modal = modal, sequence = model.sequence + 1 }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closing ], Changed )
+                            ( { model | form = state, pending = Nothing, modal = modal, wish = Wish.next model.wish }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closing ], Changed )
 
                         Err failure ->
-                            -- A lost answer keeps the command id, so a second press sends the same command.
                             ( { model
                                 | form = state
                                 , pending = Nothing
-                                , sequence =
-                                    if failure.status == 0 then
-                                        model.sequence
-
-                                    else
-                                        model.sequence + 1
+                                , wish = Wish.settle (Err failure) model.wish
                               }
                             , Cmd.map FormMsg cmd
-                            , if failure.status == 401 then
+                            , if Api.endsSession failure then
                                 SignedOut failure
 
                               else

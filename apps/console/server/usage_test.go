@@ -96,7 +96,7 @@ func TestUsageThresholdAlertOnce(t *testing.T) {
 	inc := ts.one(`SELECT l.included FROM plan_limits l JOIN plans p ON p.id=l.plan_id WHERE p.key='scale' AND l.metric='events_delivered'`)
 	ts.store.db.Exec(`UPDATE usage_monthly SET quantity=? WHERE tenant_id=? AND metric='events_delivered' AND month='2026-12'`, inc*79/100, id)
 	count := func() int64 {
-		return ts.one(`SELECT COUNT(*) FROM notifications WHERE kind='quotaReached' AND tenant_id=?`, id)
+		return ts.one(`SELECT COUNT(*) FROM klar_notifications WHERE kind='quotaReached' AND json_extract(params,'$.tenantId')=?`, id)
 	}
 	owners := ts.one(`SELECT COUNT(*) FROM users WHERE tenant_id=? AND kind='member' AND active=1 AND role_id=?`, id, ownerRoleID)
 	if owners == 0 {

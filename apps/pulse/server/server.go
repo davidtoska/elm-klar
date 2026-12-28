@@ -92,7 +92,6 @@ func newServer(database string, files fs.FS, demo bool, now func() time.Time, op
 		LoadUser:    loadUser,
 		Credentials: credentials,
 		Session:     handle(s.sessionBody),
-		Language:    func(c *klar.Ctx[*User]) string { return c.User.Language },
 	})
 	if err != nil {
 		return nil, err

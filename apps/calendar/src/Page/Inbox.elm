@@ -5,7 +5,7 @@ to, unanswered first, and beside the one being read the person's own day with th
 drawn in it, so a clash is seen before the answer. Y, M and N answer and go on to the next.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Delegates exposing (Person)
 import Api.Occurrences as Served exposing (Occurrence)
 import Api.Replies as Replies exposing (Inbox, Invitation)
@@ -14,9 +14,9 @@ import Copy.Delegates as DelegatesCopy
 import Copy.Event as EventCopy
 import Copy.Replies as Copy
 import Html exposing (Html)
-import Json.Decode as Decode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -29,7 +29,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.Text as Text
@@ -39,9 +39,7 @@ import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Parts as Parts
 import Queue
 import Route
-import Time
 import When
-import WriteKey
 
 
 type alias Model =
@@ -57,7 +55,7 @@ type alias Model =
     , grid : TimeGrid.State
     , sending : Bool
     , round : Int
-    , keys : WriteKey.State
+    , keys : KlarApi.Keys
     , whose : Select.State String
     , actsFor : List Person
     }
@@ -67,13 +65,13 @@ type alias Model =
 `Got` also says after how many answers of the person it was asked for: an older list does not know the last one.
 -}
 type Msg
-    = Got Int String (Result Failure Inbox)
-    | GotMore String (Result Failure Inbox)
+    = Got Int String (Result Problem Inbox)
+    | GotMore String (Result Problem Inbox)
     | WhoseMsg (Select.Msg String)
     | LoadMore
     | Retry
     | QueueMsg WorkQueue.Msg
-    | GotDay Date (Result Failure Served.Answer)
+    | GotDay Date (Result Problem Served.Answer)
     | RetryDay
     | GridMsg TimeGrid.Msg
     | NoteTyped String
@@ -82,7 +80,7 @@ type Msg
     | Focused
     | Reply From String
     | ReplyPicked String
-    | Replied From String (List String) (Result Failure ())
+    | Replied From String (List String) (KlarApi.Reply ())
 
 
 {-| Where an answer was given, which decides where the focus goes on: a key goes on from the row of the
@@ -93,8 +91,8 @@ type From
     | Detail
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { items = Remote.NotAsked
     , total = 0
     , waiting = 0
@@ -107,10 +105,21 @@ init =
     , grid = TimeGrid.init "invitation-day" |> TimeGrid.setSpan TimeGrid.day
     , sending = False
     , round = 0
-    , keys = WriteKey.init "invitations"
+    , keys = KlarApi.keys (seed ++ "-invitations")
     , whose = Select.init "invitations-whose" |> Select.setValue (Just "")
     , actsFor = []
     }
+
+
+{-| An empty list; the keys of the answers go on, and so does the count of them.
+-}
+again : Model -> Model
+again model =
+    let
+        fresh =
+            init ""
+    in
+    { fresh | keys = model.keys, round = model.round }
 
 
 {-| The address of the person whose invitations are shown; empty for the person's own.
@@ -254,8 +263,11 @@ update ctx msg model =
             else
                 -- Another person's list: nothing of the first one stays on the screen.
                 let
+                    blank =
+                        again model
+
                     fresh =
-                        { init | whose = whose, actsFor = model.actsFor, waiting = model.waiting, keys = model.keys, round = model.round, items = Remote.Loading }
+                        { blank | whose = whose, actsFor = model.actsFor, waiting = model.waiting, items = Remote.Loading }
                 in
                 ( fresh, Cmd.batch [ Cmd.map WhoseMsg cmd, ask fresh ], [] )
 
@@ -285,7 +297,7 @@ update ctx msg model =
 
         GotDay day result ->
             if model.day == Just day then
-                ( { model | dayItems = Remote.settle model.dayItems (result |> Result.map .items |> Result.mapError Api.toProblem) }
+                ( { model | dayItems = Remote.settle model.dayItems (result |> Result.map .items) }
                 , reveal ctx model
                 , []
                 )
@@ -336,17 +348,19 @@ update ctx msg model =
             else
                 send ctx Row response ids (Replies.respondMany (person model) response (noteFor ids model) chosen) model
 
-        Replied from response ids (Ok ()) ->
-            replied ctx from response ids { model | sending = False, keys = WriteKey.confirm model.keys }
+        Replied from response ids reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    replied ctx from response ids { model | sending = False, keys = keys }
 
-        Replied _ _ _ (Err failure) ->
-            ( { model | sending = False }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
+                ( keys, Err failure ) ->
+                    ( { model | sending = False, keys = keys }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
 
 
 {-| An answer about the person's own invitations while somebody else's are shown says how many wait; any
 other one comes too late.
 -}
-ownOrLate : String -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out )
+ownOrLate : String -> Result Problem Inbox -> Model -> ( Model, Cmd Msg, List Out )
 ownOrLate whose result model =
     case ( whose, result ) of
         ( "", Ok inbox ) ->
@@ -356,8 +370,11 @@ ownOrLate whose result model =
             else
                 -- The delegation has ended: back to the own ones.
                 let
+                    blank =
+                        again model
+
                     fresh =
-                        { init | waiting = inbox.waiting, actsFor = inbox.actsFor, keys = model.keys, round = model.round }
+                        { blank | waiting = inbox.waiting, actsFor = inbox.actsFor }
                 in
                 load fresh |> noOuts
 
@@ -365,11 +382,11 @@ ownOrLate whose result model =
             ( model, Cmd.none, [] )
 
 
-got : Context -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out )
+got : Context -> Result Problem Inbox -> Model -> ( Model, Cmd Msg, List Out )
 got ctx result model =
     let
         items =
-            Remote.settle model.items (result |> Result.map .items |> Result.mapError Api.toProblem)
+            Remote.settle model.items (result |> Result.map .items)
 
         counted =
             case result of
@@ -402,7 +419,7 @@ ownWaiting inbox model =
         model.waiting
 
 
-gotMore : Context -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out )
+gotMore : Context -> Result Problem Inbox -> Model -> ( Model, Cmd Msg, List Out )
 gotMore ctx result model =
     case result of
         Ok inbox ->
@@ -419,13 +436,9 @@ noOuts ( model, cmd ) =
     ( model, cmd, [] )
 
 
-reason : Context -> Failure -> String
+reason : Context -> Problem -> String
 reason ctx failure =
-    if failure.message == "" then
-        Copy.answerFailed (Context.locale ctx)
-
-    else
-        failure.message
+    Api.serverText failure |> Maybe.withDefault (Copy.answerFailed (Context.locale ctx))
 
 
 {-| The invitations that are answered together: the checked rows of the queue.
@@ -442,20 +455,17 @@ pick ids model =
 
 {-| One write at a time: a second press while the first is on its way does nothing.
 -}
-send : Context -> From -> String -> List String -> { path : String, body : Decode.Value } -> Model -> ( Model, Cmd Msg, List Out )
+send : Context -> From -> String -> List String -> Api.Write () -> Model -> ( Model, Cmd Msg, List Out )
 send ctx from response ids request model =
     if model.sending || not (mayReply ctx) then
         ( model, Cmd.none, [] )
 
     else
         let
-            ( keys, key ) =
-                WriteKey.for request.path request.body (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
+            ( keys, cmd ) =
+                Api.writeAnew request (Replied from response ids) model.keys
         in
-        ( { model | sending = True, keys = keys }
-        , Api.call { method = "POST", path = request.path, key = Just key, body = Just request.body } (Decode.succeed ()) (Replied from response ids)
-        , []
-        )
+        ( { model | sending = True, keys = keys }, cmd, [] )
 
 
 {-| The note goes with an answer to the invitation it was written beside, not with one to others.

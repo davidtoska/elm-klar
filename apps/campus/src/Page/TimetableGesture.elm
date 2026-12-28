@@ -29,6 +29,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Modal as Modal
@@ -75,7 +76,8 @@ init seed =
     , notice = Nothing
     , periods = []
     , periodsAsked = False
-    , keys = Api.initKeys ("tg" ++ seed)
+    , keys = KlarApi.keys (seed ++ "-gesture")
+    , dialogKeys = KlarApi.keys (seed ++ "-dialog")
     }
 
 
@@ -212,9 +214,6 @@ roomField rooms before after =
 send : Context -> Asked -> String -> Model -> ( Model, Cmd Msg )
 send context asked reason model =
     let
-        ( key, keys ) =
-            Api.takeKey model.keys
-
         why =
             if String.isEmpty (String.trim reason) then
                 []
@@ -223,24 +222,25 @@ send context asked reason model =
                 [ ( "reason", Encode.string reason ) ]
 
         next =
-            { model | keys = keys, busy = True, error = Nothing, refusal = Nothing, asking = Just asked }
+            { model | busy = True, error = Nothing, refusal = Nothing, asking = Just asked }
 
         request toMsg decoder =
-            Api.request
+            Api.write
                 { language = Context.language context.settings
                 , method = asked.method
                 , path = asked.path
-                , key = key
                 , body = Just (Encode.object (why ++ asked.fields))
                 , decoder = decoder
                 , toMsg = toMsg
                 }
+                model.dialogKeys
+                |> Tuple.mapFirst (\keys -> { next | dialogKeys = keys })
     in
     if asked.series then
-        ( next, request GotSeries Api.Timetable.seriesDecoder )
+        request GotSeries Api.Timetable.seriesDecoder
 
     else
-        ( next, request GotLesson Api.Timetable.lessonDecoder )
+        request GotLesson Api.Timetable.lessonDecoder
 
 
 {-| The draft goes (the lesson springs back), the dialog closes, the focus returns to the event.
@@ -286,10 +286,15 @@ beginAdd context opener change model =
 
                 ( dialog, cmd ) =
                     Modal.open opener model.dialog
+
+                ( keys, dialogKeys ) =
+                    KlarApi.newKeys model.keys
             in
             Outcome
                 { model
-                    | adding =
+                    | keys = keys
+                    , dialogKeys = dialogKeys
+                    , adding =
                         Just
                             { date = start.date
                             , startsMin = start.minutes
@@ -501,25 +506,43 @@ update context rooms msg model =
             -- a failed read is asked again when the page is entered again
             quiet { model | periods = Result.withDefault model.periods result, periodsAsked = Result.toMaybe result /= Nothing }
 
-        GotLesson (Ok lesson) ->
+        GotLesson reply ->
             let
-                done =
-                    settle { model | keys = Api.settleKey (Ok ()) model.keys, refusal = Nothing, reason = "" } Cmd.none lesson.id
-            in
-            { done | saved = Just lesson, series = True }
+                ( keys, result ) =
+                    KlarApi.settle reply model.dialogKeys
 
-        GotSeries (Ok answer) ->
+                settled =
+                    { model | dialogKeys = keys }
+            in
+            case result of
+                Ok lesson ->
+                    let
+                        done =
+                            settle { settled | refusal = Nothing, reason = "" } Cmd.none lesson.id
+                    in
+                    { done | saved = Just lesson, series = True }
+
+                Err failure ->
+                    refused context settled failure
+
+        GotSeries reply ->
             let
-                done =
-                    settle { model | keys = Api.settleKey (Ok ()) model.keys, refusal = Nothing, reason = "", notice = Just answer } Cmd.none (askedId model)
+                ( keys, result ) =
+                    KlarApi.settle reply model.dialogKeys
+
+                settled =
+                    { model | dialogKeys = keys }
             in
-            { done | series = True }
+            case result of
+                Ok answer ->
+                    let
+                        done =
+                            settle { settled | refusal = Nothing, reason = "", notice = Just answer } Cmd.none (askedId model)
+                    in
+                    { done | series = True }
 
-        GotLesson (Err failure) ->
-            refused context model failure
-
-        GotSeries (Err failure) ->
-            refused context model failure
+                Err failure ->
+                    refused context settled failure
 
 
 askedId : Model -> Int
@@ -529,7 +552,7 @@ askedId model =
 
 {-| The lesson of the draft with what a refused save says it is now, or the next save would be refused too.
 -}
-rebased : Api.Failure -> Maybe Asked -> Draft -> Draft
+rebased : Remote.Problem -> Maybe Asked -> Draft -> Draft
 rebased failure asked draft =
     let
         lesson =
@@ -549,11 +572,11 @@ rebased failure asked draft =
 {-| The dialog stays open with the reason in it. When the answer is not a clash (somebody else changed the
 lesson, say) the lessons are read again too.
 -}
-refused : Context -> Model -> Api.Failure -> Outcome
+refused : Context -> Model -> Remote.Problem -> Outcome
 refused context model failure =
     let
         settled =
-            { model | keys = Api.settleKey (Err failure) model.keys, busy = False }
+            { model | busy = False }
     in
     case ( Change.clashOf failure, model.asking ) of
         ( Just verdict, Just asked ) ->
@@ -563,14 +586,7 @@ refused context model failure =
             Outcome
                 { settled
                     | draft = Maybe.map (rebased failure model.asking) model.draft
-                    , error =
-                        Just
-                            (if String.isEmpty failure.message then
-                                text (Settings.locale context.settings) "Kunne ikke lagre." "Could not save."
-
-                             else
-                                Api.reason (Settings.locale context.settings) failure
-                            )
+                    , error = Just (Api.reason (Settings.locale context.settings) failure)
                 }
                 Cmd.none
                 Nothing

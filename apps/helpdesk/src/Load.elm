@@ -83,8 +83,15 @@ enter route model0 =
 stays on the screen. Opening it again would ask for its rows once more after every search.
 -}
 addressChanged : Route -> Model -> ( Model, Cmd Msg )
-addressChanged route model =
+addressChanged route before =
     let
+        model =
+            if route == before.route then
+                before
+
+            else
+                { before | opened = before.opened + 1 }
+
         arrived =
             { model | route = route }
     in

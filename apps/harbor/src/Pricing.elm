@@ -4,7 +4,7 @@ module Pricing exposing (Env, Model, Msg, Out(..), enter, init, isDirty, leave, 
 change and the price import (H42).
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Pricing as Source exposing (PriceChange, PriceList)
 import Command
 import Context exposing (Context)
@@ -24,9 +24,9 @@ type alias Model =
 
 
 type Msg
-    = ListReply String (Result Failure PriceList)
+    = ListReply String (Result Remote.Problem PriceList)
     | ListMsg Page.PriceList.Msg
-    | ChangeReply String (Result Failure PriceChange)
+    | ChangeReply String (Result Remote.Problem PriceChange)
     | ChangeMsg Page.PriceChange.Msg
     | ImportMsg Page.ImportPrices.Msg
 
@@ -34,7 +34,7 @@ type Msg
 type Out
     = Stay
     | Open String
-    | SignedOut Failure
+    | SignedOut Remote.Problem
 
 
 type alias Env =
@@ -120,9 +120,9 @@ pageEnv env =
     { scope = env.scope, keySeed = env.ctx.keySeed ++ "-" ++ env.record }
 
 
-signedOut : Failure -> Out
+signedOut : Remote.Problem -> Out
 signedOut failure =
-    if failure.status == 401 then
+    if Api.endsSession failure then
         SignedOut failure
 
     else
@@ -143,7 +143,7 @@ update env msg model =
                             |> (\( page, cmd ) -> ( { model | list = Remote.Loaded list, listPage = page }, Cmd.map ListMsg cmd, Stay ))
 
                     Err failure ->
-                        ( { model | list = Remote.settle model.list (Err (Api.failureProblem failure)) }, Cmd.none, signedOut failure )
+                        ( { model | list = Remote.settle model.list (Err failure) }, Cmd.none, signedOut failure )
 
         ListMsg inner ->
             Page.PriceList.update env.scope inner model.listPage
@@ -160,7 +160,7 @@ update env msg model =
                             |> (\( page, cmd ) -> ( { model | change = Remote.Loaded change, changePage = page }, Cmd.map ChangeMsg cmd, Stay ))
 
                     Err failure ->
-                        ( { model | change = Remote.settle model.change (Err (Api.failureProblem failure)) }, Cmd.none, signedOut failure )
+                        ( { model | change = Remote.settle model.change (Err failure) }, Cmd.none, signedOut failure )
 
         ImportMsg inner ->
             case model.imports of

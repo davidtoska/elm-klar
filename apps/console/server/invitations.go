@@ -227,6 +227,7 @@ func createInvitations(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.Status = 201
+	c.NoReplay() // the links are secrets, of which only the hash is kept: a repeated request is a 409 alreadyDone
 	return map[string]any{"items": items, "seatsLeft": left}, nil
 }
 
@@ -241,6 +242,7 @@ func resendInvitation(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The body is not read: the client puts the number of mails sent in it, so that the next one is another write.
 	if it.Status != "pending" && it.Status != "expired" {
 		return nil, c.Fail(409, "invalidTransition", "Only a pending or expired invitation can be sent again.", "Bare en ventende eller utløpt invitasjon kan sendes på nytt.")
 	}
@@ -274,6 +276,7 @@ func resendInvitation(c *Ctx) (any, error) {
 	if err := c.mail(c.Tenant(), out.Email, "invitation", map[string]string{"tenant": tenantNameOf(c.DB, c.Tenant()), "link": out.AcceptLink}, "invitation", id); err != nil {
 		return nil, err
 	}
+	c.NoReplay() // the link is a secret: a repeated request is a 409 alreadyDone
 	return out, nil
 }
 
@@ -286,6 +289,9 @@ func revokeInvitation(c *Ctx) (any, error) {
 	it, err := c.loadInvitation(id)
 	if err != nil {
 		return nil, err
+	}
+	if it.Status == "revoked" {
+		return c.asItIs(it, nil)
 	}
 	if it.Status != "pending" {
 		return nil, c.Fail(409, "invalidTransition", "Only a pending invitation can be revoked.", "Bare en ventende invitasjon kan trekkes tilbake.")
@@ -309,6 +315,9 @@ func restoreInvitation(c *Ctx) (any, error) {
 	it, err := c.loadInvitation(id)
 	if err != nil {
 		return nil, err
+	}
+	if it.Status == "pending" {
+		return c.asItIs(it, nil)
 	}
 	cannot := c.Fail(409, "cannotRestore", "This invitation can no longer be restored.", "Denne invitasjonen kan ikke lenger gjenopprettes.")
 	var revokedAt sql.NullString

@@ -7,7 +7,6 @@ links to its ledger up to the date. A badge shows "Balanced" when assets equal e
 liabilities. The date and the comparison live in the address.
 -}
 
-import Api
 import Api.Statements exposing (BalanceSheet, Row)
 import Copy.Statements as S
 import Html exposing (Html)
@@ -39,7 +38,7 @@ type alias Model =
 
 
 type Msg
-    = Got Params (Result Api.Failure BalanceSheet)
+    = Got Params (Result Remote.Problem BalanceSheet)
     | DateMsg DatePicker.Msg
     | CompareChosen String
     | TableMsg Table.Msg
@@ -127,7 +126,7 @@ update msg model =
                 ( { model | date = date }, Cmd.map DateMsg cmd, NoEffect )
 
 
-answered : Result Api.Failure BalanceSheet -> Model -> ( Model, Cmd Msg, Effect )
+answered : Result Remote.Problem BalanceSheet -> Model -> ( Model, Cmd Msg, Effect )
 answered result model =
     let
         ( data, effect ) =

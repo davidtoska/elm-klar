@@ -1,7 +1,7 @@
 module Context exposing (Context, Out(..), fromUser, locale)
 
-{-| What every page gets from Main: the settings, the signed-in user, the permission
-check and the seed of the idempotency keys. `Out` is what a page asks Main to do.
+{-| What every page gets from Main: the settings, the signed-in user and the permission check. `Out` is
+what a page asks Main to do.
 -}
 
 import Api.Session as Api
@@ -15,7 +15,6 @@ type alias Context =
     { settings : Settings
     , user : Api.User
     , can : String -> Bool
-    , keySeed : String
     }
 
 
@@ -31,12 +30,11 @@ type Out
     | SessionEnded
 
 
-fromUser : Settings -> String -> Api.User -> Context
-fromUser settings keySeed user =
+fromUser : Settings -> Api.User -> Context
+fromUser settings user =
     { settings = settings
     , user = user
     , can = \permission -> List.member permission user.permissions
-    , keySeed = keySeed
     }
 
 

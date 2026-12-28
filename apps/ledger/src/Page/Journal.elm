@@ -7,7 +7,6 @@ parameter for each filter (`ListFilters.paramsOf`). Saved views are kept on the 
 person; the CSV link is the server's file of everything that matches the filters and the search.
 -}
 
-import Api
 import Api.Journal
 import Context exposing (Context)
 import Copy
@@ -15,7 +14,6 @@ import Copy.Journal as Words
 import Copy.Lists as Lists
 import Html exposing (Html)
 import Json.Decode as Decode
-import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
@@ -26,7 +24,6 @@ import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -34,27 +31,24 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListFilters as ListFilters
 import Page.ListKit as ListKit
+import Page.ListViews as ListViews
 import Route
 import Ui exposing (Effect(..))
-import Url.Builder
 
 
 type alias Model =
     { list : ServerList.State Int Api.Journal.EntryRow
     , asked : Bool
-    , viewsLoad : Remote ()
+    , views : ListViews.Model
     , authors : Remote (List (Select.Option Int))
-    , keys : Api.Keys
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Api.Journal.EntryRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Journal.EntryRow))
-    | GotAuthors (Result Api.Failure (List (Select.Option Int)))
-    | GotViews (Result Api.Failure (List SavedViews.SavedView))
-    | ReloadViews
-    | ViewsStored (Result Api.Failure ())
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Api.Journal.EntryRow))
+    | GotAuthors (Result Remote.Problem (List (Select.Option Int)))
+    | ViewsMsg ListViews.Msg
 
 
 sources : List String
@@ -68,9 +62,8 @@ init : Model
 init =
     { list = (ServerList.init "journal" []).state
     , asked = False
-    , viewsLoad = Remote.NotAsked
+    , views = ListViews.init
     , authors = Remote.NotAsked
-    , keys = Api.initKeys ""
     }
 
 
@@ -101,11 +94,6 @@ numberOk text =
     digits /= "" && String.all Char.isDigit digits
 
 
-params : Model -> List ( String, String )
-params model =
-    ListFilters.paramsOf paramSpecs (ServerList.rule model.list)
-
-
 {-| The fields of the filter bar: what the server can filter on, one `is` condition each.
 -}
 fields : Locale -> Remote (List (Select.Option Int)) -> List (Rule.Field Api.Journal.EntryRow)
@@ -128,16 +116,9 @@ fields locale authors =
 
 {-| The route was entered, or its address changed: put the list where the address says.
 -}
-enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
-enter seed query start =
+enter : Settings.Settings -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter settings seed query model =
     let
-        model =
-            if start.keys.seed == "" then
-                { start | keys = Api.initKeys seed }
-
-            else
-                start
-
         first =
             ServerList.fromQueryString query model.list
 
@@ -161,16 +142,19 @@ enter seed query start =
                 Nothing ->
                     first
 
-        ( withLoads, loads ) =
-            case model.viewsLoad of
+        ( views, viewsCmd ) =
+            ListViews.open viewsSource settings seed model.views
+
+        ( authors, authorsCmd ) =
+            case model.authors of
                 Remote.NotAsked ->
-                    ( { model | viewsLoad = Remote.refresh Remote.NotAsked, authors = Remote.refresh Remote.NotAsked }, Cmd.batch [ loadViews, loadAuthors ] )
+                    ( Remote.Loading, loadAuthors )
 
                 _ ->
-                    ( model, Cmd.none )
+                    ( model.authors, Cmd.none )
 
         ( next, cmd, effect ) =
-            follow withLoads
+            follow { model | views = views, authors = authors }
                 (if List.isEmpty step.requests && not model.asked then
                     ServerList.refresh step.state
 
@@ -178,12 +162,12 @@ enter seed query start =
                     step
                 )
     in
-    ( next, Cmd.batch [ cmd, loads ], effect )
+    ( next, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd, authorsCmd ], effect )
 
 
-loadViews : Cmd Msg
-loadViews =
-    Ui.get "/api/views/journal" (Decode.field "views" (Decode.oneOf [ Decode.list SavedViews.decoder, Decode.null [] ])) GotViews
+viewsSource : ListViews.Source
+viewsSource =
+    { list = "journal", builtIn = \_ -> [] }
 
 
 loadAuthors : Cmd Msg
@@ -195,24 +179,6 @@ loadAuthors =
             )
         )
         GotAuthors
-
-
-storeViews : List SavedViews.SavedView -> Model -> ( Model, Cmd Msg )
-storeViews views model =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    ( { model | keys = keys }
-    , Api.request
-        { method = "PUT"
-        , path = "/api/views/journal"
-        , key = key
-        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode views ) ])
-        , decoder = Decode.succeed ()
-        , toMsg = ViewsStored
-        }
-    )
 
 
 update : Settings.Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -229,32 +195,22 @@ update _ msg model =
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
 
-        GotViews result ->
-            case result of
-                Ok views ->
-                    follow { model | viewsLoad = Remote.Loaded () } (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update viewsSource inner model.list model.views
 
-                Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
+                ( next, cmd, effect ) =
+                    follow { model | views = answer.views } answer.step
+            in
+            ( next
+            , Cmd.batch [ cmd, Cmd.map ViewsMsg answer.cmd ]
+            , if answer.ended then
+                Unauthorized
 
-                    else
-                        ( { model | viewsLoad = Remote.settle model.viewsLoad (Err (Api.toProblem failure)) }, Cmd.none, NoEffect )
-
-        ReloadViews ->
-            ( { model | viewsLoad = Remote.refresh model.viewsLoad }, loadViews, NoEffect )
-
-        ViewsStored result ->
-            case result of
-                Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
-
-                    else
-                        ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
-
-                Ok _ ->
-                    ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+              else
+                effect
+            )
 
         GotAuthors result ->
             let
@@ -265,15 +221,10 @@ update _ msg model =
 
 
 follow : Model -> ServerList.Step Int Api.Journal.EntryRow -> ( Model, Cmd Msg, Effect )
-follow start step =
+follow model step =
     let
-        ( model, storeCmd ) =
-            case step.save of
-                Just views ->
-                    storeViews views start
-
-                Nothing ->
-                    ( start, Cmd.none )
+        ( views, viewsCmd ) =
+            ListViews.keep viewsSource step.save model.views
 
         ( state, cmd, effect ) =
             ListKit.followRule
@@ -288,9 +239,10 @@ follow start step =
     in
     ( { model
         | list = state
+        , views = views
         , asked = model.asked || not (List.isEmpty step.requests)
       }
-    , Cmd.batch [ cmd, storeCmd ]
+    , Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ]
     , effect
     )
 
@@ -299,35 +251,7 @@ follow start step =
 -}
 exportUrl : Model -> String
 exportUrl model =
-    let
-        query =
-            ServerList.query model.list
-
-        sort =
-            case query.sort of
-                ( column, direction ) :: _ ->
-                    [ Url.Builder.string "sort" (Table.columnName column)
-                    , Url.Builder.string "dir"
-                        (if direction == Table.Descending then
-                            "desc"
-
-                         else
-                            "asc"
-                        )
-                    ]
-
-                [] ->
-                    []
-
-        search =
-            if String.isEmpty (String.trim query.search) then
-                []
-
-            else
-                [ Url.Builder.string "q" (String.trim query.search) ]
-    in
-    Url.Builder.absolute [ "api", "journal", "export.csv" ]
-        (sort ++ search ++ List.map (\( name, value ) -> Url.Builder.string name value) (params model))
+    ListKit.exportUrl "journal" (ListFilters.paramsOf paramSpecs (ServerList.rule model.list)) model.list
 
 
 columns : Settings.Settings -> Locale -> List (Table.Column Api.Journal.EntryRow Msg)
@@ -369,13 +293,7 @@ view context model =
         }
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-                [ ServerList.viewSavedViews ListMsg
-                    [ SavedViews.label (Words.views locale)
-                    , SavedViews.remote model.viewsLoad
-                    , SavedViews.onRetry ReloadViews
-                    , SavedViews.settings settings
-                    ]
-                    model.list
+                [ ListViews.view { label = Words.views, list = ListMsg, views = ViewsMsg } settings model.views model.list
                 , Layout.spacer
                 , Button.view
                     [ Button.secondary

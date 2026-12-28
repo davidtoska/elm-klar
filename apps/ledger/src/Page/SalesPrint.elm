@@ -5,7 +5,6 @@ account (`/print/statement/:customerId?from=&to=`). Like the printed invoice the
 are always light and speak the language of the customer.
 -}
 
-import Api
 import Api.Customers
 import Api.Invoices
 import Api.Reminders exposing (Letter)
@@ -34,10 +33,10 @@ type Model
 
 
 type Msg
-    = GotLetter (Result Api.Failure Letter)
-    | GotCustomer (Result Api.Failure Api.Customers.Detail)
-    | GotCompany (Result Api.Failure Api.Invoices.Company)
-    | GotStatement (Result Api.Failure Api.Customers.Statement)
+    = GotLetter (Result Remote.Problem Letter)
+    | GotCustomer (Result Remote.Problem Api.Customers.Detail)
+    | GotCompany (Result Remote.Problem Api.Invoices.Company)
+    | GotStatement (Result Remote.Problem Api.Customers.Statement)
     | PrintClicked
     | Reload
 

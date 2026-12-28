@@ -26,7 +26,7 @@ and the screen is in `Page.Issue.View`.
 
 -}
 
-import Api exposing (Failure, IssueDetail)
+import Api exposing (IssueDetail)
 import Api.Issues
 import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
@@ -35,6 +35,7 @@ import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
+import Klar.Api as KlarApi
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
@@ -55,9 +56,9 @@ import Page.Issue.Files as Files
 import Page.Issue.Override as Override
 import Page.Issue.Relations as Relations
 import Page.Issue.Scope as Scope
-import Page.Issue.Send exposing (addCmd, loadActivity, nextKey, selectStep, send, withDetail)
+import Page.Issue.Send exposing (addCmd, answered, loadActivity, selectStep, send, withDetail)
 import Page.Issue.Settle as Settle
-import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
+import Page.Issue.Sync exposing (endedBy, statusChange, syncControls)
 import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
 import Page.Issue.View as View
 import Route
@@ -74,15 +75,14 @@ type alias Msg =
 
 
 init : Context -> String -> ( Model, Cmd Msg )
-init _ issueKey =
+init ctx issueKey =
     ( { issueKey = issueKey
       , generation = 1
-      , sequence = 0
+      , keys = KlarApi.keys (ctx.keySeed ++ "issue")
       , detail = Remote.Loading
       , comments = Remote.NotAsked
       , activity = Remote.NotAsked
       , thread = Thread.init "issue-thread"
-      , commentKey = Nothing
       , commentProblem = Nothing
       , commentBusy = False
       , commentsMore = False
@@ -122,7 +122,7 @@ init _ issueKey =
       , conflict = Nothing
       , conflictModal = Modal.init "issue-conflict"
       , toasts = Toast.init "issue-toasts"
-      , files = Files.init
+      , files = Files.init (ctx.keySeed ++ "files")
       }
     , Cmd.batch
         [ Api.Issues.detailByKey issueKey (DetailReply 1)
@@ -292,8 +292,8 @@ update ctx msg model =
                             |> addCmd scopeCmd
                             |> withNone
 
-                    Err failure ->
-                        ( { model | detail = Remote.settle model.detail (problem result) }, Cmd.none, endedBy failure )
+                    Err problem ->
+                        ( { model | detail = Remote.settle model.detail (Err problem) }, Cmd.none, endedBy problem )
 
         PeopleReply (Ok people) ->
             ( { model | people = people }, Cmd.none, [] )
@@ -306,19 +306,19 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | comments = Remote.settle model.comments (problem result) }, Cmd.none, [] )
+                ( { model | comments = Remote.settle model.comments result }, Cmd.none, [] )
 
         ActivityReply generation result ->
             if generation /= model.generation then
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | activity = Remote.settle model.activity (problem result) }, Cmd.none, [] )
+                ( { model | activity = Remote.settle model.activity result }, Cmd.none, [] )
 
         FilesMsg inner ->
             let
                 ( files, cmd, outs ) =
-                    Files.update ctx inner model.files
+                    Files.update inner model.files
             in
             ( { model | files = files }, Cmd.map FilesMsg cmd, outs )
 
@@ -434,7 +434,7 @@ update ctx msg model =
             in
             case ( starts, InlineEdit.pending next ) of
                 ( True, Just text ) ->
-                    send ctx { field = "title", value = E.string text, text = text } moved
+                    send { field = "title", value = E.string text, text = text } moved
                         |> addCmd (Cmd.map TitleMsg cmd)
                         |> withNone
 
@@ -454,7 +454,7 @@ update ctx msg model =
             in
             case ( starts, InlineEdit.pending next ) of
                 ( True, Just text ) ->
-                    send ctx { field = "dueDate", value = E.string text, text = text } moved
+                    send { field = "dueDate", value = E.string text, text = text } moved
                         |> addCmd (Cmd.map DueMsg cmd)
                         |> withNone
 
@@ -464,7 +464,7 @@ update ctx msg model =
         StatusMsg inner ->
             withDetail model
                 (\d ->
-                    selectStep StatusMsg inner model.status (\s -> { model | status = s }) (Maybe.andThen (statusChange d)) ctx model
+                    selectStep StatusMsg inner model.status (\s -> { model | status = s }) (Maybe.andThen (statusChange d))
                 )
                 |> withNone
 
@@ -473,7 +473,7 @@ update ctx msg model =
                 (\d ->
                     case statusChange d key of
                         Just change ->
-                            send ctx change { model | status = Select.setValue (Just key) model.status }
+                            send change { model | status = Select.setValue (Just key) model.status }
 
                         Nothing ->
                             ( model, Cmd.none )
@@ -487,7 +487,7 @@ update ctx msg model =
                         ( model, Cmd.none )
 
                     else
-                        send ctx
+                        send
                             { field = "assigneeId"
                             , value = E.int id
                             , text = List.filter (\u -> u.id == id) model.people |> List.head |> Maybe.map .name |> Maybe.withDefault ""
@@ -512,8 +512,6 @@ update ctx msg model =
                                     Just { field = "priority", value = E.string p, text = p }
                             )
                         )
-                        ctx
-                        model
                 )
                 |> withNone
 
@@ -535,8 +533,6 @@ update ctx msg model =
                                     , text = chosen |> Maybe.andThen (\id -> List.filter (\u -> u.id == id) model.people |> List.head) |> Maybe.map .name |> Maybe.withDefault ""
                                     }
                         )
-                        ctx
-                        model
                 )
                 |> withNone
 
@@ -558,40 +554,35 @@ update ctx msg model =
                                     , text = Maybe.map String.fromInt chosen |> Maybe.withDefault ""
                                     }
                         )
-                        ctx
-                        model
                 )
                 |> withNone
 
         ReleaseMsg _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         ReleasesReply _ _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         SprintMsg _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         ParentMsg _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         LabelsMsg _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         SprintsReply _ _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         EpicsReply _ _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
         LabelsReply _ _ ->
-            Scope.update ctx msg model |> withNone
+            Scope.update msg model |> withNone
 
-        Saved generation change (Ok ( detail, _ )) ->
-            Settle.saved ctx generation change detail model
-
-        Saved generation change (Err failure) ->
-            Settle.failed ctx generation change failure model
+        Saved generation change reply ->
+            answered reply model (\( detail, _ ) -> Settle.saved ctx generation change detail) (Settle.failed ctx generation change)
 
         Conflicted generation change current ->
             Settle.conflicted ctx generation change current model
@@ -599,7 +590,7 @@ update ctx msg model =
         Retry field ->
             case Dict.get field model.changes of
                 Just change ->
-                    send ctx change model |> withNone
+                    send change model |> withNone
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -639,7 +630,7 @@ update ctx msg model =
                         text =
                             MarkdownEditor.value editor
                     in
-                    send ctx { field = "description", value = E.string text, text = text } model |> withNone
+                    send { field = "description", value = E.string text, text = text } model |> withNone
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -661,7 +652,7 @@ update ctx msg model =
                         ( modal, cmd ) =
                             Modal.close model.conflictModal
                     in
-                    send ctx change { model | conflict = Nothing, conflictModal = modal }
+                    send change { model | conflict = Nothing, conflictModal = modal }
                         |> addCmd (Cmd.map ConflictModalMsg cmd)
                         |> withNone
 
@@ -690,49 +681,48 @@ update ctx msg model =
                     let
                         watching =
                             List.any (\p -> p.id == ctx.me) d.watchers
-
-                        ( key, keyed ) =
-                            nextKey ctx model
                     in
-                    ( keyed, Api.Issues.watch d.issue.id (not watching) key (Watched model.generation) )
+                    Api.Issues.watch d.issue.id (not watching) (Watched model.generation) model
                 )
                 |> withNone
 
-        Watched generation (Ok ( detail, _ )) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+        Watched generation reply ->
+            answered reply
+                model
+                (\( detail, _ ) settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-            else
-                ( { model | detail = Remote.settle model.detail (Ok detail) }, Cmd.none, [] )
-
-        Watched _ (Err failure) ->
-            ( model, Cmd.none, endedBy failure )
+                    else
+                        ( { settled | detail = Remote.settle settled.detail (Ok detail) }, Cmd.none, [] )
+                )
+                (\problem settled -> ( settled, Cmd.none, endedBy problem ))
 
         UndoLast ->
             case ( Remote.toMaybe model.detail, Remote.toMaybe model.activity |> Maybe.andThen (\p -> List.filter (\a -> a.kind == "changed") p.items |> List.head) ) of
                 ( Just d, Just row ) ->
-                    let
-                        ( key, keyed ) =
-                            nextKey ctx model
-                    in
-                    ( keyed, Api.Issues.undo d.issue.id row.id key (Undone model.generation), [] )
+                    Api.Issues.undo d.issue.id row.id (Undone model.generation) model |> withNone
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Undone generation (Ok ( detail, _ )) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+        Undone generation reply ->
+            answered reply
+                model
+                (\( detail, _ ) settled ->
+                    if generation /= settled.generation then
+                        ( settled, Cmd.none, [] )
 
-            else
-                loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) }) |> withNone
-
-        Undone _ (Err failure) ->
-            let
-                ( toasts, cmd ) =
-                    Toast.push [ Toast.tone Theme.Warning, Toast.message (IP.undoFailed (Settings.locale ctx.settings)), Toast.settings ctx.settings ] model.toasts
-            in
-            ( { model | toasts = toasts }, Cmd.map ToastMsg cmd, endedBy failure )
+                    else
+                        loadActivity (syncControls detail { settled | detail = Remote.settle settled.detail (Ok detail) }) |> withNone
+                )
+                (\problem settled ->
+                    let
+                        ( toasts, cmd ) =
+                            Toast.push [ Toast.tone Theme.Warning, Toast.message (IP.undoFailed (Settings.locale ctx.settings)), Toast.settings ctx.settings ] settled.toasts
+                    in
+                    ( { settled | toasts = toasts }, Cmd.map ToastMsg cmd, endedBy problem )
+                )
 
         ToastMsg inner ->
             let

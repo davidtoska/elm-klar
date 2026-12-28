@@ -53,7 +53,7 @@ Findings:
 
 ## Verification
 
-The app now has 108 scenario cards on 19 pages, covering 151 exposed modules. Helpers and icon modules are used by shared scenarios; they are not claimed as 151 separate UI components. `coverage.json` separates implementation, browser rendering and interaction checks. An import alone does not establish an interaction test.
+The app now has 108 scenario cards on 19 pages, covering 158 exposed modules (all but `Klar.Api`, which the full applications use). Helpers and icon modules are used by shared scenarios; they are not claimed as 158 separate UI components. `coverage.json` separates implementation, browser rendering and interaction checks. An import alone does not establish an interaction test.
 
 The verification command builds optimized Elm, checks that every Klar import is exposed and that app code contains no CSS/private imports/custom focus code, runs Go integration tests, and launches a separate Go server with a fresh SQLite database for browser tests. The main development database is not used by this command.
 
@@ -72,5 +72,5 @@ The public documentation was sufficient to compile every scenario without openin
 - `npm run verify`: passed (optimized Elm build, exposed-module and formatting checks, Go tests and isolated browser suite).
 - 9 Go integration tests passed, including persistence across reopening SQLite, server filtering/paging/sorting, validation, byte-exact upload/download, comments/audit history, streamed chat and retry without duplicate user messages.
 - 46 browser checks passed. All 19 pages rendered at desktop and 1024 px; no unexpected console errors, uncaught page errors, duplicate IDs or missing ARIA targets were found in the checked states.
-- All 151 modules are represented in running scenarios; 44 modules have an explicit interaction check recorded in `coverage.json`. The remaining entries have rendering/integration coverage, not exhaustive interaction coverage.
+- All 158 listed modules are represented in running scenarios; 44 modules have an explicit interaction check recorded in `coverage.json`. The remaining entries have rendering/integration coverage, not exhaustive interaction coverage.
 - Only application files under `apps/kitchen-sink/` were written. Other repository changes visible during this run were left untouched. No commit, tag, push or publication was performed.

@@ -108,7 +108,7 @@ X13 adds the metric explorer (`/explore`) and the dashboards (`/dashboards`, `/d
 
 X15 adds the editors of screen 24: `/oncall/schedules/new` and `/oncall/schedules/:id/edit` (layers as rows: first day, handoff, repeat, people and their order, a daily window), and `/oncall/policies/new` and `/oncall/policies/:id/edit` (levels as rows). The routes behind them are from S15. `src/Rotation.elm` decides which repeats are rotations and counts the handoffs of the preview as the server does. Tests: `oncall_edit_test.go` (2), `tests/RotationTest.elm` (13), `tests/OnCallFormsTest.elm` (9), browser file `browser-rotation.test.mjs` (4: a rotation against the server's shifts, a gap, a policy with a conflict, roles). `Pages.elm` is split: types in `Pages/Model.elm`, drawing in `Pages/View.elm`.
 
-It also repairs a fault in every page that writes: the pages counted their Idempotency-Keys from 0 each time they were opened, so a second save from the same kind of page without a reload was refused ("Use a new key"). `Main.context` now gives each opened page its own prefix.
+It also repairs a fault in every page that writes: the pages counted their Idempotency-Keys from 0 each time they were opened, so a second save from the same kind of page without a reload was refused ("Use a new key"). `Main.context` now gives each opened page its own prefix. Since 27 December the keys themselves are kept by `Klar.Api.Keys` (see "Klar.Api and klar-go").
 
 ## Slice X9 (24 Dec 2026)
 
@@ -139,11 +139,11 @@ cases named `QA <id>` in the browser files.
 
 S20 (B25) brings on-call to the client: `/oncall` (cards per schedule with who is on call now and next, the escalation policies as steppers, My shifts with the `.ics` link and a calendar) and `/oncall/schedules/:id` (a TimeGrid week with a column per layer, Overrides and Final, or a month of Final; gaps as red events and an alert; New override; an override moved or resized in the grid, also with the grid's keys, is saved at once; a click or Enter opens one, to change it or to delete it after a question). `Shifts.toEvents` cuts a week-long shift into a morning, whole days and a morning on the zone's clock (elm-test across 25 October). Tests: `tests/ShiftsTest.elm` (6), browser file `browser-oncall.test.mjs` (5: J8, grid keys, opening and deleting, gaps and month, today first).
 
-S19 (B23) adds declaring and being paged: the wizard at `/incidents/new` (three steps, the review lists who will be paged now, two fast presses declare one incident) with a Declare button on the incidents list; the shell's paging banner with Acknowledge and the `(1) Paged` title prefix; the bell with the unread count opening the notification inbox; the overview's "For you" row, open incidents and on call now; the incident's Actions menu (Escalate now `e`, Add responder `+`, Change severity, Assign commander) and Roll back on the Suspect deploy card. Tests: browser file `browser-paging.test.mjs` (6: J6, banner acknowledge, J7, declare, bell, For you and viewer).
+S19 (B23) adds declaring and being paged: the wizard at `/incidents/new` (three steps, the review lists who will be paged now, two fast presses declare one incident) with a Declare button on the incidents list; the shell's paging banner with Acknowledge and the `(1) Paged` title prefix; the bell with the unread count opening the notification inbox; the overview's "For you" row, open incidents and on call now; the incident's Actions menu (Escalate now `e`, Add responder `+`, Change severity, Assign commander) and Roll back on the Suspect deploy card. Tests: browser file `browser-paging.test.mjs` (6: J6, banner acknowledge, J7, declare, bell, For you and viewer). The inbox is klar-go's since 27 December: `/overview/me` is what is polled, and the inbox is asked for when it shows something else than the poll says.
 
 S14 (B23) adds the rule editor at `/alert-rules/new` (also `?from=<id>` to duplicate) and `/alert-rules/:id/edit`: both rule builders inside one form, a preview panel that asks the server once the rule has been still for 600 ms (services in scope, matching now, firings per hour over the last 24 hours), save with the version and the conflict resolver, Edit and Duplicate on the rule page, New rule on the list. The preview waits while any condition is unfinished. Tests: elm-test 92, browser file `browser-rules.test.mjs` (4: J3, operator whitelist, scope refusal at the builder, duplicate and edit); `/alert-rules/new` is in the C9, C10 and C14 sweeps.
 
-S18 adds the incidents list at `/incidents` (filters, server-kept saved views with two locked shared ones, bulk acknowledge and resolve with a confirm over all matching rows, CSV), the incident page at `/incidents/:number` (state machine, keys `a` `m` `r` `n`, notes, timeline with Load more, side cards, error-rate chart, window links) and the print document `/print/incident/:number`. Tests: elm-test 82, browser file `browser-incidents.test.mjs` (9: J5, a refused second acknowledge, load more, saved views, bulk picked, bulk matching, window links, print under print media, viewer). Not built yet: Declare (S19), the incident menu and Roll back (S19), public updates (S21).
+S18 adds the incidents list at `/incidents` (filters, server-kept saved views beside two locked shared ones, bulk acknowledge and resolve with a confirm over all matching rows, CSV), the incident page at `/incidents/:number` (state machine, keys `a` `m` `r` `n`, notes, timeline with Load more, side cards, error-rate chart, window links) and the print document `/print/incident/:number`. Tests: elm-test 82, browser file `browser-incidents.test.mjs` (9: J5, a refused second acknowledge, load more, saved views, bulk picked, bulk matching, window links, print under print media, viewer). Not built yet: Declare (S19), the incident menu and Roll back (S19), public updates (S21).
 
 ## Earlier status (slice S8, 15 Dec 2026)
 
@@ -192,6 +192,10 @@ npm start        # builds the Elm client, then: go run ./server --demo --simulat
 Open **http://127.0.0.1:8806**. The database is `data/pulse.sqlite`, seeded when empty and
 never reset. The last start line is `Pulse ready at http://127.0.0.1:<port>`.
 
+**Before the first start on a database from before 27 December 2026, stop the server and copy the file** (`data/pulse.sqlite`, and the
+`-wal` and `-shm` files beside it when they are there). Migration 15 moves the preferences, the saved views and the notifications into
+klar-go's tables and drops the application's own; an older build cannot open the file afterwards.
+
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--port` | `8806` | `0` picks a free port and prints it |
@@ -211,7 +215,7 @@ npm run build                              # elm make --optimize
 ```
 
 The Go tests seed one small database per test process (`harness_test.go`) and copy it per
-test. `npm run test:elm` runs elm-test, `npm run test:browser` the 24 browser files one after the
+test. `npm run test:elm` runs elm-test, `npm run test:browser` the 25 browser files one after the
 other (about 15 minutes); one file alone: `node --test scripts/browser-roles.test.mjs`.
 `PULSE_FULL=1 go test ./server -run TestFullSeed -v` measures the full seed.
 `PULSE_CHECK_DB=<file> go test ./server -run TestInvariantsOfDatabase -v` checks a database the
@@ -236,7 +240,7 @@ All on the sign-in page with `--demo`. Synthetic people; the passwords are demo 
 | --- | --- | --- |
 | Users (the six demo users among them; `System` and Henrik Dahl deactivated) | 16 | 64 |
 | Teams | 6 | 6 |
-| Shared locked saved views | 2 per list (`incidents`, `logs`, `deploys`) | same |
+| Shared locked saved views | none in the database: 2 per list (`incidents`, `logs`, `deploys`) are in `src/SharedViews.elm` | same |
 
 ## Seed (area `catalogue`)
 
@@ -272,7 +276,9 @@ The seed runs the evaluator minute by minute over the replayed span, so with the
 | `POST /api/session`; `GET`, `DELETE /api/session` | nothing; signed in |
 | `PUT /api/preferences`, `PUT /api/profile` | signed in (writes need `Idempotency-Key`) |
 | `GET /api/demo-users`, `POST /api/demo-session` | `--demo` only |
-| `GET`, `PUT /api/saved-views/{list}` | signed in |
+| `GET`, `PUT /api/saved-views/{list}` (`{"views":[...],"default":key}`; `views` is `null` before the first save) | signed in |
+| `GET /api/notifications`, `POST /api/notifications/read`, `/notifications/dismiss` (`{"ids":[...]}`; each answers the inbox) | signed in, the person's own |
+| `GET /api/overview/me`, `GET /api/changes?since=`: both also say `unread` (`unreadNotifications` in the first) and `newestNotification` | signed in |
 | `GET /api/users`, `GET /api/teams` | `service.read` (`/users` without `active=1`: `user.admin`) |
 | `GET /api/audit` | `audit.read` |
 | `GET /api/reports/reliability`, `/reports/alerts` and their `/export.csv` (`from`, `to`) | `report.read` (alerts also `alert.read`) |
@@ -343,6 +349,30 @@ user. Push, SMS and phone are rows in the incident's timeline; no message leaves
 Runbook addresses end in `.example` and lead nowhere. What is not simulated: alert rules are evaluated on the stored points,
 incidents, escalation, on-call, SLOs, uptime and reports are worked out from the rows in the database.
 
+## Klar.Api and klar-go (27 December 2026)
+
+What every application wrote for itself is the library's now. In the client `Klar.Api` makes every request, reads every answer into a
+`Remote.Problem` and keeps the `Idempotency-Key`s; `src/Transport.elm` is the one module that sends, and `src/Api.elm` holds the paths, the
+session and the sentence for a problem. A page has a field `keys`, sends with `Api.send` and hears its own save with `Klar.Api.settle`, so a save
+that is pressed again after a lost answer has the same key and is done once. The preferences and the sign-out have the keys of `Main`, and the
+Undo of a toast has a key of its own. A change that can be wanted again later in the same words (acknowledge, opened again, acknowledge) also
+says what the person saw (`Api.seen`), so that it is not taken for the first. A change that pages somebody (Escalate now, Add responder) says what was
+seen when the wish began, not at each press, since the page has read the incident again by the retry. A star and a settled comment, which are harmless to do twice, take a new key for each press
+(`Api.sendAnew`), and so does a dialog that is opened again (every step of a page has a new `keySeed`); what remains is in FINDINGS. Tests: `server/seen_test.go`,
+`tests/SeenTest.elm`, `tests/PagedOnceTest.elm`, an Undo in `browser-inbox.test.mjs`, and the last case of `browser-paging.test.mjs`.
+
+On the server klar-go keeps and serves the preferences, the saved views and the notifications (`klar_preferences`, `klar_saved_views`,
+`klar_notifications`; migration 15 moves what was there).
+
+- **Saved views** (`Page/ListViews.elm`): each person has a list of their own. The views everybody has are constants of the client
+  (`src/SharedViews.elm`), with a key that is the same in both languages; one can be made the default. Nothing is saved before the views have
+  come, and a save that failed is told beside the menu with Try again.
+- **Notifications** (`src/Paging.elm`, `src/Copy/Notices.elm`): the server stores a code and its values, and the client words them in the language
+  the screen shows. A notice from before the migration keeps the sentence it was written with.
+- **Two people in one window** (`Main.From`): somebody else who signs in gets nothing of the one before, also not an answer that was on its way.
+  The mark counts the sign-ins too, so a late 401 does not end the next session of the same person.
+  Browser file `browser-session.test.mjs`.
+
 ## Against the bar
 
 Measured on 24 December 2026 on the code of slice Z2, on a machine with other builds running.
@@ -350,21 +380,21 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Measure | Bar | Now | Met |
 | --- | --- | --- | --- |
 | Routed screens | 32, 54 with every optional slice | 53 addresses in `src/Route.elm`, with not found; No access is drawn on the address that was asked for | yes |
-| Elm | 14 500 lines | 41 200 in 134 modules | yes |
-| Go without seeds; Go tests | 9 500; 4 000 lines | 16 700; 7 450 | yes |
+| Elm | 14 500 lines | 44 800 in 146 modules (27 Dec) | yes |
+| Go without seeds; Go tests | 9 500; 4 000 lines | 17 100; 8 850 | yes |
 | Full seed | 1 000 000 log lines, 806 000 points, 75 s, 300 MB | same counts; first start 51 to 77 s; 135 MB | on a quiet machine |
 | Incidents and audit in the full seed | 620; 30 000 | 545; 13 462 | **no**: 545 is what the episodes give; the audit rows of the history were cut (X2) |
 | Small seed | 600 log lines, under 1 s | 600 | yes |
 | Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
-| Go test functions; coverage | 140; 70 % | 227 (26 Dec); 80.4 % (25 Dec) | yes |
+| Go test functions; coverage | 140; 70 % | 235 (27 Dec); 80.4 % (25 Dec) | yes |
 | `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
-| elm-test | 40 | 200 (26 Dec) | yes |
-| Browser cases | 35, each file under 4 min | 156 in 24 files (26 Dec); the longest 2 min 44 s (roles) | yes |
+| elm-test | 40 | 225 (27 Dec) | yes |
+| Browser cases | 35, each file under 4 min | 160 in 25 files (27 Dec); the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
-| `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |
+| `main.js` | 3.5 MB | 7.4 MB, 1.2 MB with gzip | **no**: `elm make --optimize` without a minifier |
 | klar-lint | 0 and 0 | ok; no `klar-lint: verified` exceptions in the code | yes |
-| Largest Elm module; Go file | 800; 600 | `Page/StatusEditor.elm` 799; `evaluate.go` 600 | yes |
+| Largest Elm module; Go file | 800; 600 | `Page/Incident.elm` 799; `evaluate.go` 600 | yes |
 | 30 minutes of `--simulate` | the invariants of `TestThreeHundredSteps` hold; one incident opened, one resolved | hold on the full seed; 2 opened, 1 resolved; 2 971 log lines | yes |
 | Demo | the eleven steps | built; steps 1 to 7 and 11 were gone through on the full seed with the real clock; 8, 9 and the override of 10 are covered by the browser files (J9, J11, J8) | yes, step 8 as Emma Nygård |
 

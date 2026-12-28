@@ -9,11 +9,11 @@ const read = () => {
     return null;
   }
 };
-const browserLanguage = (navigator.language || 'en').toLowerCase();
 const app = Elm.Main.init({
   flags: {
-    seed: crypto.randomUUID(),
-    language: browserLanguage.startsWith('nb') || browserLanguage.startsWith('no') ? 'nb' : 'en',
+    // over plain http on another name than localhost there is no randomUUID
+    seed: window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2),
+    language: navigator.language || 'en',
     preferences: read(),
   },
 });

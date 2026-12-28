@@ -4,17 +4,17 @@ module Page.Org.State exposing (Mode(..), Model, Msg(..))
 update can each live in their own module.
 -}
 
-import Api exposing (Failure)
 import Api.Employee exposing (EmployeeOption, Report)
 import Api.Org as Org exposing (Dept, DeptDetail, Member, Planned)
 import Dict exposing (Dict)
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
 import Klar.Modal as Modal
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Splitter as Splitter
 import Klar.Table as Table
@@ -58,16 +58,17 @@ type alias Model =
     , moveSelect : TreeSelect.State TreeSelect.Single Int
     , moving : Bool
     , confirm : ConfirmDialog.State
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
+    , formKeys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotTree (Result Failure Org.Tree)
-    | GotPlanned (Result Failure (List Planned))
-    | GotReports Int (Result Failure (List Report))
-    | GotDetail Int (Result Failure DeptDetail)
-    | GotMembers Int (Result Failure (List Member))
+    = GotTree (Result Remote.Problem Org.Tree)
+    | GotPlanned (Result Remote.Problem (List Planned))
+    | GotReports Int (Result Remote.Problem (List Report))
+    | GotDetail Int (Result Remote.Problem DeptDetail)
+    | GotMembers Int (Result Remote.Problem (List Member))
     | TreeMsg Tree.Msg
     | RetryChildren NodeId
     | SplitMsg Splitter.Msg
@@ -82,19 +83,19 @@ type Msg
     | OpenEdit
     | FormModalMsg Modal.Msg
     | FormMsg Form.Msg
-    | GotOptions Which String (Result Failure (List EmployeeOption))
+    | GotOptions Which String (Result Remote.Problem (List EmployeeOption))
     | Save
-    | Replied Submission.Ticket (Result Failure Dept)
+    | Replied Submission.Ticket (KlarApi.Reply Dept)
     | FormDiscardMsg Discard.Msg
     | OpenMove
     | MoveModalMsg Modal.Msg
     | MoveSelectMsg (TreeSelect.Msg Int)
     | DoMove
-    | Moved (Result Failure Dept)
+    | Moved (KlarApi.Reply Dept)
     | CancelMove
     | AskClose
     | ConfirmMsg ConfirmDialog.Msg
     | CancelClose
     | DoClose
-    | Closed (Result Failure ())
+    | Closed (KlarApi.Reply ())
     | NoOp

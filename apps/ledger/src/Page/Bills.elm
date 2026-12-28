@@ -1,4 +1,4 @@
-module Page.Bills exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.Bills exposing (Model, Msg, enter, fixedViews, init, overlays, reworded, update, view)
 
 {-| The bills (screen 34): four tiles, a `ServerList` with search, sort and page in the address, the
 filters status, awaiting and due (`?status=submitted`, `?approver=me`, `?due=week`), three fixed views
@@ -6,7 +6,6 @@ beside the person's own (`?view=Awaiting my approval`), and "Approve selected" f
 approve. A bulk approval is answered per bill: the refused ones are named with their reason.
 -}
 
-import Api
 import Api.Bills exposing (Bill)
 import Context exposing (Context)
 import Copy
@@ -15,9 +14,9 @@ import Copy.Customers as Words
 import Copy.Lists as Lists
 import Copy.PaymentRuns as P
 import Html exposing (Html)
-import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -38,7 +37,9 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListFilters as ListFilters
 import Page.ListKit as ListKit
+import Page.ListViews as ListViews
 import Route
+import Transport
 import Ui exposing (Effect(..))
 import Url.Builder
 
@@ -46,12 +47,13 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int Bill
     , asked : Bool
-    , viewsLoad : Remote ()
+    , views : ListViews.Model
     , summary : Remote Api.Bills.Summary
     , confirm : ConfirmDialog.State
     , pending : Maybe Pending
     , outcome : Maybe Api.Bills.BulkSummary
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , openings : KlarApi.Keys
     }
 
 
@@ -65,17 +67,15 @@ type alias Pending =
 
 type Msg
     = ListMsg (ServerList.Msg Bill)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Bill))
-    | GotViews (Result Api.Failure (List SavedViews.SavedView))
-    | ReloadViews
-    | ViewsStored (Result Api.Failure ())
-    | GotSummary (Result Api.Failure Api.Bills.Summary)
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Bill))
+    | ViewsMsg ListViews.Msg
+    | GotSummary (Result Remote.Problem Api.Bills.Summary)
     | ReloadSummary
     | AskBulk
     | ConfirmBulk
     | CancelBulk
     | ConfirmMsg ConfirmDialog.Msg
-    | Bulked (Result Api.Failure Api.Bills.BulkSummary)
+    | Bulked (KlarApi.Reply Api.Bills.BulkSummary)
     | DismissOutcome
 
 
@@ -83,12 +83,13 @@ init : Model
 init =
     { list = (ServerList.init "bills" []).state
     , asked = False
-    , viewsLoad = Remote.NotAsked
+    , views = ListViews.init
     , summary = Remote.NotAsked |> Remote.refresh
     , confirm = ConfirmDialog.init "bill-bulk-dialog"
     , pending = Nothing
     , outcome = Nothing
-    , keys = Api.initKeys ""
+    , keys = KlarApi.keys ""
+    , openings = KlarApi.keys ""
     }
 
 
@@ -105,23 +106,24 @@ paramSpecs =
     ]
 
 
-{-| The views everybody has. They are not stored: the person's own come after them.
+viewsSource : ListViews.Source
+viewsSource =
+    { list = "bills", builtIn = fixedViews }
+
+
+{-| The views everybody has. They are not stored: the person's own come after them. The key says which
+one is the person's default, whatever the language calls it.
 -}
 fixedViews : Locale -> List SavedViews.SavedView
 fixedViews locale =
     let
-        fixed name rule =
-            SavedViews.savedView name rule |> SavedViews.asLocked
+        fixed key name rule =
+            SavedViews.savedView name rule |> SavedViews.withKey key |> SavedViews.asLocked
     in
-    [ fixed (B.awaitingMe locale) (Rule.allOf [ Rule.is "approver" "me" ])
-    , fixed (B.dueThisWeek locale) (Rule.allOf [ Rule.is "due" "week" ])
-    , fixed (B.approvedUnpaid locale) (Rule.allOf [ Rule.is "status" "approved" ])
+    [ fixed "awaiting-me" (B.awaitingMe locale) (Rule.allOf [ Rule.is "approver" "me" ])
+    , fixed "due-this-week" (B.dueThisWeek locale) (Rule.allOf [ Rule.is "due" "week" ])
+    , fixed "approved-unpaid" (B.approvedUnpaid locale) (Rule.allOf [ Rule.is "status" "approved" ])
     ]
-
-
-loadViews : Cmd Msg
-loadViews =
-    Ui.get "/api/views/bills" (Decode.field "views" (Decode.oneOf [ Decode.list SavedViews.decoder, Decode.null [] ])) GotViews
 
 
 loadSummary : Cmd Msg
@@ -129,33 +131,15 @@ loadSummary =
     Ui.get "/api/bills/summary" Api.Bills.summaryDecoder GotSummary
 
 
-storeViews : List SavedViews.SavedView -> Model -> ( Model, Cmd Msg )
-storeViews views model =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    ( { model | keys = keys }
-    , Api.request
-        { method = "PUT"
-        , path = "/api/views/bills"
-        , key = key
-        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode (List.filter (not << .isLocked) views) ) ])
-        , decoder = Decode.succeed ()
-        , toMsg = ViewsStored
-        }
-    )
-
-
-enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
-enter seed query start =
+enter : Settings.Settings -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter settings seed query start =
     let
         model =
-            if start.keys.seed == "" then
-                { start | keys = Api.initKeys seed }
+            if start.asked then
+                start
 
             else
-                start
+                { start | keys = KlarApi.keys seed, openings = KlarApi.keys seed }
 
         first =
             ServerList.fromQueryString query model.list
@@ -180,16 +164,11 @@ enter seed query start =
                 Nothing ->
                     first
 
-        ( withViews, viewsCmd ) =
-            case model.viewsLoad of
-                Remote.NotAsked ->
-                    ( { model | viewsLoad = Remote.refresh Remote.NotAsked }, loadViews )
-
-                _ ->
-                    ( model, Cmd.none )
+        ( views, viewsCmd ) =
+            ListViews.open viewsSource settings seed model.views
 
         ( next, cmd, effect ) =
-            follow { withViews | summary = Remote.refresh withViews.summary }
+            follow { model | views = views, summary = Remote.refresh model.summary }
                 (if List.isEmpty step.requests && not model.asked then
                     ServerList.refresh step.state
 
@@ -197,36 +176,39 @@ enter seed query start =
                     step
                 )
     in
-    ( next, Cmd.batch [ cmd, viewsCmd, loadSummary ], effect )
+    ( next, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd, loadSummary ], effect )
+
+
+{-| The language changed after the page was opened: the names of the fixed views come in the new one.
+-}
+reworded : Settings.Settings -> Model -> ( Model, Cmd Msg )
+reworded settings model =
+    if model.asked then
+        ListViews.open viewsSource settings "" model.views
+            |> Tuple.mapBoth (\views -> { model | views = views }) (Cmd.map ViewsMsg)
+
+    else
+        ( model, Cmd.none )
 
 
 update : Settings.Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update settings msg model =
     case msg of
-        GotViews result ->
-            case result of
-                Ok views ->
-                    follow { model | viewsLoad = Remote.Loaded () } (ServerList.setViews (fixedViews (Settings.locale settings) ++ views) model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update viewsSource inner model.list model.views
 
-                Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
+                ( next, cmd, effect ) =
+                    follow { model | views = answer.views } answer.step
+            in
+            ( next
+            , Cmd.batch [ cmd, Cmd.map ViewsMsg answer.cmd ]
+            , if answer.ended then
+                Unauthorized
 
-                    else
-                        ( { model | viewsLoad = Remote.settle model.viewsLoad (Err (Api.toProblem failure)) }, Cmd.none, NoEffect )
-
-        ReloadViews ->
-            ( { model | viewsLoad = Remote.refresh model.viewsLoad }, loadViews, NoEffect )
-
-        ViewsStored result ->
-            ( { model | keys = Api.settleKey result model.keys }
-            , Cmd.none
-            , case result of
-                Err failure ->
-                    Ui.unauthorized failure
-
-                Ok _ ->
-                    NoEffect
+              else
+                effect
             )
 
         GotSummary result ->
@@ -243,10 +225,13 @@ update settings msg model =
             case bulkTarget model of
                 Just pending ->
                     let
+                        ( openings, keys ) =
+                            KlarApi.newKeys model.openings
+
                         ( dialog, cmd ) =
                             ConfirmDialog.open "bill-bulk-approve" (ConfirmDialog.clearFailure model.confirm)
                     in
-                    ( { model | confirm = dialog, pending = Just pending }, Cmd.map ConfirmMsg cmd, NoEffect )
+                    ( { model | confirm = dialog, pending = Just pending, keys = keys, openings = openings }, Cmd.map ConfirmMsg cmd, NoEffect )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
@@ -269,28 +254,21 @@ update settings msg model =
             case ( model.pending, ConfirmDialog.isBusy model.confirm ) of
                 ( Just pending, False ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
+                        ( keys, request ) =
+                            KlarApi.write { method = "POST", url = "/api/bills/bulk/approve", body = Just pending.body } Api.Bills.bulkDecoder model.keys
                     in
                     ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                    , Api.requestIn (Settings.locale settings)
-                        { method = "POST"
-                        , path = "/api/bills/bulk/approve"
-                        , key = key
-                        , body = Just pending.body
-                        , decoder = Api.Bills.bulkDecoder
-                        , toMsg = Bulked
-                        }
+                    , Transport.send (Settings.locale settings) request Bulked
                     , NoEffect
                     )
 
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Bulked result ->
+        Bulked reply ->
             let
-                keys =
-                    Api.settleKey result model.keys
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok outcome ->
@@ -307,7 +285,7 @@ update settings msg model =
                     ( refreshed, Cmd.batch [ closeCmd, Cmd.map ListMsg cleared.cmd, listCmd, loadSummary ], effect )
 
                 Err failure ->
-                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
+                    ( { model | confirm = ConfirmDialog.setFailed failure model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
 
         DismissOutcome ->
             ( { model | outcome = Nothing }, Cmd.none, NoEffect )
@@ -368,15 +346,10 @@ filterParams model =
 
 
 follow : Model -> ServerList.Step Int Bill -> ( Model, Cmd Msg, Effect )
-follow start step =
+follow model step =
     let
-        ( model, storeCmd ) =
-            case step.save of
-                Just views ->
-                    storeViews views start
-
-                Nothing ->
-                    ( start, Cmd.none )
+        ( views, viewsCmd ) =
+            ListViews.keep viewsSource step.save model.views
 
         ( state, cmd, effect ) =
             ListKit.followRule
@@ -389,7 +362,10 @@ follow start step =
                 }
                 step
     in
-    ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }, Cmd.batch [ cmd, storeCmd ], effect )
+    ( { model | list = state, views = views, asked = model.asked || not (List.isEmpty step.requests) }
+    , Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ]
+    , effect
+    )
 
 
 fields : Locale -> List (Rule.Field Bill)
@@ -438,7 +414,7 @@ status locale b =
 
 exportUrl : Model -> String
 exportUrl model =
-    Url.Builder.absolute [ "api", "bills", "export.csv" ] (filterParams model)
+    ListKit.exportUrl "bills" (ListFilters.paramsOf paramSpecs (ServerList.rule model.list)) model.list
 
 
 view : Context -> Model -> Html Msg
@@ -476,13 +452,7 @@ view context model =
             [ tiles settings mayApprove model.summary
             , viewOutcome settings model.outcome
             , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-                [ ServerList.viewSavedViews ListMsg
-                    [ SavedViews.label (Words.views locale)
-                    , SavedViews.remote model.viewsLoad
-                    , SavedViews.onRetry ReloadViews
-                    , SavedViews.settings settings
-                    ]
-                    model.list
+                [ ListViews.view { label = Words.views, list = ListMsg, views = ViewsMsg } settings model.views model.list
                 , Layout.spacer
                 , Button.view
                     [ Button.secondary

@@ -74,12 +74,13 @@ parameters zone fields rule =
 
 fetch : String -> List (Rule.Field Row) -> ServerList.Request -> (Result Problem (ServerList.Answer Row) -> msg) -> Cmd msg
 fetch zone fields request toMsg =
-    Api.call { method = "GET", path = Api.listUrl "audit" (parameters zone fields request.rule) request, key = Nothing, body = Nothing }
+    Api.get
+        (Api.listUrl "audit" (parameters zone fields) request)
         (Decode.map2 ServerList.Answer
             (Decode.field "items" (Decode.list rowDecoder))
             (Decode.map Just (Decode.field "total" Decode.int))
         )
-        (Result.mapError Api.toProblem >> toMsg)
+        toMsg
 
 
 csv : String -> List (Rule.Field Row) -> { query : Table.Query, rule : Rule.Rule } -> (Result Problem String -> msg) -> Cmd msg

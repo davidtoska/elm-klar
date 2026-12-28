@@ -14,6 +14,7 @@ import Copy.Invoices as InvoiceTexts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Compare as Compare
 import Klar.Format as Format
@@ -28,6 +29,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
@@ -42,7 +44,7 @@ type alias Model =
     , seatsError : Maybe String
     , sequence : Int
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , done : Bool
     }
 
@@ -52,9 +54,9 @@ type Msg
     | PlanChosen String
     | IntervalChosen String
     | SeatsMsg NumberInput.Msg
-    | GotPreview Int (Result Api.Failure Preview)
+    | GotPreview Int (Result Remote.Problem Preview)
     | Confirm
-    | Done (Result Api.Failure ())
+    | Done (KlarApi.Reply ())
     | Close
 
 
@@ -71,7 +73,7 @@ init =
     , seatsError = Nothing
     , sequence = 0
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , done = False
     }
 
@@ -95,7 +97,7 @@ open context tenant subscription model =
         , planError = Nothing
         , seatsError = Nothing
         , busy = False
-        , keys = Api.initKeys
+        , keys = KlarApi.keys ""
       }
     , Cmd.map ModalMsg cmd
     )
@@ -141,15 +143,12 @@ askPreview context model =
 
             else
                 ( { model | sequence = sequence, preview = Remote.refresh model.preview, planError = Nothing, seatsError = Nothing }
-                , Api.request
-                    { locale = Settings.locale context.settings
-                    , method = "POST"
-                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/preview-change"
-                    , key = context.keySeed ++ "-preview-" ++ String.fromInt sequence
-                    , body = Just (Encode.object [ ( "planKey", Encode.string plan ), ( "interval", Encode.string model.interval ), ( "seats", Encode.int seats ) ])
-                    , decoder = Billing.previewDecoder
-                    , toMsg = GotPreview sequence
-                    }
+                , Transport.send (Settings.locale context.settings)
+                    (KlarApi.query ("/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/preview-change")
+                        (Encode.object [ ( "planKey", Encode.string plan ), ( "interval", Encode.string model.interval ), ( "seats", Encode.int seats ) ])
+                        Billing.previewDecoder
+                    )
+                    (GotPreview sequence)
                 )
 
         _ ->
@@ -204,13 +203,13 @@ update context msg model =
                         quiet { model | preview = Remote.Loaded preview } Cmd.none
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
-                        else if failure.status == 422 then
+                        else if Remote.kind failure == Remote.validation then
                             ( { model | preview = Remote.NotAsked, planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure }
                             , Cmd.none
-                            , Context.unshown [ "planKey", "seats" ] failure
+                            , Context.unshown locale [ "planKey", "seats" ] failure
                             )
 
                         else
@@ -220,29 +219,30 @@ update context msg model =
             case ( Remote.toMaybe model.preview, model.busy ) of
                 ( Just preview, False ) ->
                     let
-                        ( key, keys ) =
-                            Api.takeKey context.keySeed model.keys
+                        ( keys, request ) =
+                            Context.write context
+                                { method = "POST"
+                                , url = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/change"
+                                , body = Just (body model preview)
+                                }
+                                (Decode.succeed ())
+                                model.keys
                     in
                     ( { model | busy = True, keys = keys }
-                    , Api.request
-                        { locale = locale
-                        , method = "POST"
-                        , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/change"
-                        , key = key
-                        , body = Just (body model preview)
-                        , decoder = Decode.succeed ()
-                        , toMsg = Done
-                        }
+                    , Transport.send locale request Done
                     , []
                     )
 
                 _ ->
                     quiet model Cmd.none
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
@@ -265,20 +265,20 @@ update context msg model =
                     ( { settled | modal = modal, done = True }, Cmd.map ModalMsg cmd, [ Notify Theme.Success said ] )
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
-                    else if failure.code == "previewChanged" then
+                    else if KlarApi.code failure == "previewChanged" then
                         askPreview context settled |> (\( next, cmd ) -> ( next, cmd, [ Notify Theme.Warning (Texts.previewMoved locale) ] ))
 
-                    else if failure.status == 422 then
+                    else if Remote.kind failure == Remote.validation then
                         ( { settled | planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure }
                         , Cmd.none
-                        , Context.refused [ ( "planKey", "change-plan-plan" ), ( "seats", "change-plan-seats" ) ] failure
+                        , Context.refused locale [ ( "planKey", "change-plan-plan" ), ( "seats", "change-plan-seats" ) ] failure
                         )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message locale failure) ] )
 
 
 

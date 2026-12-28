@@ -2,10 +2,10 @@ package main
 
 import klar "github.com/davidtoska/elm-klar/klar-go"
 
-// routes registers the application's routes. klar adds health and the session routes.
+// routes registers the application's routes. klar adds health and the session
+// routes, and newServer turns on those of the preferences, the saved views and the notifications.
 func (s *Server) routes() {
 	a := s.app
-	a.Route("PUT /api/preferences", klar.SignedIn, handle(s.putPreferences))
 	a.Route("GET /api/changes", klar.SignedIn, handle(s.changes))
 	a.Route("GET /api/dashboard/charts/attendance", "report.read", handle(s.chartAttendance))
 	a.Route("GET /api/dashboard/charts/absences", "report.read", handle(s.chartAbsences))
@@ -18,8 +18,6 @@ func (s *Server) routes() {
 	a.Route("GET /api/students/export.csv", "student.read", handle(s.exportStudents))
 	a.Query("POST /api/students/bulk/count", "student.write", handle(s.bulkCount))
 	a.Route("POST /api/students/bulk", "student.write", handle(s.bulkApply))
-	a.Route("GET /api/saved-views/{list}", klar.SignedIn, handle(s.viewsGet))
-	a.Route("PUT /api/saved-views/{list}", klar.SignedIn, handle(s.viewsPut))
 	a.Route("POST /api/guardians", "guardian.write", handle(s.guardianCreate))
 	a.Route("PUT /api/guardians/{id}", "guardian.write", handle(s.guardianUpdate))
 	a.Route("GET /api/guardians", "guardian.read", handle(s.guardiansList))
@@ -109,9 +107,6 @@ func (s *Server) routes() {
 	a.Route("GET /api/reports/grades.csv", "report.read", handle(s.gradesReportCSV))
 	a.Route("GET /api/students/{id}/grades", "gradebook.read", handle(s.studentGrades))
 	a.Route("GET /api/my-day", klar.SignedIn, handle(s.myDay))
-	a.Route("GET /api/notifications", "student.read", handle(s.notificationsList))
-	a.Route("POST /api/notifications/read", "student.read", handle(s.notificationsRead))
-	a.Route("POST /api/notifications/dismiss", "student.read", handle(s.notificationsDismiss))
 	a.Route("POST /api/report-cards/{id}/reissue", "reportcard.publish", handle(s.reportCardReissue))
 	a.Route("GET /api/report-cards/print", "reportcard.read", handle(s.reportCardsPrint))
 	a.Route("GET /api/students/{id}/transcript", "reportcard.read", handle(s.transcript))

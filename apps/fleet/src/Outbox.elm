@@ -1,19 +1,23 @@
-module Outbox exposing (Item, Model, Msg, Refusal, add, apply, dismiss, empty, failure, flush, holds, init, subscriptions, update, waiting)
+module Outbox exposing (Item, Model, Msg(..), Refusal, add, apply, dismiss, empty, failure, flush, holds, init, request, subscriptions, update, waiting)
 
 {-| The recordings of the driver that met no network (plan 5.4, D2). Each is kept with the
 Idempotency-Key of its first try, so a request that did reach the server is not made twice. They
 are sent one at a time, in the order they were made: when the run sheet answers, every fifteen
-seconds while something waits, and when the driver presses "Send now". A recording the server
-refuses leaves the queue with the server's words, and takes the later ones of the same stop with it.
+seconds while something waits, and when the driver presses "Send now". One that meets no network, no
+answer in time, an error of the server or a session that has ended waits for the next time. A recording
+the server refuses leaves the queue with the server's words, and takes the later ones of the same stop
+with it.
 
 The queue lives as long as the page: closing the tab loses what is not sent.
 
 -}
 
-import Api exposing (Failure)
 import Api.Driver as Driver exposing (Sheet, Stop)
 import Json.Encode as E
+import Klar.Api as KlarApi
+import Klar.Remote as Remote
 import Time
+import Transport
 
 
 type alias Item =
@@ -21,7 +25,7 @@ type alias Item =
 
 
 type alias Refusal =
-    { stopId : Int, orderNumber : String, failure : Failure }
+    { stopId : Int, orderNumber : String, failure : Remote.Problem }
 
 
 type alias Model =
@@ -29,7 +33,7 @@ type alias Model =
 
 
 type Msg
-    = Sent Item (Result Failure Stop)
+    = Sent Item (Result Remote.Problem Stop)
     | Tick
 
 
@@ -53,6 +57,20 @@ dismiss model =
     { model | refused = [] }
 
 
+{-| A recording as it is sent, the first time by the stop page and later from here. The key is the
+recording's own (`KlarApi.newKey`), since the recording outlives the page that made it, and so it is put on
+the request by hand.
+-}
+request : { a | stopId : Int, action : String, key : String, payload : E.Value } -> KlarApi.Request (Result Remote.Problem Stop)
+request item =
+    { method = "POST"
+    , url = "/api/stops/" ++ String.fromInt item.stopId ++ "/" ++ item.action
+    , headers = [ ( "Idempotency-Key", item.key ) ]
+    , body = Just item.payload
+    , read = KlarApi.read Driver.stopDecoder
+    }
+
+
 {-| Sends the first waiting recording, unless one is already on its way.
 -}
 flush : Model -> ( Model, Cmd Msg )
@@ -60,7 +78,7 @@ flush model =
     case ( model.sending, model.items ) of
         ( False, item :: _ ) ->
             ( { model | sending = True }
-            , Api.send "POST" ("/api/stops/" ++ String.fromInt item.stopId ++ "/" ++ item.action) (Just item.key) (Just item.payload) Driver.stopDecoder (Sent item)
+            , Transport.sendPlain (request item) (Sent item)
             )
 
         _ ->
@@ -80,7 +98,7 @@ update msg model =
                 |> (\( next, cmd ) -> ( next, cmd, Just stop ))
 
         Sent item (Err f) ->
-            if f.status == 0 || f.status == 401 || f.status >= 500 then
+            if KlarApi.sessionEnded f || List.member (Remote.kind f) [ Remote.network, Remote.timeout, Remote.server ] then
                 ( { model | sending = False }, Cmd.none, Nothing )
 
             else
@@ -93,15 +111,11 @@ update msg model =
                     |> (\( next, cmd ) -> ( next, cmd, Nothing ))
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Sent _ (Err f) ->
-            if f.status == 401 then
-                Just f
-
-            else
-                Nothing
+            Just f
 
         _ ->
             Nothing

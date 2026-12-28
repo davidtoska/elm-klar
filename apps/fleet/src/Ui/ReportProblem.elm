@@ -4,7 +4,7 @@ module Ui.ReportProblem exposing (Model, Msg, failure, focus, init, sent, update
 place, on the driver's run sheet and on the route page. The answer opens the breakdown exception.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Problem as Problem
 import Context exposing (Context)
 import Copy.Failure as Failure
@@ -12,14 +12,15 @@ import Copy.Problem as Words
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
-import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Radio as Radio
+import Klar.Remote as Remote
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
@@ -29,14 +30,12 @@ import Ui.Refused as Refused
 
 type alias Model =
     { path : String
-    , seed : String
-    , counter : Int
+    , keys : KlarApi.Keys
     , open : Bool
     , kind : Maybe String
     , note : String
     , busy : Bool
-    , problem : Maybe Failure
-    , attempt : Ui.Attempt
+    , problem : Maybe Remote.Problem
     }
 
 
@@ -47,14 +46,14 @@ type Msg
     | Kind String
     | Note String
     | Send
-    | Sent (Result Failure ())
+    | Sent (KlarApi.Reply ())
 
 
 {-| `path` is the address of the report: the driver's own route or a route by its id.
 -}
 init : String -> String -> Model
 init seed path =
-    { path = path, seed = seed, counter = 0, open = False, kind = Nothing, note = "", busy = False, problem = Nothing, attempt = Nothing }
+    { path = path, keys = KlarApi.keys (seed ++ "-problem"), open = False, kind = Nothing, note = "", busy = False, problem = Nothing }
 
 
 {-| The report is accepted: the page reads the route again.
@@ -62,18 +61,18 @@ init seed path =
 sent : Msg -> Bool
 sent msg =
     case msg of
-        Sent (Ok ()) ->
-            True
+        Sent reply ->
+            Ui.errorOf (KlarApi.result reply) == Nothing
 
         _ ->
             False
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
-        Sent (Err f) ->
-            Just f
+        Sent reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -86,8 +85,8 @@ focus id =
     Klar.focus id NoOp
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none )
@@ -113,20 +112,20 @@ update msg model =
                     payload =
                         Problem.body (Maybe.withDefault "" model.kind) model.note
 
-                    ( key, attempt ) =
-                        Ui.attemptKey (model.seed ++ "-problem-" ++ String.fromInt model.counter) model.attempt (E.encode 0 payload)
+                    ( keys, cmd ) =
+                        Api.write ctx.locale { method = "POST", url = model.path, body = Just payload } (D.succeed ()) Sent model.keys
                 in
-                ( { model | busy = True, problem = Nothing, attempt = attempt, counter = model.counter + 1 }
-                , Api.send "POST" model.path (Just key) (Just payload) (D.succeed ()) Sent
-                )
+                ( { model | busy = True, problem = Nothing, keys = keys }, cmd )
 
-        Sent (Ok ()) ->
-            ( init (model.seed ++ "+") model.path, Cmd.none )
+        Sent reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok () ) ->
+                    ( { model | keys = keys, open = False, kind = Nothing, note = "", busy = False, problem = Nothing }, Cmd.none )
 
-        Sent (Err f) ->
-            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }
-            , Refused.focus [ ( "kind", "problem-kind" ), ( "note", "problem-note" ) ] NoOp f
-            )
+                ( keys, Err f ) ->
+                    ( { model | busy = False, problem = Just f, keys = keys }
+                    , Refused.focus [ ( "kind", "problem-kind" ), ( "note", "problem-note" ) ] NoOp f
+                    )
 
 
 view : Context -> Model -> Html Msg
@@ -136,7 +135,7 @@ view ctx model =
             Words.word ctx.locale
 
         fieldError name =
-            Maybe.andThen (.fields >> Dict.get name) model.problem
+            Maybe.andThen (KlarApi.fields >> Dict.get name) model.problem
     in
     if not model.open then
         Layout.row []
@@ -148,7 +147,7 @@ view ctx model =
                 [ Text.paragraph (word "reportIntro")
                 , case model.problem of
                     Just f ->
-                        if Dict.isEmpty f.fields then
+                        if Dict.isEmpty (KlarApi.fields f) then
                             Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.settings ctx.settings ] (Failure.text ctx.locale f)
 
                         else

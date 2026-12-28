@@ -12,26 +12,22 @@ the trail.
 
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Document
-import Api.Leave as Leave exposing (Approver, Detail, Step)
+import Api.Leave as Leave exposing (Detail)
 import Context exposing (Context)
 import Copy.Leave as C
-import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
-import Klar.ApprovalFlow as ApprovalFlow
+import Klar.Api as KlarApi
 import Klar.AuditLog as AuditLog
-import Klar.Avatar as Avatar
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.Date as Date
-import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -48,7 +44,6 @@ import Klar.Theme as Theme
 import Page.DocumentDialogs as Dialogs
 import Page.SickSpell as SickSpell
 import Route
-import Time
 import Ui
 import Ui.Document
 import Ui.Leave
@@ -67,6 +62,9 @@ type Done
     | Revoked
 
 
+{-| `asked` is the event the page showed when a dialog was opened: "try again" in the open dialog is the same
+write, whatever the page has read since.
+-}
 type alias Model =
     { id : Int
     , detail : Remote Detail
@@ -76,19 +74,20 @@ type alias Model =
     , cancelDialog : ConfirmDialog.State
     , rejectDialog : ConfirmDialog.State
     , rejectText : String
+    , asked : Int
     , busy : Bool
     , notice : Maybe String
-    , writes : Api.Writes
+    , keys : KlarApi.Keys
     , documents : Dialogs.Model
     , spell : SickSpell.Model
     }
 
 
 type Msg
-    = GotDetail (Result Failure Detail)
+    = GotDetail (Result Remote.Problem Detail)
     | ThreadMsg Thread.Msg
     | PostComment (Thread.Submission Int)
-    | Commented (Thread.Submission Int) (Result Failure ())
+    | Commented (Thread.Submission Int) (KlarApi.Reply ())
     | Happened Event
     | CancelDialogMsg ConfirmDialog.Msg
     | RejectDialogMsg ConfirmDialog.Msg
@@ -98,7 +97,7 @@ type Msg
     | CloseReject
     | RejectText String
     | Revoke
-    | Wrote Done (Result Failure ())
+    | Wrote Done (KlarApi.Reply ())
     | Reload
     | DismissNotice
     | NoOp
@@ -118,11 +117,12 @@ init ctx id =
       , cancelDialog = ConfirmDialog.init "cancel-leave-dialog"
       , rejectDialog = ConfirmDialog.init "reject-leave-dialog" |> ConfirmDialog.setInitialFocus [ "reject-reason" ]
       , rejectText = ""
+      , asked = 0
       , busy = False
       , notice = Nothing
-      , writes = Api.noWrites
-      , documents = Dialogs.init
-      , spell = SickSpell.init
+      , keys = Context.keys ctx "leave-request"
+      , documents = Dialogs.init ctx
+      , spell = SickSpell.init ctx
       }
     , load ctx id
     )
@@ -146,7 +146,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Ui.settle model.detail result, busy = False }, Cmd.none, Ui.expired result )
+            ( { model | detail = Remote.settle model.detail result, busy = False }, Cmd.none, Ui.expired result )
 
         ThreadMsg inner ->
             let
@@ -160,44 +160,45 @@ update ctx msg model =
                 payload =
                     E.object [ ( "body", E.string (Thread.submissionBody submission) ) ]
 
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed "comment" payload model.writes
+                ( keys, cmd ) =
+                    Api.write (Ui.lang ctx)
+                        { method = "POST", url = path model.id ++ "/comments", body = Just payload }
+                        (D.succeed ())
+                        (Commented submission)
+                        model.keys
             in
-            ( { model | sending = True, commentError = Nothing, writes = writes }
-            , Api.send (Ui.lang ctx) "POST" (path model.id ++ "/comments") key payload (D.succeed ()) (Commented submission)
-            , False
-            )
+            ( { model | sending = True, commentError = Nothing, keys = keys }, cmd, False )
 
-        Commented submission result ->
+        Commented submission reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
             in
             case result of
                 Ok () ->
-                    ( { model | sending = False, writes = writes, thread = Thread.acknowledge submission model.thread }, load ctx model.id, False )
+                    ( { model | sending = False, keys = keys, thread = Thread.acknowledge submission model.thread }, load ctx model.id, False )
 
                 Err failure ->
-                    ( { model | sending = False, writes = writes, commentError = Just failure.message }, Cmd.none, Ui.expired result )
+                    ( { model | sending = False, keys = keys, commentError = Just (Ui.explain (Ui.lang ctx) failure) }, Cmd.none, Ui.expired result )
 
         Happened event ->
             case event of
                 Approve ->
-                    write ctx Approved "POST" "/decision" (E.object [ ( "approve", E.bool True ), ( "comment", E.string "" ) ]) model
+                    write ctx Approved "/decision" (eventOf model) [ ( "approve", E.bool True ), ( "comment", E.string "" ) ] model
 
                 Reject ->
                     let
                         ( dialog, cmd ) =
                             ConfirmDialog.open (openerId ctx model Reject) model.rejectDialog
                     in
-                    ( { model | rejectDialog = dialog, rejectText = "" }, Cmd.map RejectDialogMsg cmd, False )
+                    ( { model | rejectDialog = dialog, rejectText = "", asked = eventOf model }, Cmd.map RejectDialogMsg cmd, False )
 
                 CancelRequest ->
                     let
                         ( dialog, cmd ) =
                             ConfirmDialog.open (openerId ctx model CancelRequest) model.cancelDialog
                     in
-                    ( { model | cancelDialog = dialog }, Cmd.map CancelDialogMsg cmd, False )
+                    ( { model | cancelDialog = dialog, asked = eventOf model }, Cmd.map CancelDialogMsg cmd, False )
 
         CancelDialogMsg inner ->
             let
@@ -214,7 +215,7 @@ update ctx msg model =
             ( { model | rejectDialog = dialog }, Cmd.map RejectDialogMsg cmd, False )
 
         ConfirmCancel ->
-            write ctx Cancelled "POST" "/cancel" (E.object []) { model | cancelDialog = ConfirmDialog.setBusy model.cancelDialog }
+            write ctx Cancelled "/cancel" model.asked [] { model | cancelDialog = ConfirmDialog.setBusy model.cancelDialog }
 
         CloseCancel ->
             if ConfirmDialog.isBusy model.cancelDialog then
@@ -228,7 +229,7 @@ update ctx msg model =
                 ( { model | cancelDialog = dialog }, Cmd.map CancelDialogMsg cmd, False )
 
         ConfirmReject ->
-            write ctx Rejected "POST" "/decision" (E.object [ ( "approve", E.bool False ), ( "comment", E.string (String.trim model.rejectText) ) ]) { model | rejectDialog = ConfirmDialog.setBusy model.rejectDialog }
+            write ctx Rejected "/decision" model.asked [ ( "approve", E.bool False ), ( "comment", E.string (String.trim model.rejectText) ) ] { model | rejectDialog = ConfirmDialog.setBusy model.rejectDialog }
 
         CloseReject ->
             if ConfirmDialog.isBusy model.rejectDialog then
@@ -245,28 +246,28 @@ update ctx msg model =
             ( { model | rejectText = text }, Cmd.none, False )
 
         Revoke ->
-            write ctx Revoked "POST" "/decision/revoke" (E.object []) model
+            write ctx Revoked "/decision/revoke" (eventOf model) [] model
 
-        Wrote done result ->
+        Wrote done reply ->
             let
-                writes =
-                    Api.settleWrite result model.writes
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
                 dialogs =
                     case result of
                         Ok () ->
-                            closeDialogs { model | writes = writes }
+                            closeDialogs { model | keys = keys }
 
                         Err failure ->
                             case done of
                                 Cancelled ->
-                                    ( { model | writes = writes, cancelDialog = ConfirmDialog.setFailed (Api.toProblem failure) model.cancelDialog }, Cmd.none )
+                                    ( { model | keys = keys, cancelDialog = ConfirmDialog.setFailed failure model.cancelDialog }, Cmd.none )
 
                                 Rejected ->
-                                    ( { model | writes = writes, rejectDialog = ConfirmDialog.setFailed (Api.toProblem failure) model.rejectDialog }, Cmd.none )
+                                    ( { model | keys = keys, rejectDialog = ConfirmDialog.setFailed failure model.rejectDialog }, Cmd.none )
 
                                 _ ->
-                                    ( { model | writes = writes, busy = False, notice = Just failure.message }, Cmd.none )
+                                    ( { model | keys = keys, busy = False, notice = Just (Ui.explain (Ui.lang ctx) failure) }, Cmd.none )
             in
             case result of
                 Ok () ->
@@ -274,7 +275,12 @@ update ctx msg model =
                     ( Tuple.first dialogs, Cmd.batch [ Tuple.second dialogs, load ctx model.id, Klar.focus "leave-status" NoOp ], False )
 
                 Err _ ->
-                    ( Tuple.first dialogs, Tuple.second dialogs, Ui.expired result )
+                    -- it may have gone through, or somebody else was first: the request as it is now
+                    if Ui.expired result then
+                        ( Tuple.first dialogs, Tuple.second dialogs, True )
+
+                    else
+                        ( Tuple.first dialogs, Cmd.batch [ Tuple.second dialogs, load ctx model.id ], False )
 
         Reload ->
             ( { model | detail = Remote.Loading }, load ctx model.id, False )
@@ -351,16 +357,27 @@ closeDialogs model =
     ( { model | cancelDialog = cancelDialog, rejectDialog = rejectDialog, busy = True }, Cmd.batch [ Cmd.map CancelDialogMsg c1, Cmd.map RejectDialogMsg c2 ] )
 
 
-write : Context -> Done -> String -> String -> E.Value -> Model -> ( Model, Cmd Msg, Bool )
-write ctx done method suffix payload model =
+{-| The newest thing that happened to the request, as the page shows it.
+-}
+eventOf : Model -> Int
+eventOf model =
+    Remote.toMaybe model.detail |> Maybe.map .event |> Maybe.withDefault 0
+
+
+{-| A step of the request. The event says what the person saw when they chose it, so the same step after
+the request was set back is another write than the one before.
+-}
+write : Context -> Done -> String -> Int -> List ( String, E.Value ) -> Model -> ( Model, Cmd Msg, Bool )
+write ctx done suffix event answer model =
     let
-        ( key, writes ) =
-            Api.keyFor ctx.keySeed (suffix ++ String.fromInt model.id) payload model.writes
+        ( keys, cmd ) =
+            Api.write (Ui.lang ctx)
+                { method = "POST", url = path model.id ++ suffix, body = Just (E.object (answer ++ [ ( "event", E.int event ) ])) }
+                (D.succeed ())
+                (Wrote done)
+                model.keys
     in
-    ( { model | writes = writes, busy = True }
-    , Api.send (Ui.lang ctx) method (path model.id ++ suffix) key payload (D.succeed ()) (Wrote done)
-    , False
-    )
+    ( { model | keys = keys, busy = True }, cmd, False )
 
 
 
@@ -484,7 +501,7 @@ content ctx model d =
                 ]
             ]
         ]
-    , d.spell |> Maybe.map (SickSpell.card ctx model.spell r >> Html.map SpellMsg) |> Maybe.withDefault (Html.text "")
+    , d.spell |> Maybe.map (SickSpell.card ctx model.spell d.event r >> Html.map SpellMsg) |> Maybe.withDefault (Html.text "")
     , d.certificate |> Maybe.map (certificateCard ctx r) |> Maybe.withDefault (Html.text "")
     , Card.view [ Card.title (Ui.pick ctx "Godkjenning" "Approval"), Card.id "leave-approval" ]
         [ Ui.Leave.approval ctx d ]

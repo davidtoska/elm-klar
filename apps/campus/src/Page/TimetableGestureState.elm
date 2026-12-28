@@ -15,12 +15,12 @@ module Page.TimetableGestureState exposing
 view module can use them.
 -}
 
-import Api
 import Api.Timetable exposing (Lesson, Period, SeriesAnswer, Suggestion, Verdict)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.DatePicker as DatePicker
 import Klar.Modal as Modal
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.TimeGrid as TimeGrid
 import Timetable
@@ -73,7 +73,8 @@ type alias Model =
     , notice : Maybe SeriesAnswer
     , periods : List Period
     , periodsAsked : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
+    , dialogKeys : KlarApi.Keys
     }
 
 
@@ -87,11 +88,11 @@ type Msg
     | SetReason String
     | SaveAnyway
     | Dismiss
-    | GotLesson (Result Api.Failure Lesson)
-    | GotSeries (Result Api.Failure SeriesAnswer)
-    | GotPeriods (Result Api.Failure (List Period))
+    | GotLesson (KlarApi.Reply Lesson)
+    | GotSeries (KlarApi.Reply SeriesAnswer)
+    | GotPeriods (Result Remote.Problem (List Period))
     | SectionMsg (Select.Msg Int)
-    | GotFound String (Result Api.Failure (List (Select.Option Int)))
+    | GotFound String (Result Remote.Problem (List (Select.Option Int)))
     | RetrySections
 
 

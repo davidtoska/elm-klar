@@ -5,7 +5,7 @@ route leaves. Built for 390 px. A defect that is not safe to drive is told to di
 workshop, and the server then refuses to start the route.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.CloseOut as CloseOut exposing (CheckForm)
 import Context exposing (Context)
 import Copy.CloseOut as Words
@@ -14,6 +14,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CheckboxGroup as CheckboxGroup
@@ -38,25 +39,23 @@ type alias Model =
     , severity : String
     , defects : String
     , busy : Bool
-    , problem : Maybe Failure
+    , problem : Maybe Remote.Problem
     , fields : Dict String String
-    , attempt : Ui.Attempt
-    , counter : Int
-    , seed : String
+    , keys : KlarApi.Keys
     , path : String
     }
 
 
 type Msg
     = Focused
-    | Got (Result Failure CheckForm)
+    | Got (Result Remote.Problem CheckForm)
     | Reload
     | Tick (List String)
     | OdometerMsg NumberInput.Msg
     | Severity String
     | Defects String
     | Submit
-    | Saved (Result Failure CheckForm)
+    | Saved (KlarApi.Reply CheckForm)
 
 
 {-| The driver's own route of today, or the route a dispatcher checks for a driver without a phone.
@@ -80,9 +79,7 @@ enter seed route =
       , busy = False
       , problem = Nothing
       , fields = Dict.empty
-      , attempt = Nothing
-      , counter = 0
-      , seed = seed
+      , keys = KlarApi.keys (seed ++ "-check")
       , path = path
       }
     , load path
@@ -106,14 +103,14 @@ reload =
     Reload
 
 
-failure : Msg -> Maybe Failure
+failure : Msg -> Maybe Remote.Problem
 failure msg =
     case msg of
         Got (Err f) ->
             Just f
 
-        Saved (Err f) ->
-            Just f
+        Saved reply ->
+            Ui.errorOf (KlarApi.result reply)
 
         _ ->
             Nothing
@@ -124,21 +121,21 @@ failure msg =
 saved : Msg -> Maybe String
 saved msg =
     case msg of
-        Saved (Ok form) ->
-            Just form.state
+        Saved reply ->
+            KlarApi.result reply |> Result.toMaybe |> Maybe.map .state
 
         _ ->
             Nothing
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         Focused ->
             ( model, Cmd.none )
 
         Got result ->
-            ( { model | form = Remote.settle model.form (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | form = Remote.settle model.form result }, Cmd.none )
 
         Reload ->
             ( { model | form = Remote.refresh model.form }, load model.path )
@@ -162,33 +159,30 @@ update msg model =
 
             else
                 let
-                    payload =
-                        body model
-
-                    ( key, attempt ) =
-                        Ui.attemptKey (model.seed ++ "-check-" ++ String.fromInt model.counter) model.attempt (E.encode 0 payload)
+                    ( keys, cmd ) =
+                        Api.write ctx.locale { method = "POST", url = model.path, body = Just (body model) } CloseOut.checkFormDecoder Saved model.keys
                 in
-                ( { model | busy = True, problem = Nothing, fields = Dict.empty, counter = model.counter + 1, attempt = attempt }
-                , Api.send "POST" model.path (Just key) (Just payload) CloseOut.checkFormDecoder Saved
-                )
+                ( { model | busy = True, problem = Nothing, fields = Dict.empty, keys = keys }, cmd )
 
-        Saved (Ok form) ->
-            ( { model | form = Remote.Loaded form, busy = False, attempt = Nothing }, Cmd.none )
+        Saved reply ->
+            case KlarApi.settle reply model.keys of
+                ( keys, Ok form ) ->
+                    ( { model | form = Remote.Loaded form, busy = False, keys = keys }, Cmd.none )
 
-        Saved (Err f) ->
-            ( { model
-                | busy = False
-                , attempt = Ui.attemptAnswered (Just f) model.attempt
-                , fields = f.fields
-                , problem =
-                    if Dict.isEmpty f.fields then
-                        Just f
+                ( keys, Err f ) ->
+                    ( { model
+                        | busy = False
+                        , keys = keys
+                        , fields = KlarApi.fields f
+                        , problem =
+                            if Dict.isEmpty (KlarApi.fields f) then
+                                Just f
 
-                    else
-                        Nothing
-              }
-            , Refused.focus [ ( "items", "check-items" ), ( "odometerKm", "check-odometer" ), ( "severity", "check-severity" ), ( "defects", "check-defects" ) ] Focused f
-            )
+                            else
+                                Nothing
+                      }
+                    , Refused.focus [ ( "items", "check-items" ), ( "odometerKm", "check-odometer" ), ( "severity", "check-severity" ), ( "defects", "check-defects" ) ] Focused f
+                    )
 
 
 body : Model -> E.Value

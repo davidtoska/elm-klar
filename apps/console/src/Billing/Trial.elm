@@ -9,14 +9,17 @@ import Context exposing (Context, Out(..))
 import Copy.Change as Texts
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Model =
@@ -27,7 +30,7 @@ type alias Model =
     , daysError : Maybe String
     , reasonError : Maybe String
     , busy : Bool
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     , done : Bool
     }
 
@@ -37,7 +40,7 @@ type Msg
     | DaysMsg NumberInput.Msg
     | ReasonInput String
     | Send
-    | Done (Result Api.Failure ())
+    | Done (KlarApi.Reply ())
     | Close
 
 
@@ -50,7 +53,7 @@ init =
     , daysError = Nothing
     , reasonError = Nothing
     , busy = False
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     , done = False
     }
 
@@ -71,7 +74,7 @@ open context tenant model =
         , daysError = Nothing
         , reasonError = Nothing
         , busy = False
-        , keys = Api.initKeys
+        , keys = KlarApi.keys ""
       }
     , Cmd.map ModalMsg cmd
     )
@@ -104,49 +107,50 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/extend-trial"
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "days", Encode.int (NumberInput.value model.days |> Maybe.map round |> Maybe.withDefault 0) )
+                                        , ( "reason", Encode.string model.reason )
+                                        ]
+                                    )
+                            }
+                            (Decode.succeed ())
+                            model.keys
                 in
                 ( { model | busy = True, keys = keys, daysError = Nothing, reasonError = Nothing }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/extend-trial"
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "days", Encode.int (NumberInput.value model.days |> Maybe.map round |> Maybe.withDefault 0) )
-                                , ( "reason", Encode.string model.reason )
-                                ]
-                            )
-                    , decoder = Decode.succeed ()
-                    , toMsg = Done
-                    }
+                , Transport.send locale request Done
                 , []
                 )
 
-        Done result ->
+        Done reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | busy = False, keys = Api.settleKey result model.keys }
+                    { model | busy = False, keys = keys }
             in
             case result of
                 Ok () ->
                     Modal.close settled.modal |> (\( modal, cmd ) -> ( { settled | modal = modal, done = True }, Cmd.map ModalMsg cmd, [ Notify Theme.Success (Texts.extendDone locale) ] ))
 
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
-                    else if failure.code == "trialLimit" then
+                    else if KlarApi.code failure == "trialLimit" then
                         ( { settled | daysError = Just (Texts.trialLimit locale) }, Cmd.none, [] )
 
-                    else if failure.status == 422 then
-                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused [ ( "days", "extend-trial-days" ), ( "reason", "extend-trial-reason" ) ] failure )
+                    else if Remote.kind failure == Remote.validation then
+                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused locale [ ( "days", "extend-trial-days" ), ( "reason", "extend-trial-reason" ) ] failure )
 
                     else
-                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message locale failure) ] )
 
 
 overlay : Context -> Model -> Overlay Msg

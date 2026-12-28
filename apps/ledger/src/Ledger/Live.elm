@@ -1,4 +1,4 @@
-module Ledger.Live exposing (Model, Msg, init, isPaused, pause, start, subscriptions, unread, update)
+module Ledger.Live exposing (Model, Msg, News, init, isPaused, news, pause, start, subscriptions, update)
 
 {-| Polling for changes made by others (COMMON 1.17, plan S23). While a person is signed in and
 the tab is visible, `GET /api/changes?since=<audit id>` is asked every ten seconds. The first
@@ -6,9 +6,9 @@ answer only fixes the starting point; each later answer names the entities someb
 and `update` hands them to the caller, who refreshes the pages that show them. The Live mark and its pause are drawn by `Frame`.
 -}
 
-import Api
 import Browser.Events
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Remote as Remote
 import Time
 import Ui
 
@@ -19,14 +19,24 @@ type alias Model =
     , asking : Bool
     , latest : Maybe Int
     , paused : Bool
-    , unread : Int
+    , news : News
+    }
+
+
+{-| How many notifications are unread, the id of the newest, and the number of the answer that said so,
+which tells two answers with the same numbers apart.
+-}
+type alias News =
+    { unread : Int
+    , newest : Int
+    , answer : Int
     }
 
 
 type Msg
     = Tick
     | VisibilityChanged Browser.Events.Visibility
-    | Got (Result Api.Failure Changes)
+    | Got (Result Remote.Problem Changes)
     | Pause Bool
 
 
@@ -34,12 +44,13 @@ type alias Changes =
     { latest : Int
     , entities : List String
     , unread : Int
+    , newest : Int
     }
 
 
 init : Model
 init =
-    { active = False, visible = True, asking = False, latest = Nothing, paused = False, unread = 0 }
+    { active = False, visible = True, asking = False, latest = Nothing, paused = False, news = { unread = 0, newest = 0, answer = 0 } }
 
 
 {-| A person is signed in: begin to poll, and fix the starting point at once.
@@ -81,11 +92,11 @@ isPaused model =
     model.paused
 
 
-{-| The unread notifications the last answer named.
+{-| What the last answer said of the person's notifications.
 -}
-unread : Model -> Int
-unread model =
-    model.unread
+news : Model -> News
+news model =
+    model.news
 
 
 {-| The entities changed by someone else since the last answer come back as the last part.
@@ -104,7 +115,7 @@ update msg model =
             ( { model | visible = visibility == Browser.Events.Visible }, Cmd.none, [] )
 
         Got (Ok changes) ->
-            ( { model | asking = False, latest = Just changes.latest, unread = changes.unread }
+            ( { model | asking = False, latest = Just changes.latest, news = { unread = changes.unread, newest = changes.newest, answer = model.news.answer + 1 } }
             , Cmd.none
             , if model.latest == Nothing then
                 []
@@ -127,7 +138,8 @@ ask latest =
 
 decoder : Decoder Changes
 decoder =
-    Decode.map3 Changes
+    Decode.map4 Changes
         (Decode.field "latest" Decode.int)
         (Decode.field "entities" (Decode.list Decode.string))
-        (Decode.oneOf [ Decode.field "unread" Decode.int, Decode.succeed 0 ])
+        (Decode.field "unread" Decode.int)
+        (Decode.field "newestNotification" Decode.int)

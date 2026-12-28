@@ -157,7 +157,7 @@ appFrame model user =
          , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Overlay.map NoticesMsg (Notices.overlay ctx model.notices) ] ++ List.map (Overlay.map PaletteMsg) (Palette.overlays env model.palette))
          ]
             ++ Palette.shellAttributes env PaletteMsg model.palette
-            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Layout.row [ Layout.gap 2, Layout.alignCenter ] [ Notices.bell ctx NoticesMsg model.notices, Live.mark ctx LiveMsg model.live ], stale = Live.staleNotice ctx model.live }
+            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Layout.row [ Layout.gap 2, Layout.alignCenter ] [ Notices.bell ctx NoticesMsg model.notices, Live.mark ctx LiveMsg model.live ], stale = Live.staleNotice ctx model.live, refusal = model.refusal, onRefusalRead = RefusalRead }
             ++ menu
         )
         -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the

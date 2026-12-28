@@ -5,24 +5,25 @@ a person with a keyboard or a screen reader stands where it is put right, and th
 field until its value is another.
 -}
 
-import Api exposing (Failure)
 import Dict exposing (Dict)
 import Klar
+import Klar.Api as KlarApi
+import Klar.Remote as Remote
 
 
 {-| The id of the first field the refusal names. The list is the form's fields from the top: the name
 the server uses, and the id on the page.
 -}
-field : List ( String, String ) -> Failure -> Maybe String
+field : List ( String, String ) -> Remote.Problem -> Maybe String
 field ids failure =
-    List.filter (\( name, _ ) -> Dict.member name failure.fields) ids
+    List.filter (\( name, _ ) -> Dict.member name (KlarApi.fields failure)) ids
         |> List.head
         |> Maybe.map Tuple.second
 
 
 {-| Focus that field. A refusal that names none leaves the focus where it is: its message is announced.
 -}
-focus : List ( String, String ) -> msg -> Failure -> Cmd msg
+focus : List ( String, String ) -> msg -> Remote.Problem -> Cmd msg
 focus ids done failure =
     case field ids failure of
         Just id ->

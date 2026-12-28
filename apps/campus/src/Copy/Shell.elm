@@ -19,6 +19,7 @@ module Copy.Shell exposing
     , noAccessText
     , norwegian
     , notFoundText
+    , notSwitched
     , password
     , passwordRequired
     , permissions
@@ -30,6 +31,7 @@ module Copy.Shell exposing
     , signOut
     , signedInAs
     , signingIn
+    , stillSignedIn
     , switchDemoUser
     , userMenu
     )
@@ -54,6 +56,16 @@ signingIn locale =
 switchDemoUser : Locale -> String
 switchDemoUser locale =
     Locale.pick locale { nb = "Bytt demobruker", en = "Switch demo user" }
+
+
+stillSignedIn : Locale -> String
+stillSignedIn locale =
+    Locale.pick locale { nb = "Du er fortsatt innlogget", en = "You are still signed in" }
+
+
+notSwitched : Locale -> String
+notSwitched locale =
+    Locale.pick locale { nb = "Brukeren ble ikke byttet", en = "The user was not switched" }
 
 
 signOut : Locale -> String

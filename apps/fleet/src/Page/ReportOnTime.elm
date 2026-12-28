@@ -7,7 +7,7 @@ or beside it when both have the room for every column. Selecting a
 day or a customer in the chart opens the orders list with the same filter.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Reports as Reports exposing (OnTime)
 import Context exposing (Context)
 import Copy.Reports as Words
@@ -37,7 +37,7 @@ type alias Model =
 
 type Msg
     = FrameMsg Frame.Msg
-    | GotData (Result Failure OnTime)
+    | GotData (Result Remote.Problem OnTime)
     | Group String
     | Chosen Int
     | Retry
@@ -48,7 +48,7 @@ type Msg
 {-| What Main does after a step: an address to go to, and a failure that may end the session.
 -}
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -103,7 +103,7 @@ update msg model =
         GotData result ->
             let
                 step =
-                    idle { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) } Cmd.none
+                    idle { model | data = Remote.settle model.data result } Cmd.none
             in
             { step
                 | expired =

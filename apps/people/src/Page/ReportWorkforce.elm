@@ -5,7 +5,7 @@ module Page.ReportWorkforce exposing (Model, Msg, init, update, view)
 the same numbers with a CSV export. The definitions are printed under the charts.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Reports as Reports exposing (Reason, WorkforceMonth, WorkforceReport)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -35,7 +35,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure WorkforceReport)
+    = Got (Result Remote.Problem WorkforceReport)
     | RangeMsg DateRangePicker.Msg
     | ByChanged String
     | MonthsMsg Table.Msg
@@ -71,7 +71,7 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         Got result ->
-            ( { model | report = Ui.settle model.report result }, Cmd.none, Ui.expired result )
+            ( { model | report = Remote.settle model.report result }, Cmd.none, Ui.expired result )
 
         RangeMsg inner ->
             let

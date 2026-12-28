@@ -303,6 +303,12 @@ entity locale value =
         "session" ->
             pick locale "Økt" "Session"
 
+        "preferences" ->
+            pick locale "Innstillinger" "Settings"
+
+        "savedViews" ->
+            pick locale "Lagrede visninger" "Saved views"
+
         "" ->
             "-"
 
@@ -337,6 +343,9 @@ action locale value =
 
         [ "preferences", _ ] ->
             pick locale "Endret innstillinger" "Changed preferences"
+
+        [ "savedViews", _ ] ->
+            pick locale "Endret lagrede visninger" "Changed saved views"
 
         [ "views", _ ] ->
             pick locale "Endret lagrede visninger" "Changed saved views"
@@ -497,6 +506,15 @@ field locale key =
 
         "email" ->
             pick locale "E-post" "Email"
+
+        "locale" ->
+            Copy.language locale
+
+        "mode" ->
+            Copy.themeMode locale
+
+        "density" ->
+            Copy.density locale
 
         "role" ->
             pick locale "Rolle" "Role"

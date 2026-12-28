@@ -1,19 +1,19 @@
-module Page.Tenants exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.Tenants exposing (Model, Msg, enter, fixedViews, init, overlays, reworded, update, view)
 
 {-| The Tenants list: a `ServerList` whose query lives in the address
 (`/tenants?sort=mrr&page=2`), with a filter bar on the server's filters, quick pills, saved
-views (the person's own on the server, the shared ones locked) and a bulk add or remove tag
+views (the person's own on the server, the ones everybody has are locked) and a bulk add or remove tag
 through `ServerList.target`, and for staff who manage subscriptions a bulk Extend trial (S20).
 -}
 
 import Api
-import Api.Json as Json
 import Api.Tenants as Tenants exposing (Tenant)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Change as ChangeTexts
 import Copy.Tenants as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
@@ -22,42 +22,41 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote
 import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews exposing (SavedView)
+import Klar.SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
-import Klar.Settings as Settings
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.ExtendTrials as ExtendTrials
+import Page.ListViews as ListViews
 import Route
+import Transport
 import Ui
 
 
 type alias Model =
     { list : ServerList.State Int Tenant
     , asked : Maybe ServerList.Request
-    , views : Remote ()
-    , saves : Int
+    , views : ListViews.Model
     , tag : String
     , bulkBusy : Bool
-    , bulks : Int
+    , keys : KlarApi.Keys
     , extend : ExtendTrials.Model
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Tenant)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Tenant))
-    | ViewsLoaded (Result Api.Failure (List SavedView))
-    | ViewsSaved (Result Api.Failure (List SavedView))
-    | RetryViews
+    | Answered ServerList.Request (Result Remote.Problem (ServerList.Answer Tenant))
+    | ViewsMsg ListViews.Msg
     | TagTyped String
     | BulkTag String
     | OpenTenant Int
-    | BulkDone (Result Api.Failure { changed : Int, total : Int })
+    | BulkDone (KlarApi.Reply { changed : Int, total : Int })
     | OpenExtend
     | ExtendMsg ExtendTrials.Msg
 
@@ -68,11 +67,10 @@ init : Model
 init =
     { list = (ServerList.init "tenants" []).state
     , asked = Nothing
-    , views = Remote.NotAsked
-    , saves = 0
+    , views = ListViews.init
     , tag = ""
     , bulkBusy = False
-    , bulks = 0
+    , keys = KlarApi.keys ""
     , extend = ExtendTrials.init
     }
 
@@ -85,32 +83,41 @@ says what its last step asked for.
 enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
+        ( views, viewsCmd ) =
+            ListViews.open viewsSource context.settings context.keySeed model.views
+
         ( listed, cmd, out ) =
-            follow context model (Context.openList context query model.list)
+            follow context { model | views = views } (Context.openList context query model.list)
     in
-    case listed.views of
-        Remote.NotAsked ->
-            ( { listed | views = Remote.Loading }, Cmd.batch [ cmd, loadViews context ], out )
-
-        _ ->
-            ( listed, cmd, out )
+    ( listed, Cmd.batch [ cmd, Cmd.map ViewsMsg viewsCmd ], out )
 
 
-loadViews : Context -> Cmd Msg
-loadViews context =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    Api.request
-        { locale = locale
-        , method = "GET"
-        , path = "/api/saved-views/tenants"
-        , key = ""
-        , body = Nothing
-        , decoder = Tenants.savedViewsDecoder (Texts.sharedViewName locale)
-        , toMsg = ViewsLoaded
-        }
+{-| The language changed after the page was opened: the fixed views get their names in the new one.
+-}
+reworded : Settings -> Model -> ( Model, Cmd Msg )
+reworded settings model =
+    if model.views.stored == Remote.NotAsked then
+        ( model, Cmd.none )
+
+    else
+        ListViews.open viewsSource settings "" model.views
+            |> Tuple.mapBoth (\views -> { model | views = views }) (Cmd.map ViewsMsg)
+
+
+viewsSource : ListViews.Source
+viewsSource =
+    { list = "tenants", builtIn = fixedViews }
+
+
+{-| The views everybody has: locked, and with a key that never changes, so a person who made one the
+default finds it again whatever the language calls it.
+-}
+fixedViews : Locale -> List SavedView
+fixedViews locale =
+    [ Tenants.sharedView (Texts.quickTrials locale) "trials" "status=trial&sort=created&dir=desc"
+    , Tenants.sharedView (Texts.quickSuspended locale) "suspended" "status=suspended"
+    , Tenants.sharedView (Texts.viewTopMrr locale) "top-mrr" "status=active&sort=mrr&dir=desc"
+    ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -126,37 +133,31 @@ update context msg model =
         Answered request result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 then
+                    if KlarApi.sessionEnded failure then
                         ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow context model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow context model (ServerList.update (ServerList.got request (Err failure)) model.list)
 
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
-        ViewsLoaded (Ok views) ->
-            follow context { model | views = Remote.Loaded () } (ServerList.setViews views model.list)
+        ViewsMsg inner ->
+            let
+                answer =
+                    ListViews.update viewsSource inner model.list model.views
 
-        ViewsLoaded (Err failure) ->
-            if failure.status == 401 then
-                ( { model | views = Remote.NotAsked }, Cmd.none, [ SessionEnded ] )
+                ( next, cmd, out ) =
+                    follow context { model | views = answer.views } answer.step
+            in
+            ( next
+            , Cmd.batch [ cmd, Cmd.map ViewsMsg answer.cmd ]
+            , if answer.ended then
+                [ SessionEnded ]
 
-            else
-                ( { model | views = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
-
-        RetryViews ->
-            ( { model | views = Remote.Loading }, loadViews context, [] )
-
-        ViewsSaved (Ok _) ->
-            ( model, Cmd.none, [] )
-
-        ViewsSaved (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, [ SessionEnded ] )
-
-            else
-                ( model, Cmd.none, [ Notify Theme.Danger failure.message ] )
+              else
+                out
+            )
 
         TagTyped text ->
             ( { model | tag = text }, Cmd.none, [] )
@@ -188,23 +189,32 @@ update context msg model =
         OpenTenant id ->
             ( model, Cmd.none, [ Go (Route.href (Route.Tenant id)) ] )
 
-        BulkDone (Ok result) ->
+        BulkDone reply ->
             let
-                cleared =
-                    (ServerList.mapTable Table.clearSelection model.list).state
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
 
-                ( next, cmd, out ) =
-                    follow context { model | bulkBusy = False, tag = "" } (ServerList.refresh cleared)
+                settled =
+                    { model | bulkBusy = False, keys = keys }
             in
-            -- the bulk bar goes, and what had the focus in it
-            ( next, Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus next.list) ], Notify Theme.Success (Texts.bulkDone locale result) :: out )
+            case result of
+                Ok done ->
+                    let
+                        cleared =
+                            (ServerList.mapTable Table.clearSelection model.list).state
 
-        BulkDone (Err failure) ->
-            if failure.status == 401 then
-                ( { model | bulkBusy = False }, Cmd.none, [ SessionEnded ] )
+                        ( next, cmd, out ) =
+                            follow context { settled | tag = "" } (ServerList.refresh cleared)
+                    in
+                    -- the bulk bar goes, and what had the focus in it
+                    ( next, Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus next.list) ], Notify Theme.Success (Texts.bulkDone locale done) :: out )
 
-            else
-                ( { model | bulkBusy = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                Err failure ->
+                    if KlarApi.sessionEnded failure then
+                        ( settled, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( settled, Cmd.none, [ Notify Theme.Danger (Api.message locale failure) ] )
 
 
 {-| Adds or removes the typed tag on the selection: the ids picked, or every tenant the list's
@@ -231,18 +241,14 @@ bulk context action model =
                 ( model, Cmd.none, [ Notify Theme.Warning (Texts.tagMissing locale) ] )
 
             else
-                ( { model | bulkBusy = True, bulks = model.bulks + 1 }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = "/api/tenants/bulk"
-                    , key = "console-" ++ context.keySeed ++ "-tenants-bulk-" ++ String.fromInt model.bulks
-                    , body = Just (Tenants.bulkBody { action = action, tag = tag } chosen)
-                    , decoder = Tenants.bulkDecoder
-                    , toMsg = BulkDone
-                    }
-                , []
-                )
+                let
+                    ( keys, request ) =
+                        Context.writeAnew context
+                            { method = "POST", url = "/api/tenants/bulk", body = Just (Tenants.bulkBody { action = action, tag = tag } chosen) }
+                            Tenants.bulkDecoder
+                            model.keys
+                in
+                ( { model | bulkBusy = True, keys = keys }, Transport.send locale request BulkDone, [] )
 
         Nothing ->
             ( model, Cmd.none, [] )
@@ -294,44 +300,22 @@ follow context model step =
         locale =
             Settings.locale context.settings
 
-        ( saves, store ) =
-            case step.save of
-                Just views ->
-                    ( model.saves + 1
-                    , [ Api.request
-                            { locale = locale
-                            , method = "PUT"
-                            , path = "/api/saved-views/tenants"
-                            , key = "console-" ++ context.keySeed ++ "-tenant-views-" ++ String.fromInt model.saves
-                            , body = Just (Tenants.encodeViews views)
-                            , decoder = Tenants.savedViewsDecoder (Texts.sharedViewName locale)
-                            , toMsg = ViewsSaved
-                            }
-                      ]
-                    )
-
-                Nothing ->
-                    ( model.saves, [] )
+        ( views, viewsCmd ) =
+            ListViews.keep viewsSource step.save model.views
     in
     ( { model
         | list = step.state
-        , saves = saves
+        , views = views
         , asked = List.head (List.reverse step.requests) |> Maybe.map Just |> Maybe.withDefault model.asked
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: store
-            ++ List.map
+            :: Cmd.map ViewsMsg viewsCmd
+            :: List.map
                 (\request ->
-                    Api.request
-                        { locale = locale
-                        , method = "GET"
-                        , path = Api.listUrl "tenants" (Tenants.listParams (fields locale) request) request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Json.answer Tenants.tenantDecoder
-                        , toMsg = Answered request
-                        }
+                    Transport.send locale
+                        (KlarApi.get (Api.listUrl "tenants" (Tenants.listParams (fields locale) request) request) (KlarApi.pageDecoder Tenants.tenantDecoder))
+                        (Answered request)
                 )
                 step.requests
         )
@@ -503,14 +487,7 @@ view context model =
             { title = Copy.tenants locale
             , subtitle = Texts.intro locale
             , actions =
-                ServerList.viewSavedViews ListMsg
-                    [ SavedViews.remote model.views
-                    , SavedViews.onRetry RetryViews
-                    , SavedViews.label (Texts.viewsLabel locale)
-                    , SavedViews.alignEnd
-                    , SavedViews.settings context.settings
-                    ]
-                    model.list
+                ListViews.view { label = Texts.viewsLabel, list = ListMsg, views = ViewsMsg } context.settings model.views model.list
                     :: newTenantLink context
                     ++ exportLink context model
             }

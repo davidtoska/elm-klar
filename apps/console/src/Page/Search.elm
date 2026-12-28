@@ -5,11 +5,11 @@ kind; an exact hit (slug, organisation number, email) is marked and first. The a
 the text, so Back and a shared link work.
 -}
 
-import Api
 import Api.Search as Search
 import Context exposing (Context, Out(..))
 import Copy.Shell as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -35,7 +35,7 @@ type alias Model =
 type Msg
     = Typed String
     | Submit
-    | Got String (Result Api.Failure Search.Answer)
+    | Got String (Result Remote.Problem Search.Answer)
     | Retry
 
 
@@ -110,11 +110,11 @@ update context msg model =
                         ( { model | hits = Remote.Loaded answer }, Cmd.none, [] )
 
                     Err failure ->
-                        if failure.status == 401 then
+                        if KlarApi.sessionEnded failure then
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else
-                            ( { model | hits = Remote.fromResult (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                            ( { model | hits = Remote.fromResult (Err failure) }, Cmd.none, [] )
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }

@@ -4,7 +4,6 @@ module Page.PaymentRun exposing (Model, Msg, init, overlays, update, view)
 is, and taking the run back while nothing of it is paid.
 -}
 
-import Api
 import Api.PaymentRuns exposing (Item, Run)
 import Context exposing (Context)
 import Copy
@@ -13,6 +12,7 @@ import Copy.Lists as Lists
 import Copy.PaymentRuns as P
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -38,19 +38,19 @@ type alias Model =
     , run : Remote Run
     , table : Table.State Int
     , confirm : ConfirmDialog.State
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Run)
+    = Got (Result Remote.Problem Run)
     | Reload
     | TableMsg Table.Msg
     | Ask
     | Confirm
     | Keep
     | ConfirmMsg ConfirmDialog.Msg
-    | Cancelled (Result Api.Failure Run)
+    | Cancelled (KlarApi.Reply Run)
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -59,7 +59,7 @@ init seed id =
       , run = Remote.Loading
       , table = Table.init "payment-run-bills"
       , confirm = ConfirmDialog.init "payment-run-cancel-dialog"
-      , keys = Api.initKeys (seed ++ "-payrun-cancel")
+      , keys = KlarApi.keys (seed ++ "-payrun-cancel")
       }
     , load id
     )
@@ -106,26 +106,29 @@ update settings msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey model.keys
+                    ( keys, send ) =
+                        Ui.write (Settings.locale settings)
+                            { method = "POST", url = path model.id ++ "/cancel", body = Nothing }
+                            Api.PaymentRuns.runDecoder
+                            Cancelled
+                            model.keys
                 in
-                ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                , Api.requestIn (Settings.locale settings)
-                    { method = "POST", path = path model.id ++ "/cancel", key = key, body = Nothing, decoder = Api.PaymentRuns.runDecoder, toMsg = Cancelled }
-                , NoEffect
-                )
+                ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, send, NoEffect )
 
-        Cancelled result ->
+        Cancelled reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok run ->
                     ConfirmDialog.close model.confirm |> dialog { settled | run = Remote.Loaded run }
 
                 Err failure ->
-                    ( { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, Ui.unauthorized failure )
+                    ( { settled | confirm = ConfirmDialog.setFailed failure model.confirm }, Cmd.none, Ui.unauthorized failure )
 
 
 dialog : Model -> ( ConfirmDialog.State, Cmd ConfirmDialog.Msg ) -> ( Model, Cmd Msg, Effect )

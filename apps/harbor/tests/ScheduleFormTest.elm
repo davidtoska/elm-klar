@@ -1,11 +1,13 @@
 module ScheduleFormTest exposing (suite)
 
+import Api
 import Api.Schedule exposing (Booking)
 import Dict
 import Expect
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Locale as Locale
 import Klar.NumberInput as NumberInput
+import Klar.Remote as Remote
 import Page.ScheduleForm as ScheduleForm exposing (Target(..))
 import Test exposing (Test, describe, test)
 import Time
@@ -41,5 +43,5 @@ suite =
                     |> List.map (\at -> ScheduleForm.isDirty { moving | start = DateTimePicker.setValue (Just (DateTimePicker.fromPosix Time.utc at)) moving.start })
                     |> Expect.equal [ True, False ]
         , test "a refusal of the server is not typing" <|
-            \_ -> ScheduleForm.isDirty (ScheduleForm.failed Locale.en { status = 422, code = "validation", message = "No", fields = Dict.empty } moving) |> Expect.equal False
+            \_ -> ScheduleForm.isDirty (ScheduleForm.failed Locale.en (Api.problem Remote.validation { code = "validation", message = "No", fields = Dict.empty }) moving) |> Expect.equal False
         ]

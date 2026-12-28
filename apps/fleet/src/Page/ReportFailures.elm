@@ -6,7 +6,7 @@ the orders that failed in the area on the weekday) and a table by area or custom
 whose footers equal the headline.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Reports as Reports exposing (Failures)
 import Context exposing (Context)
 import Copy.Reports as Words
@@ -35,7 +35,7 @@ type alias Model =
 
 type Msg
     = FrameMsg Frame.Msg
-    | GotData (Result Failure Failures)
+    | GotData (Result Remote.Problem Failures)
     | Group String
     | Cell Int
     | Retry
@@ -43,7 +43,7 @@ type Msg
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Remote.Problem }
 
 
 init : Model
@@ -95,7 +95,7 @@ update msg model =
         GotData result ->
             let
                 step =
-                    idle { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) } Cmd.none
+                    idle { model | data = Remote.settle model.data result } Cmd.none
             in
             { step
                 | expired =

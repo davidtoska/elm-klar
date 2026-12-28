@@ -21,7 +21,7 @@ func TestNoteNotifiesAssignee(t *testing.T) {
 		t.Fatal(err)
 	}
 	told := func() int64 {
-		return app.one("SELECT COUNT(*) FROM notifications WHERE user_id=? AND kind='note' AND entity='exception' AND entity_id=?", danaID, id)
+		return app.one("SELECT COUNT(*) FROM klar_notifications WHERE user_id=? AND kind='note' AND entity='exception' AND entity_id=?", danaID, id)
 	}
 	expect(t, app.note(mats, "exception", id, "Nobody has it yet"), 201)
 	if told() != 0 {

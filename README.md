@@ -14,7 +14,7 @@ See [ROADMAP.md](https://github.com/davidtoska/elm-klar/blob/main/ROADMAP.md) fo
 - Building an application: [AI.md](https://github.com/davidtoska/elm-klar/blob/main/AI.md).
 - Full module reference: [generated documentation](https://github.com/davidtoska/elm-klar/blob/main/ai/modules/README.md).
 - Standalone Elm/Go/SQLite applications: [apps/](https://github.com/davidtoska/elm-klar/blob/main/apps/README.md).
-- A Go server for it: [klar-go](https://github.com/davidtoska/elm-klar/blob/main/klar-go/doc.go), and [its protocol from Elm](https://github.com/davidtoska/elm-klar/blob/main/website/HTTP.md#a-klar-go-server).
+- A Go server for it: [klar-go](https://github.com/davidtoska/elm-klar/blob/main/klar-go/README.md), and [its protocol from Elm](https://github.com/davidtoska/elm-klar/blob/main/website/HTTP.md#a-klar-go-server).
 - Developing the library: [AGENTS.md](https://github.com/davidtoska/elm-klar/blob/main/AGENTS.md).
 
 From 1.0.0 the package installs with `elm install davidtoska/elm-klar`. Until
@@ -47,7 +47,7 @@ wiring for the shell, settings, table, HTTP requests and overlays.
 
 ## What Klar provides
 
-The package exposes 157 modules: tables and server lists, searchable and
+The package exposes 159 modules: tables and server lists, searchable and
 hierarchical pickers, forms and validation, an editable data grid (`Klar.DataGrid`),
 exact money, dates and recurrence, a day, week and month time grid (`Klar.TimeGrid`),
 charts including heat maps, overlays, menus and a menubar, keyboard navigation,

@@ -4,11 +4,11 @@ module Api.Settings exposing (Personal, Settings, decoder, eventMinutes, fetch, 
 "View" menu of the calendar saves its own part of the same record.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.People exposing (Hour)
-import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Remote exposing (Problem)
 
 
 {-| `zone` is empty when the page follows the clock of the device, `second` when there is no
@@ -64,12 +64,14 @@ personal =
         (Decode.at [ "org", "speedyMeetings" ] Decode.bool)
 
 
-fetch : (Result Failure Personal -> msg) -> Cmd msg
+fetch : (Result Problem Personal -> msg) -> Cmd msg
 fetch =
-    Api.call { method = "GET", path = "api/session", key = Nothing, body = Nothing } personal
+    Api.get
+        "api/session"
+        personal
 
 
-save : Settings -> Request Settings
+save : Settings -> Api.Write Settings
 save settings =
     { method = "PUT"
     , path = "api/settings"

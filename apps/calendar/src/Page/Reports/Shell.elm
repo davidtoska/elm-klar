@@ -4,7 +4,7 @@ module Page.Reports.Shell exposing (Model, Msg, Report, addressChanged, enter, i
 one request for the whole report, and its CSV file. A page gives its `Report` and draws the answer.
 -}
 
-import Api exposing (Failure)
+import Api
 import Api.Csv
 import Api.Reports as Reports
 import Browser.Navigation as Nav
@@ -14,6 +14,7 @@ import Copy.Reports as Copy
 import Dict
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.DateRangePicker as DateRangePicker
@@ -62,7 +63,7 @@ type Msg data
     = PeriodMsg DateRangePicker.Msg
     | ChoiceMsg (Select.Msg String)
     | TableMsg Table.Msg
-    | Got Asked (Result Failure data)
+    | Got Asked (Result Problem data)
     | Retry
     | ExportCsv
     | GotCsv Asked (Result Problem String)
@@ -213,11 +214,11 @@ update key report msg model =
 
             else
                 ( { model
-                    | answer = Remote.settle model.answer (Result.mapError Api.toProblem result)
+                    | answer = Remote.settle model.answer result
                     , rangeError =
                         case result of
                             Err failure ->
-                                List.filterMap (\name -> Dict.get name failure.fields) [ "from", "to" ] |> List.head
+                                List.filterMap (\name -> Dict.get name (KlarApi.fields failure)) [ "from", "to" ] |> List.head
 
                             Ok _ ->
                                 Nothing

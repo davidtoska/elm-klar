@@ -271,7 +271,7 @@ func TestBursarSeesNoPupilRecords(t *testing.T) {
 	if r = a.act(admin, a.get(fmt.Sprintf("/api/invoices/%d", id), admin).json(), "payments", pay(1000)); r.status != 200 {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
-	if a.one(`SELECT count(*) FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.role='bursar' AND n.kind='paymentReceived'`) != 1 {
+	if a.one(`SELECT count(*) FROM klar_notifications n JOIN users u ON u.id=n.user_id WHERE u.role='bursar' AND n.kind='paymentReceived'`) != 1 {
 		t.Error("no notification")
 	}
 }

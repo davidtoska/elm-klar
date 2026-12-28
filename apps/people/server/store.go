@@ -169,7 +169,8 @@ DROP INDEX employees_name;
 CREATE INDEX employees_name ON employees(last_name COLLATE NOCASE, first_name COLLATE NOCASE, id);
 `},
 	// A one-time password lets its owner in only to choose another (password.go).
-	{Version: 18, Name: "one-time passwords", SQL: `ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0;`}}
+	{Version: 18, Name: "one-time passwords", SQL: `ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0;`},
+	{Version: 19, Name: "personal data in klar-go", SQL: migration19}}
 
 func count(db DB, query string, args ...any) int {
 	var n int

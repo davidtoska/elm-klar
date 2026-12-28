@@ -4,22 +4,23 @@ module Lists exposing (Followed, Kind, Msg(..), Out, Page, Place, Setup, answer,
 slices): the page's state (the list, its status control, the window the server cut it to),
 what to do with a step, and what to do with the server's answer.
 
-Main keeps one `Page` per list, hands it the `Place` (is the list's own address shown, and
-what is the address's query now) and takes back an `Out`: the query to remember, an address to
+Main keeps one `Page` per list, hands it the `Place` (is the list's own address shown, what is the
+address's query now, and the person's settings with a seed for the keys of the saved views) and takes back an `Out`: the query to remember, an address to
 write, or a failure that ends the session.
 
 -}
 
-import Api exposing (Failure, Paged)
-import Json.Decode as D exposing (Decoder)
-import Json.Encode as E
+import Api exposing (Paged)
+import Json.Decode exposing (Decoder)
 import Klar
+import Klar.Api as KlarApi
 import Klar.Date as Date
-import Klar.Remote as Remote exposing (Remote)
-import Klar.SavedViews as SavedViews
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.ServerList as ServerList
+import Klar.Settings exposing (Settings)
 import Klar.Table as Table
+import Page.ListViews as ListViews
 import StatusRule
 import Time
 
@@ -29,26 +30,24 @@ type alias Page row =
     , status : Select.State String
     , window : ( Int, Maybe String )
     , failedArea : String
-    , views : Remote ()
-    , saves : Int
+    , views : ListViews.Model
     }
 
 
 type Msg row
     = Table (ServerList.Msg row)
     | Status (Select.Msg String)
-    | Got ServerList.Request (Result Failure (Paged row))
+    | Got ServerList.Request (Result Remote.Problem (Paged row))
     | Quick String
     | Focused
     | Refresh
-    | GotViews (Result Failure (List SavedViews.SavedView))
-    | RetryViews
+    | ViewsMsg ListViews.Msg
     | Settled
-    | Saved (Result Failure ())
 
 
 {-| What differs between the lists: the server's resource name (also the id prefix), the page's
-path, the parameters the list owns, the row decoder and what a quick filter does.
+path, the parameters the list owns, the row decoder, what a quick filter does and the name its saved
+views have on the server, when it keeps any.
 -}
 type alias Kind row =
     { name : String
@@ -58,16 +57,15 @@ type alias Kind row =
     , quick : String -> List ( String, String ) -> List ( String, String )
     , ruled : Bool
     , views : Maybe String
-    , keyBase : String
     }
 
 
 type alias Place =
-    { onRoute : Bool, query : String }
+    { onRoute : Bool, query : String, settings : Settings, seed : String }
 
 
 type alias Out =
-    { query : String, address : Maybe String, expired : Maybe Failure }
+    { query : String, address : Maybe String, expired : Maybe Remote.Problem }
 
 
 {-| A server list with the page's own parameters declared. `ServerList.init` always returns a
@@ -79,8 +77,7 @@ init kind =
     , status = Select.init (kind.name ++ "-status")
     , window = ( 0, Nothing )
     , failedArea = ""
-    , views = Remote.NotAsked
-    , saves = 0
+    , views = ListViews.init
     }
 
 
@@ -92,28 +89,22 @@ enter kind place page =
         ( opened, cmd, out ) =
             step kind place page (ServerList.fromQueryString place.query page.list)
 
-        ( loaded, load ) =
-            loadViews kind opened
+        ( views, load ) =
+            case source kind of
+                Just of_ ->
+                    ListViews.open of_ place.settings (place.seed ++ "-" ++ kind.name) opened.views
+
+                Nothing ->
+                    ( opened.views, Cmd.none )
     in
-    ( loaded, Cmd.batch [ cmd, load ], out )
+    ( { opened | views = views }, Cmd.batch [ cmd, Cmd.map ViewsMsg load ], out )
 
 
-{-| The saved views of a list that keeps them, asked for when the page opens and not yet there.
+{-| The saved views of a list that keeps them. No list has views of its own for everybody.
 -}
-loadViews : Kind row -> Page row -> ( Page row, Cmd (Msg row) )
-loadViews kind page =
-    case kind.views of
-        Just name ->
-            if Remote.isLoaded page.views || Remote.isLoading page.views then
-                ( page, Cmd.none )
-
-            else
-                ( { page | views = Remote.Loading }
-                , Api.get ("/api/views/" ++ name) (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity)) GotViews
-                )
-
-        Nothing ->
-            ( page, Cmd.none )
+source : Kind row -> Maybe ListViews.Source
+source kind =
+    Maybe.map (\name -> { list = name, builtIn = \_ -> [] }) kind.views
 
 
 {-| A step, then a second one on the state it left: the requests of the second are the ones to
@@ -216,35 +207,26 @@ update kind place msg page =
             -- A bulk action changed rows on the server: the selection is spent, the list asks again.
             step kind place page (chain (ServerList.mapTable Table.clearSelection page.list) ServerList.refresh)
 
-        RetryViews ->
-            let
-                ( next, cmd ) =
-                    loadViews kind { page | views = Remote.NotAsked }
-            in
-            ( next, cmd, unchanged place )
+        ViewsMsg inner ->
+            case source kind of
+                Just of_ ->
+                    let
+                        done =
+                            ListViews.update of_ inner page.list page.views
 
-        GotViews result ->
-            case result of
-                Ok views ->
-                    step kind place { page | views = Remote.Loaded () } (ServerList.setViews views page.list)
+                        ( next, cmd, out ) =
+                            step kind place { page | views = done.views } done.step
+                    in
+                    ( next
+                    , Cmd.batch [ Cmd.map ViewsMsg done.cmd, cmd ]
+                    , if done.ended then
+                        { out | expired = Just (Remote.problem Remote.unauthorized) }
 
-                Err failure ->
-                    if failure.status == 401 then
-                        ( page, Cmd.none, { query = place.query, address = Nothing, expired = Just failure } )
+                      else
+                        out
+                    )
 
-                    else
-                        ( { page | views = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unchanged place )
-
-        Saved result ->
-            case result of
-                Err failure ->
-                    if failure.status == 401 then
-                        ( page, Cmd.none, { query = place.query, address = Nothing, expired = Just failure } )
-
-                    else
-                        ( { page | views = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unchanged place )
-
-                Ok () ->
+                Nothing ->
                     ( page, Cmd.none, unchanged place )
 
         Got request result ->
@@ -273,6 +255,14 @@ step kind place page next =
                 , fetch = \request -> Api.get (Api.listUrl kind.name request) (Api.pagedDecoder kind.decoder) (Got request)
                 }
                 next
+
+        ( views, saving ) =
+            case source kind of
+                Just of_ ->
+                    ListViews.keep of_ next.save page.views
+
+                Nothing ->
+                    ( page.views, Cmd.none )
     in
     ( { page
         | list = done.state
@@ -285,31 +275,14 @@ step kind place page next =
                     done.status
                 )
                 page.status
-        , saves =
-            if next.save == Nothing then
-                page.saves
-
-            else
-                page.saves + 1
+        , views = views
       }
-    , Cmd.batch [ done.cmd, saveCmd kind page next.save ]
+    , Cmd.batch [ done.cmd, Cmd.map ViewsMsg saving ]
     , { query = done.query, address = done.address, expired = Nothing }
     )
 
 
-{-| The user's views, stored whole: one write, one key.
--}
-saveCmd : Kind row -> Page row -> Maybe (List SavedViews.SavedView) -> Cmd (Msg row)
-saveCmd kind page save =
-    case ( kind.views, save ) of
-        ( Just name, Just views ) ->
-            Api.send "PUT" ("/api/views/" ++ name) (Just (kind.keyBase ++ "-views-" ++ String.fromInt page.saves)) (Just (E.list SavedViews.encode views)) (D.succeed ()) Saved
-
-        _ ->
-            Cmd.none
-
-
-windowOf : Result Failure (Paged a) -> ( Int, Maybe String )
+windowOf : Result Remote.Problem (Paged a) -> ( Int, Maybe String )
 windowOf result =
     case result of
         Ok paged ->
@@ -377,18 +350,18 @@ follow setup next =
 {-| The list's message for an answer, or the failure when it is a 401 (the session is over:
 the list is not told, the sign-in page takes over).
 -}
-answer : ServerList.Request -> Result Failure (Paged row) -> Result Failure (ServerList.Msg row)
+answer : ServerList.Request -> Result Remote.Problem (Paged row) -> Result Remote.Problem (ServerList.Msg row)
 answer request result =
     case result of
         Ok paged ->
             Ok (ServerList.got request (Ok { rows = paged.items, total = Just paged.total }))
 
         Err failure ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 Err failure
 
             else
-                Ok (ServerList.got request (Err (Api.failureProblem failure)))
+                Ok (ServerList.got request (Err failure))
 
 
 {-| The quick filters of the orders list as parameters of the list: each replaces the status

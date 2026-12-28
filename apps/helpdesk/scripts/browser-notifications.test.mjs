@@ -108,3 +108,30 @@ test('N2 Bell and settings: the bell opens the same centre, a switched-off kind 
   await page.wait(`location.pathname === "/tickets/${id}"`, 'the ticket to open');
   assert.deepEqual(problems(page, /status of 401/), []);
 });
+
+test('a notification whose dismissal was lost is back, and the page says that it is not certain', { timeout: 150000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const me = (await api(server.url, cookie, 'GET', '/api/session')).body.user;
+  await asLead('/notifications');
+  await page.wait('!!document.getElementById("notification-page")', 'the centre');
+  const subject = `Not dismissed ${Date.now()}`;
+  await customerReplyOn(cookie, me, subject);
+  const shown = `document.getElementById("notification-page").innerText.includes(${JSON.stringify(subject)})`;
+  await page.wait(shown, 'the reply in the centre');
+  const before = await unread();
+  // the line is down for everything about the notifications, so the page cannot ask how it is either
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*/api/notifications*'] });
+  try {
+    await pressIn(subject, 'Dismiss');
+    await page.wait('document.body.innerText.includes("It is not certain that the notifications were changed")', 'the words of the failure');
+    assert.ok(await page.evaluate(shown), 'it is still there');
+    assert.equal(await unread(), before, 'and still counted');
+  } finally {
+    await page.send('Network.setBlockedURLs', { urls: [] });
+  }
+  await pressIn(subject, 'Dismiss');
+  await page.wait(`!${shown}`, 'the item gone');
+  assert.deepEqual(problems(page, /status of 401|ERR_BLOCKED_BY_CLIENT/), []);
+});

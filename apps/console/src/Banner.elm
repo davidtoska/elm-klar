@@ -6,17 +6,15 @@ session ends. The minutes count down from `leftMs`, the time the server said was
 answer: the browser's clock and the server's may differ (`--clock`), so they are never compared.
 -}
 
-import Api
 import Api.Session exposing (Session)
 import Copy.Support as Texts
 import Json.Decode as Decode
-import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 
@@ -30,17 +28,9 @@ tickMs =
 
 {-| Stop viewing: ends the caller's own session; the answer is the tenant that was viewed.
 -}
-stop : Locale -> String -> (Result Api.Failure Int -> msg) -> Cmd msg
-stop locale key toMsg =
-    Api.request
-        { locale = locale
-        , method = "DELETE"
-        , path = "/api/impersonations/current"
-        , key = key
-        , body = Just (Encode.object [])
-        , decoder = Decode.field "tenantId" Decode.int
-        , toMsg = toMsg
-        }
+stop : KlarApi.Keys -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply Int) )
+stop =
+    KlarApi.write { method = "DELETE", url = "/api/impersonations/current", body = Nothing } (Decode.field "tenantId" Decode.int)
 
 
 {-| One tick later: the session with less time left.

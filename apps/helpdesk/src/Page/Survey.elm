@@ -12,6 +12,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
@@ -36,23 +37,23 @@ type alias State =
     , errors : Dict String String
     , message : Maybe String
     , sending : Bool
-    , writes : Int
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got (Result Api.Failure Survey)
+    = Got (Result Remote.Problem Survey)
     | Retry
     | Choose Locale
     | Score Int
     | Comment String
     | Send
-    | Sent (Result Api.Failure Survey)
+    | Sent (KlarApi.Reply Survey)
     | NoOp
 
 
-init : State
-init =
+init : KlarApi.Keys -> State
+init keys =
     { token = ""
     , survey = Remote.NotAsked
     , chosen = Nothing
@@ -61,7 +62,7 @@ init =
     , errors = Dict.empty
     , message = Nothing
     , sending = False
-    , writes = 0
+    , keys = keys
     }
 
 
@@ -71,7 +72,11 @@ open l token state =
         ( state, Cmd.none )
 
     else
-        ( { init | token = token, survey = Remote.Loading }, Surveys.get l token Got )
+        let
+            fresh =
+                init state.keys
+        in
+        ( { fresh | token = token, survey = Remote.Loading }, Surveys.get l token Got )
 
 
 {-| The language of the page: the one the person chose, else the customer's, else the browser's.
@@ -89,15 +94,15 @@ language settings state =
             Settings.locale settings
 
 
-update : Settings -> String -> Msg -> State -> ( State, Cmd Msg )
-update settings seed msg state =
+update : Settings -> Msg -> State -> ( State, Cmd Msg )
+update settings msg state =
     let
         l =
             language settings state
     in
     case msg of
         Got result ->
-            ( { state | survey = Remote.settle state.survey (Result.mapError .problem result) }, Cmd.none )
+            ( { state | survey = Remote.settle state.survey result }, Cmd.none )
 
         Retry ->
             ( { state | survey = Remote.refresh state.survey }, Surveys.get l state.token Got )
@@ -116,35 +121,36 @@ update settings seed msg state =
                 ( state, Cmd.none )
 
             else
-                ( { state | sending = True, errors = Dict.empty, message = Nothing, writes = state.writes + 1 }
-                , Surveys.answer l
-                    (seed ++ "-survey-" ++ String.fromInt (state.writes + 1))
-                    state.token
-                    { score = Maybe.withDefault 0 state.score, comment = state.comment }
-                    Sent
-                )
+                Surveys.answer l state.token { score = Maybe.withDefault 0 state.score, comment = state.comment } Sent state
+                    |> Tuple.mapFirst (\next -> { next | sending = True, errors = Dict.empty, message = Nothing })
 
-        Sent (Ok survey) ->
-            ( { state | sending = False, survey = Remote.Loaded survey }, Klar.focus doneId NoOp )
+        Sent reply ->
+            case Api.settle reply state of
+                ( next, Ok survey ) ->
+                    ( { next | sending = False, survey = Remote.Loaded survey }, Klar.focus doneId NoOp )
 
-        Sent (Err error) ->
-            if error.status == 409 then
-                -- Rated in another tab, reopened or too late: the page says which.
-                ( { state | sending = False, survey = Remote.refresh state.survey }
-                , Cmd.batch [ Surveys.get l state.token Got, Klar.focus doneId NoOp ]
-                )
+                ( next, Err error ) ->
+                    let
+                        fields =
+                            KlarApi.fields error
+                    in
+                    if Remote.kind error == Remote.conflict then
+                        -- Rated in another tab, reopened or too late: the page says which.
+                        ( { next | sending = False, survey = Remote.refresh next.survey }
+                        , Cmd.batch [ Surveys.get l next.token Got, Klar.focus doneId NoOp ]
+                        )
 
-            else if Dict.isEmpty error.fields then
-                ( { state | sending = False, message = Just error.message }, Cmd.none )
+                    else if Dict.isEmpty fields then
+                        ( { next | sending = False, message = Just (Api.message l error) }, Cmd.none )
 
-            else
-                ( { state | sending = False, errors = error.fields }
-                , if Dict.member "score" error.fields then
-                    Klar.focus scoreId NoOp
+                    else
+                        ( { next | sending = False, errors = fields }
+                        , if Dict.member "score" fields then
+                            Klar.focus scoreId NoOp
 
-                  else
-                    Klar.focus commentId NoOp
-                )
+                          else
+                            Klar.focus commentId NoOp
+                        )
 
         NoOp ->
             ( state, Cmd.none )

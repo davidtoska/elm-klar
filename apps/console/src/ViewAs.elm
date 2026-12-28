@@ -7,11 +7,11 @@ dialog. A start that worked is reported to the page (the tenant id), which tells
 page model and load the session again.
 -}
 
-import Api
 import Api.Impersonation as Impersonation
 import Context exposing (Context)
 import Copy.Support as Texts
 import Html exposing (Html)
+import Klar.Api as KlarApi
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Layout as Layout
 import Klar.Overlay exposing (Overlay)
@@ -20,6 +20,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Transport
 
 
 type alias Target =
@@ -35,7 +36,7 @@ type alias Model =
     , reason : String
     , minutes : String
     , mode : String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
@@ -46,7 +47,7 @@ type Msg
     | ModeChosen String
     | Confirm
     | Cancel
-    | Started (Result Api.Failure Int)
+    | Started (KlarApi.Reply Int)
 
 
 init : String -> Model
@@ -56,7 +57,7 @@ init id =
     , reason = ""
     , minutes = "30"
     , mode = "read"
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -74,7 +75,7 @@ open context opener target model =
         , reason = ""
         , minutes = "30"
         , mode = "read"
-        , keys = Api.initKeys
+        , keys = KlarApi.keys ""
       }
     , Cmd.map DialogMsg cmd
     )
@@ -120,38 +121,39 @@ update context msg model =
 
                     else
                         let
-                            ( key, keys ) =
-                                Api.takeKey context.keySeed model.keys
+                            ( keys, request ) =
+                                Context.write context
+                                    { method = "POST"
+                                    , url = "/api/impersonations"
+                                    , body =
+                                        Just
+                                            (Impersonation.startBody
+                                                { tenantId = target.tenantId
+                                                , memberId = target.memberId
+                                                , reason = model.reason
+                                                , minutes = String.toInt model.minutes |> Maybe.withDefault 30
+                                                , mode = model.mode
+                                                }
+                                            )
+                                    }
+                                    Impersonation.startedDecoder
+                                    model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
-                        , Api.request
-                            { locale = Settings.locale context.settings
-                            , method = "POST"
-                            , path = "/api/impersonations"
-                            , key = key
-                            , body =
-                                Just
-                                    (Impersonation.startBody
-                                        { tenantId = target.tenantId
-                                        , memberId = target.memberId
-                                        , reason = model.reason
-                                        , minutes = String.toInt model.minutes |> Maybe.withDefault 30
-                                        , mode = model.mode
-                                        }
-                                    )
-                            , decoder = Impersonation.startedDecoder
-                            , toMsg = Started
-                            }
+                        , Transport.send (Settings.locale context.settings) request Started
                         , Nothing
                         )
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        Started result ->
+        Started reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok _ ->
@@ -161,7 +163,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, Nothing )
+                    ( { settled | dialog = ConfirmDialog.setFailed failure settled.dialog }, Cmd.none, Nothing )
 
 
 {-| Why the "View as" button of the page is disabled, for the staff who have it.

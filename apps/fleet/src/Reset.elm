@@ -5,12 +5,13 @@ loaded stays.
 -}
 
 import AdminScreens
-import Api exposing (Failure, User)
+import Api exposing (User)
 import Browser.Navigation as Nav
 import CustomerPages
 import DriverPages
 import DriverScreens
 import Kinds
+import Klar.Api as KlarApi
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Remote as Remote
 import Lists
@@ -34,48 +35,60 @@ import VehicleScreens
 import WorkOrderScreens
 
 
-expireOnMaybe : Maybe Failure -> Model -> Model
+expireOnMaybe : Maybe Remote.Problem -> Model -> Model
 expireOnMaybe failure model =
     Maybe.map (\f -> expireFailure f model) failure |> Maybe.withDefault model
 
 
-expireFailure : Failure -> Model -> Model
+{-| The session has ended. Another answer that says the same, after that, changes nothing: the person may be
+signing in again.
+-}
+expireFailure : Remote.Problem -> Model -> Model
 expireFailure failure model =
-    if failure.status == 401 then
-        { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }
+    if KlarApi.sessionEnded failure && Remote.toMaybe model.session /= Nothing then
+        { model | session = Remote.Failed failure, signInFailure = Just failure }
 
     else
         model
 
 
-{-| Sign-out and the demo switch start from empty lists.
+{-| Sign-out and the demo switch start from empty lists. What was asked for before is not heard after it
+(`person`), and the new pages take keys of their own (`visits`).
 -}
 forgetLists : Model -> Model
-forgetLists model =
+forgetLists before =
+    let
+        model =
+            { before | person = before.person + 1, visits = before.visits + 1 }
+
+        seed name =
+            Types.seedOf model ++ "-" ++ name
+    in
     { model
         | dashboard = PageDashboard.init
         , orders = Lists.init (Kinds.orders Time.utc model.now)
-        , ordersBulk = OrdersBulk.init
+        , ordersBulk = OrdersBulk.init (seed "bulk")
         , vehicles = VehicleScreens.init
         , maintenance = Maintenance.init
         , workOrders = WorkOrderScreens.init
         , reports = ReportScreens.init
         , admin = AdminScreens.init
         , imports = PageImport.init ""
-        , ownSettings = PageSettings.init
+        , ownSettings = PageSettings.init (seed "settings")
         , preferenceSave = Preferences.idle
         , depots = Remote.NotAsked
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
-        , exceptions = PageExceptions.init model.seed
+        , exceptions = PageExceptions.init (seed "exceptions")
         , exceptionCount = Nothing
         , driver = DriverPages.init
         , order = Nothing
         , orderForm = Nothing
         , flash = Nothing
+        , refusal = Nothing
         , live = Live.init
-        , notices = Notices.init
+        , notices = Notices.init model.notices.keys
         , palette = Palette.init
         , guard = LeaveGuard.setDirty () False model.guard
         , search = PageSearch.init
@@ -197,7 +210,7 @@ reportsStep model step =
 -}
 settingsUpdate : PageSettings.Msg -> Model -> ( Model, Cmd Msg )
 settingsUpdate inner model =
-    PageSettings.update (Types.context model) (model.seed ++ "-" ++ String.fromInt model.visits) inner model.ownSettings
+    PageSettings.update (Types.context model) inner model.ownSettings
         |> Tuple.mapBoth (\page -> expireOnMaybe (PageSettings.failure inner) { model | ownSettings = page }) (Cmd.map SettingsMsg)
 
 
@@ -247,7 +260,7 @@ enterScreens user model =
         Just ( { model | depots = Remote.refresh model.depots }, Api.get "/api/depots" Api.depotsDecoder GotDepots )
 
     else if Route.isImport model.route && List.member "order.import" user.permissions then
-        Just (importStep model (PageImport.enter (Types.context model) (model.seed ++ "-i" ++ String.fromInt model.visits) (Route.importId model.route) model.imports))
+        Just (importStep model (PageImport.enter (Types.context model) (Types.seedOf model ++ "-import") (Route.importId model.route) model.imports))
 
     else if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
         Just (customersStep model (CustomerPages.enter (customersEnv model) model.route model.customers))

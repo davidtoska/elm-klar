@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Api as KlarApi
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -36,6 +37,7 @@ import Klar.Theme as Theme
 import Page.Security.Policy as Policy exposing (Draft, Policy)
 import Route
 import Time
+import Transport
 import Ui
 
 
@@ -82,15 +84,15 @@ type alias Model =
     , conflict : Conflict.State Policy
     , busy : Bool
     , next : { domains : Maybe String, sessions : Maybe String }
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = GotPolicy Int (Result Api.Failure Policy)
-    | GotImpact (Result Api.Failure Impact)
-    | GotDomains (Result Api.Failure (List Domain))
-    | GotSessions (Result Api.Failure (List Live))
+    = GotPolicy Int (Result Remote.Problem Policy)
+    | GotImpact (Result Remote.Problem Impact)
+    | GotDomains (Result Remote.Problem (List Domain))
+    | GotSessions (Result Remote.Problem (List Live))
     | Retry
     | MinLength String
     | GraceDays String
@@ -100,14 +102,14 @@ type Msg
     | IpsMsg TagInput.Msg
     | NewDomain String
     | Save String
-    | Saved String (Result Api.Failure Policy)
+    | Saved String (KlarApi.Reply Policy)
     | ConflictMsg Conflict.Msg
     | AddDomain
     | Verify Int
     | AskRemove Domain
     | RemoveMsg Ask.Msg
     | Revoke String
-    | Acted (Result Api.Failure ())
+    | Acted (KlarApi.Reply ())
 
 
 init : Model
@@ -129,7 +131,7 @@ init =
     , conflict = Conflict.init "security-conflict"
     , busy = False
     , next = { domains = Nothing, sessions = Nothing }
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -166,17 +168,9 @@ liveDecoder =
         (Decode.field "current" Decode.bool)
 
 
-get : Context -> String -> Decoder a -> (Result Api.Failure a -> msg) -> Cmd msg
-get context path decoder toMsg =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path
-        , key = ""
-        , body = Nothing
-        , decoder = decoder
-        , toMsg = toMsg
-        }
+get : Context -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+get context path decoder =
+    Transport.send (Settings.locale context.settings) (KlarApi.get path decoder)
 
 
 fetchAll : Context -> Int -> Cmd Msg
@@ -201,7 +195,7 @@ enter context id model =
                     model
 
                 ( False, _ ) ->
-                    { init | tenantId = id, keys = Api.initKeys }
+                    { init | tenantId = id, keys = KlarApi.keys "" }
     in
     ( { next | policy = Remote.refresh next.policy }, fetchAll context id, [] )
 
@@ -228,32 +222,24 @@ writeDraft draft model =
     }
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
+failed : Locale -> Remote.Problem -> List Out
+failed locale failure =
+    if KlarApi.sessionEnded failure then
         [ SessionEnded ]
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Api.message locale failure) ]
 
 
-write : Context -> Model -> String -> String -> Maybe Encode.Value -> Decoder a -> (Result Api.Failure a -> Msg) -> ( Model, Cmd Msg )
+write : Context -> Model -> String -> String -> Maybe Encode.Value -> Decoder a -> (KlarApi.Reply a -> Msg) -> ( Model, Cmd Msg )
 write context model method tail body decoder toMsg =
-    let
-        ( key, keys ) =
-            Api.takeKey context.keySeed model.keys
-    in
-    ( { model | busy = True, keys = keys, errors = Dict.empty }
-    , Api.request
-        { locale = Settings.locale context.settings
-        , method = method
-        , path = base model.tenantId tail
-        , key = key
-        , body = body
-        , decoder = decoder
-        , toMsg = toMsg
-        }
-    )
+    Context.write context { method = method, url = base model.tenantId tail, body = body } decoder model.keys
+        |> sending context model toMsg
+
+
+sending : Context -> Model -> (KlarApi.Reply a -> Msg) -> ( KlarApi.Keys, KlarApi.Request (KlarApi.Reply a) ) -> ( Model, Cmd Msg )
+sending context model toMsg ( keys, request ) =
+    ( { model | busy = True, keys = keys, errors = Dict.empty }, Transport.send (Settings.locale context.settings) request toMsg )
 
 
 sectionBody : Model -> Int -> String -> Encode.Value
@@ -285,9 +271,6 @@ update context msg model =
         locale =
             Settings.locale context.settings
 
-        settle result m =
-            { m | busy = False, keys = Api.settleKey result m.keys }
-
         refresh m =
             ( m, fetchAll context m.tenantId, [] )
     in
@@ -309,11 +292,11 @@ update context msg model =
                     ( model, Cmd.none, [] )
 
         GotPolicy _ (Err failure) ->
-            if failure.status == 401 then
+            if KlarApi.sessionEnded failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | policy = Remote.settle model.policy (Err (Api.toProblem failure)) }, Cmd.none, [] )
+                ( { model | policy = Remote.settle model.policy (Err failure) }, Cmd.none, [] )
 
         GotImpact (Ok impact) ->
             ( { model | impact = Just impact }, Cmd.none, [] )
@@ -381,13 +364,17 @@ update context msg model =
                 ( conflict, cmd, Nothing ) ->
                     ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
 
-        Saved section result ->
+        Saved section reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                answered =
+                    { model | busy = False, keys = keys }
+            in
             case result of
                 Ok policy ->
                     let
-                        answered =
-                            settle result model
-
                         settled =
                             writeDraft (Policy.keepOthers locale section (Remote.toMaybe model.policy |> Maybe.withDefault policy) policy (draftOf model))
                                 { answered | conflict = Conflict.close model.conflict, policy = Remote.Loaded policy }
@@ -398,20 +385,16 @@ update context msg model =
                     )
 
                 Err failure ->
-                    let
-                        settled =
-                            settle result model
-                    in
-                    if failure.status == 401 then
-                        ( settled, Cmd.none, [ SessionEnded ] )
+                    if KlarApi.sessionEnded failure then
+                        ( answered, Cmd.none, [ SessionEnded ] )
 
                     else
                         case ( Remote.toMaybe model.policy, Api.changedMeanwhile Policy.decoder failure ) of
                             ( Just before, Just latest ) ->
-                                ( { settled | conflict = Conflict.open before latest failure.message settled.conflict }, Cmd.none, [ FocusOn "security-conflict" ] )
+                                ( { answered | conflict = Conflict.open before latest (Api.message locale failure) answered.conflict }, Cmd.none, [ FocusOn "security-conflict" ] )
 
                             _ ->
-                                ( { settled | errors = failure.fields }, Cmd.none, refused failure )
+                                ( { answered | errors = KlarApi.fields failure }, Cmd.none, refused locale failure )
 
         AddDomain ->
             let
@@ -423,7 +406,9 @@ update context msg model =
         Verify id ->
             let
                 ( next, cmd ) =
-                    write context model "POST" ("domains/" ++ String.fromInt id ++ "/verify") (Just (Encode.object [])) (Decode.succeed ()) Acted
+                    -- the record is looked up each time it is asked for
+                    Context.writeAnew context { method = "POST", url = base model.tenantId ("domains/" ++ String.fromInt id ++ "/verify"), body = Just (Encode.object []) } (Decode.succeed ()) model.keys
+                        |> sending context model Acted
             in
             ( next, cmd, [] )
 
@@ -436,7 +421,8 @@ update context msg model =
                 ( removing, cmd, Just domain ) ->
                     let
                         ( next, sent ) =
-                            write context { model | removing = removing, next = { domains = Just "security-new-domain", sessions = Nothing } } "DELETE" ("domains/" ++ String.fromInt domain.id) Nothing (Decode.succeed ()) Acted
+                            -- fresh keys: a domain that is taken away may be added again, by the same name
+                            write context { model | keys = KlarApi.keys "", removing = removing, next = { domains = Just "security-new-domain", sessions = Nothing } } "DELETE" ("domains/" ++ String.fromInt domain.id) Nothing (Decode.succeed ()) Acted
                     in
                     ( next, Cmd.batch [ Cmd.map RemoveMsg cmd, sent ], [] )
 
@@ -450,33 +436,36 @@ update context msg model =
             in
             ( next, cmd, [] )
 
-        Acted result ->
+        Acted reply ->
+            let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
+                settled =
+                    { model | busy = False, keys = keys }
+            in
             case result of
                 Ok () ->
-                    let
-                        ( next, cmd, out ) =
-                            refresh (settle result { model | newDomain = "" })
-                    in
-                    ( next, cmd, out )
+                    refresh { settled | newDomain = "" }
 
                 Err failure ->
                     let
-                        settled =
-                            settle result model
+                        errors =
+                            KlarApi.fields failure
                     in
-                    ( { settled | errors = failure.fields, next = init.next }
+                    ( { settled | errors = errors, next = init.next }
                     , Cmd.none
-                    , if Dict.isEmpty failure.fields then
-                        failed failure
+                    , if Dict.isEmpty errors then
+                        failed locale failure
 
                       else
-                        refused failure
+                        refused locale failure
                     )
 
 
-refused : Api.Failure -> List Out
-refused =
-    Context.refused
+refused : Locale -> Remote.Problem -> List Out
+refused locale =
+    Context.refused locale
         [ ( "minPasswordLength", "security-min-length" )
         , ( "mfaGraceDays", "security-grace" )
         , ( "sessionHours", "security-hours" )

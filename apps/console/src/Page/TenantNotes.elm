@@ -10,12 +10,14 @@ import Context exposing (Context, Out(..))
 import Copy.Admin as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Api as KlarApi
 import Klar.CommentThread as Thread
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Theme as Theme
+import Transport
 import Ui
 
 
@@ -25,18 +27,18 @@ type alias Model =
     , thread : Thread.State
     , sending : Bool
     , problem : Maybe String
-    , keys : Api.Keys
+    , keys : KlarApi.Keys
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure (List Note))
+    = Got Int (Result Remote.Problem (List Note))
     | Retry
     | ThreadMsg Thread.Msg
     | Post (Thread.Submission Int)
-    | Posted (Thread.Submission Int) (Result Api.Failure (List Note))
+    | Posted (Thread.Submission Int) (KlarApi.Reply (List Note))
     | Resolve Int Bool
-    | Resolved (Result Api.Failure (List Note))
+    | Resolved (KlarApi.Reply (List Note))
 
 
 init : Model
@@ -46,7 +48,7 @@ init =
     , thread = Thread.init "tenant-notes"
     , sending = False
     , problem = Nothing
-    , keys = Api.initKeys
+    , keys = KlarApi.keys ""
     }
 
 
@@ -57,15 +59,7 @@ path id =
 
 fetch : Context -> Int -> Cmd Msg
 fetch context id =
-    Api.request
-        { locale = Settings.locale context.settings
-        , method = "GET"
-        , path = path id
-        , key = ""
-        , body = Nothing
-        , decoder = Admin.notesDecoder
-        , toMsg = Got id
-        }
+    Transport.send (Settings.locale context.settings) (KlarApi.get (path id) Admin.notesDecoder) (Got id)
 
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
@@ -76,7 +70,7 @@ enter context id model =
                 { model | notes = Remote.refresh model.notes }
 
             else
-                { init | tenantId = id, notes = Remote.Loading, keys = Api.initKeys }
+                { init | tenantId = id, notes = Remote.Loading, keys = KlarApi.keys "" }
     in
     ( next, fetch context id, [] )
 
@@ -88,7 +82,7 @@ update context msg model =
             Settings.locale context.settings
 
         failure f =
-            if f.status == 401 then
+            if KlarApi.sessionEnded f then
                 [ SessionEnded ]
 
             else
@@ -109,7 +103,7 @@ update context msg model =
                         ( { model | notes = Remote.settle model.notes (Ok notes) }, Cmd.none, [] )
 
                     Err f ->
-                        ( { model | notes = Remote.settle model.notes (Err (Api.toProblem f)) }, Cmd.none, failure f )
+                        ( { model | notes = Remote.settle model.notes (Err f) }, Cmd.none, failure f )
 
         Retry ->
             ( { model | notes = Remote.refresh model.notes }, fetch context model.tenantId, [] )
@@ -127,32 +121,33 @@ update context msg model =
 
             else
                 let
-                    ( key, keys ) =
-                        Api.takeKey context.keySeed model.keys
+                    ( keys, request ) =
+                        Context.write context
+                            { method = "POST"
+                            , url = path model.tenantId
+                            , body =
+                                Just
+                                    (Encode.object
+                                        [ ( "body", Encode.string (Thread.submissionBody submission) )
+                                        , ( "parentId", Encode.int (Thread.submissionParent submission |> Maybe.withDefault 0) )
+                                        ]
+                                    )
+                            }
+                            Admin.notesDecoder
+                            model.keys
                 in
                 ( { model | sending = True, problem = Nothing, keys = keys }
-                , Api.request
-                    { locale = locale
-                    , method = "POST"
-                    , path = path model.tenantId
-                    , key = key
-                    , body =
-                        Just
-                            (Encode.object
-                                [ ( "body", Encode.string (Thread.submissionBody submission) )
-                                , ( "parentId", Encode.int (Thread.submissionParent submission |> Maybe.withDefault 0) )
-                                ]
-                            )
-                    , decoder = Admin.notesDecoder
-                    , toMsg = Posted submission
-                    }
+                , Transport.send locale request (Posted submission)
                 , []
                 )
 
-        Posted submission result ->
+        Posted submission reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | sending = False, keys = Api.settleKey result model.keys }
+                    { model | sending = False, keys = keys }
             in
             case result of
                 Ok notes ->
@@ -162,30 +157,28 @@ update context msg model =
                     )
 
                 Err f ->
-                    ( { settled | problem = Just f.message }, Cmd.none, writeOn :: failure f )
+                    ( { settled | problem = Just (Api.message locale f) }, Cmd.none, writeOn :: failure f )
 
         Resolve id flag ->
             let
-                ( key, keys ) =
-                    Api.takeKey context.keySeed model.keys
+                ( keys, request ) =
+                    Context.writeAnew context
+                        { method = "POST"
+                        , url = path model.tenantId ++ "/resolve"
+                        , body = Just (Encode.object [ ( "noteId", Encode.int id ), ( "resolved", Encode.bool flag ) ])
+                        }
+                        Admin.notesDecoder
+                        model.keys
             in
-            ( { model | keys = keys }
-            , Api.request
-                { locale = locale
-                , method = "POST"
-                , path = path model.tenantId ++ "/resolve"
-                , key = key
-                , body = Just (Encode.object [ ( "noteId", Encode.int id ), ( "resolved", Encode.bool flag ) ])
-                , decoder = Admin.notesDecoder
-                , toMsg = Resolved
-                }
-            , []
-            )
+            ( { model | keys = keys }, Transport.send locale request Resolved, [] )
 
-        Resolved result ->
+        Resolved reply ->
             let
+                ( keys, result ) =
+                    KlarApi.settle reply model.keys
+
                 settled =
-                    { model | keys = Api.settleKey result model.keys }
+                    { model | keys = keys }
             in
             case result of
                 Ok notes ->

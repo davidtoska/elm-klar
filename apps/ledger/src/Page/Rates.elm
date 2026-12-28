@@ -54,7 +54,7 @@ type alias Model =
 
 type Msg
     = Chosen String
-    | Got String (Result Api.Failure (List Rate))
+    | Got String (Result Remote.Problem (List Rate))
     | Reload
     | TableMsg Table.Msg
 
